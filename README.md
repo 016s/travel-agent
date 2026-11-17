@@ -33,7 +33,7 @@ npm install                 # 安装依赖
 npm run dev                 # 默认 http://localhost:5173
 ```
 
-页面打开后会显示「后端已连接」或「后端未连接」。后端地址默认 `http://localhost:8000`,
+页面打开后会显示「后端已连接」或「后端未连接」(需先按上文启动后端,才会显示已连接)。后端地址默认 `http://localhost:8000`,
 如需修改,复制 `frontend/.env.example` 为 `frontend/.env` 并设置 `VITE_API_BASE_URL`。
 
 其他命令:
