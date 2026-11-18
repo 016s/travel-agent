@@ -38,7 +38,7 @@ conda activate travel-agent
 pytest
 ```
 
-依赖变更后,同步更新 `backend/environment.yml` 和 `backend/pyproject.toml`,再执行 `conda env update -f environment.yml --prune`。
+后端依赖只在 `backend/environment.yml` 中维护。新增或修改依赖后,执行 `conda env update -f environment.yml --prune`。pytest 配置在 `backend/pytest.ini`。
 
 ## 前端
 
