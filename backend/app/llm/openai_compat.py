@@ -88,7 +88,11 @@ class OpenAICompatClient:
             "/chat/completions", json=self._body(messages, tools, stream=False)
         )
         resp.raise_for_status()
-        choice = resp.json()["choices"][0]
+        payload = resp.json()
+        if error := payload.get("error"):
+            message = error.get("message") if isinstance(error, dict) else error
+            raise LLMError(f"模型返回错误: {message}")
+        choice = payload["choices"][0]
         msg = choice.get("message") or {}
         return LLMResponse(
             content=msg.get("content") or None,
@@ -138,12 +142,19 @@ class OpenAICompatClient:
                     text_parts.append(text)
                     yield TextDelta(text=text)
                 for c in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(
-                        c.get("index", 0), {"id": "", "name": "", "arguments": ""}
-                    )
+                    key = c.get("index")
+                    if key is None:
+                        # 厂商未给 index:带新 id 的分片开启新调用,否则续接上一个
+                        last = max(calls, default=None)
+                        starts_new = last is None or (
+                            c.get("id") and c["id"] != calls[last]["id"]
+                        )
+                        key = (last + 1 if last is not None else 0) if starts_new else last
+                    slot = calls.setdefault(key, {"id": "", "name": "", "arguments": ""})
                     slot["id"] = c.get("id") or slot["id"]
                     fn = c.get("function") or {}
-                    slot["name"] += fn.get("name") or ""
+                    # 名字只设置一次:部分厂商每个分片都重复完整名字
+                    slot["name"] = slot["name"] or fn.get("name") or ""
                     slot["arguments"] += fn.get("arguments") or ""
                 if choice.get("finish_reason"):
                     finish_reason = choice["finish_reason"]

@@ -166,3 +166,39 @@ async def test_fake_client_returns_preset_replies_in_order_and_records_calls():
     assert (await fake.complete(USER)).content == "第一条"
     assert [e async for e in fake.stream(USER)] == [tool_reply]
     assert fake.calls == [USER, USER]
+
+
+async def test_stream_tool_name_repeated_in_every_fragment_is_not_duplicated():
+    client = client_returning(
+        sse(
+            delta(tool_calls=[{"index": 0, "id": "c1", "function": {"name": "search", "arguments": '{"q":'}}]),
+            delta(tool_calls=[{"index": 0, "function": {"name": "search", "arguments": ' "西湖"}'}}]),
+            "[DONE]",
+        )
+    )
+    *_, final = await collect(client)
+    assert final.tool_calls == [ToolCall(id="c1", name="search", arguments={"q": "西湖"})]
+
+
+async def test_stream_parallel_tool_calls_without_index_are_kept_separate():
+    client = client_returning(
+        sse(
+            delta(tool_calls=[{"id": "c1", "function": {"name": "search", "arguments": '{"q":'}}]),
+            delta(tool_calls=[{"function": {"arguments": ' "西湖"}'}}]),
+            delta(tool_calls=[{"id": "c2", "function": {"name": "weather", "arguments": "{}"}}]),
+            "[DONE]",
+        )
+    )
+    *_, final = await collect(client)
+    assert final.tool_calls == [
+        ToolCall(id="c1", name="search", arguments={"q": "西湖"}),
+        ToolCall(id="c2", name="weather", arguments={}),
+    ]
+
+
+async def test_error_body_with_http_200_raises_llm_error():
+    client = client_returning(
+        httpx.Response(200, json={"error": {"message": "quota exceeded"}})
+    )
+    with pytest.raises(LLMError, match="quota exceeded"):
+        await client.complete(USER)
