@@ -1,0 +1,45 @@
+"""结构化行程的数据模型,以及让模型生成/修改行程的 update_itinerary 工具。"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .llm import ToolSpec
+
+Period = Literal["morning", "afternoon", "evening"]
+# map = 地图数据,weather = 天气服务,model = 模型知识
+Source = Literal["map", "weather", "model"]
+
+
+class ItineraryItem(BaseModel):
+    period: Period
+    place: str
+    description: str = ""
+    transport: str | None = None
+    travel_minutes: int | None = Field(default=None, ge=0)
+    source: Source
+
+
+class ItineraryDay(BaseModel):
+    day: int = Field(ge=1)
+    date: str | None = None
+    items: list[ItineraryItem] = Field(default_factory=list)
+
+
+class Itinerary(BaseModel):
+    destination: str
+    start_date: str | None = None
+    travelers: int | None = Field(default=None, ge=1)
+    budget_level: str | None = None
+    days: list[ItineraryDay] = Field(default_factory=list)
+
+
+UPDATE_ITINERARY_TOOL = ToolSpec(
+    name="update_itinerary",
+    description=(
+        "创建或修改用户的行程。每次调用都传入完整的最新行程(会整体替换面板上的旧行程)。"
+        "每个条目必须标明数据来源 source:map=地图数据,weather=天气服务,model=你自己的知识。"
+        "period 取 morning/afternoon/evening。"
+    ),
+    parameters=Itinerary.model_json_schema(),
+)

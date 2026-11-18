@@ -1,0 +1,83 @@
+export type Period = 'morning' | 'afternoon' | 'evening'
+/** map = 地图数据,weather = 天气服务,model = 模型知识 */
+export type Source = 'map' | 'weather' | 'model'
+
+export type ItineraryItem = {
+  period: Period
+  place: string
+  description: string
+  transport?: string
+  travel_minutes?: number
+  source: Source
+}
+
+export type ItineraryDay = { day: number; date?: string; items: ItineraryItem[] }
+
+export type Itinerary = {
+  destination: string
+  start_date?: string
+  travelers?: number
+  budget_level?: string
+  days: ItineraryDay[]
+}
+
+export const PERIODS: readonly Period[] = ['morning', 'afternoon', 'evening']
+const SOURCES: readonly Source[] = ['map', 'weather', 'model']
+
+type Obj = Record<string, unknown>
+
+function obj(v: unknown, what: string): Obj {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error(`${what} 不是对象`)
+  return v as Obj
+}
+
+function str(v: unknown, what: string): string {
+  if (typeof v !== 'string') throw new Error(`${what} 不是字符串`)
+  return v
+}
+
+function optStr(v: unknown, what: string): string | undefined {
+  return v == null ? undefined : str(v, what)
+}
+
+function optNum(v: unknown, what: string): number | undefined {
+  if (v == null) return undefined
+  if (typeof v !== 'number') throw new Error(`${what} 不是数字`)
+  return v
+}
+
+function oneOf<T extends string>(v: unknown, allowed: readonly T[], what: string): T {
+  if (!allowed.includes(v as T)) throw new Error(`${what} 取值非法:${String(v)}`)
+  return v as T
+}
+
+function parseItem(raw: unknown): ItineraryItem {
+  const o = obj(raw, '条目')
+  return {
+    period: oneOf(o.period, PERIODS, 'period'),
+    place: str(o.place, 'place'),
+    description: optStr(o.description, 'description') ?? '',
+    transport: optStr(o.transport, 'transport'),
+    travel_minutes: optNum(o.travel_minutes, 'travel_minutes'),
+    source: oneOf(o.source, SOURCES, 'source'),
+  }
+}
+
+/** 校验并转换后端推送的行程 JSON;数据畸形时抛错。 */
+export function parseItinerary(raw: unknown): Itinerary {
+  const o = obj(raw, '行程')
+  if (!Array.isArray(o.days)) throw new Error('days 不是数组')
+  return {
+    destination: str(o.destination, 'destination'),
+    start_date: optStr(o.start_date, 'start_date'),
+    travelers: optNum(o.travelers, 'travelers'),
+    budget_level: optStr(o.budget_level, 'budget_level'),
+    days: o.days.map((d) => {
+      const day = obj(d, '天')
+      if (!Array.isArray(day.items)) throw new Error('items 不是数组')
+      const n = optNum(day.day, 'day')
+      if (n === undefined) throw new Error('day 缺失')
+      return { day: n, date: optStr(day.date, 'date'), items: day.items.map(parseItem) }
+    }),
+  }
+}

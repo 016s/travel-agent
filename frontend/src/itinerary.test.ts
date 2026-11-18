@@ -1,0 +1,50 @@
+import { expect, test } from 'vitest'
+
+import { parseItinerary } from './itinerary'
+
+const valid = {
+  destination: '成都',
+  start_date: '2026-05-01',
+  travelers: 2,
+  budget_level: '中等',
+  days: [
+    {
+      day: 1,
+      date: '2026-05-01',
+      items: [
+        {
+          period: 'morning',
+          place: '宽窄巷子',
+          description: '逛老街',
+          transport: '地铁',
+          travel_minutes: 20,
+          source: 'model',
+        },
+      ],
+    },
+  ],
+}
+
+test('解析合法行程 JSON', () => {
+  const it = parseItinerary(valid)
+  expect(it.destination).toBe('成都')
+  expect(it.days[0].items[0]).toMatchObject({ place: '宽窄巷子', source: 'model' })
+})
+
+test('可选字段缺失时也能解析', () => {
+  const it = parseItinerary({
+    destination: '大阪',
+    days: [{ day: 1, items: [{ period: 'evening', place: '道顿堀', source: 'model' }] }],
+  })
+  expect(it.days[0].items[0].transport).toBeUndefined()
+  expect(it.days[0].items[0].description).toBe('')
+})
+
+test.each([
+  ['非对象', 'oops'],
+  ['缺少目的地', { days: [] }],
+  ['非法时间段', { destination: 'x', days: [{ day: 1, items: [{ period: 'noon', place: 'p', source: 'model' }] }] }],
+  ['非法数据来源', { destination: 'x', days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'guess' }] }] }],
+])('拒绝畸形数据:%s', (_name, input) => {
+  expect(() => parseItinerary(input)).toThrow()
+})

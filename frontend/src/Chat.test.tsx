@@ -169,3 +169,71 @@ test('HTTP 错误没有可读原因时显示状态码', async () => {
   expect(alert).toHaveTextContent('500')
   expect(alert).not.toHaveTextContent('无法连接后端')
 })
+
+const itineraryEvent = (place: string) =>
+  `event: itinerary\ndata: ${JSON.stringify({
+    destination: '成都',
+    days: [{ day: 1, items: [{ period: 'morning', place, description: '', source: 'model' }] }],
+  })}\n\n`
+
+test('收到 itinerary 事件后面板显示行程,再次收到则整体替换', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      sseResponse([itineraryEvent('宽窄巷子'), 'event: delta\ndata: {"text":"好了"}\n\nevent: done\ndata: {}\n\n']),
+    )
+    .mockResolvedValueOnce(
+      sseResponse([itineraryEvent('青城山'), 'event: done\ndata: {}\n\n']),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat />)
+  expect(screen.getByText(/还没有行程/)).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox'), '想去成都')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  expect(await screen.findByText('宽窄巷子')).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox'), '换成爬山')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  expect(await screen.findByText('青城山')).toBeInTheDocument()
+  expect(screen.queryByText('宽窄巷子')).not.toBeInTheDocument()
+})
+
+test('行程数据畸形时提示错误且保留原行程', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      sseResponse([itineraryEvent('宽窄巷子'), 'event: itinerary\ndata: {"destination":1}\n\nevent: done\ndata: {}\n\n']),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), 'hi')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('行程')
+  expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
+})
+
+test('修改行程时,请求会带上面板上当前的行程', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      sseResponse([itineraryEvent('宽窄巷子'), 'event: done\ndata: {}\n\n']),
+    )
+    .mockResolvedValueOnce(sseResponse(['event: done\ndata: {}\n\n']))
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '想去成都')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('宽窄巷子')
+  await userEvent.type(screen.getByRole('textbox'), '轻松一点')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  const body = JSON.parse(fetchMock.mock.calls[1][1].body)
+  expect(body.itinerary.destination).toBe('成都')
+  expect(body.itinerary.days[0].items[0].place).toBe('宽窄巷子')
+})

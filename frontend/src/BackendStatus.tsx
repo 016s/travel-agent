@@ -28,5 +28,9 @@ export default function BackendStatus() {
     }
   }, [])
 
-  return <p role="status">{LABELS[status]}</p>
+  return (
+    <p role="status" className="backend-status" data-status={status}>
+      {LABELS[status]}
+    </p>
+  )
 }

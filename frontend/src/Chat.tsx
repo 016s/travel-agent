@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
+import ItineraryPanel from './ItineraryPanel'
+import { parseItinerary } from './itinerary'
+import type { Itinerary } from './itinerary'
 import { parseSse } from './sse'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
@@ -27,6 +30,7 @@ export default function Chat() {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [itinerary, setItinerary] = useState<Itinerary | null>(null)
 
   async function send(e: FormEvent) {
     e.preventDefault()
@@ -48,7 +52,8 @@ export default function Chat() {
         res = await fetch(`${API_BASE_URL}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: history }),
+          // 把面板上当前的行程一并发给后端,模型才能在它的基础上修改
+          body: JSON.stringify({ messages: history, itinerary: itinerary ?? undefined }),
         })
       } catch {
         throw new Error('无法连接后端,请稍后重试')
@@ -66,6 +71,13 @@ export default function Chat() {
                 ? [...prev, { role: 'assistant', content: delta }]
                 : appendToLast(prev, delta),
             )
+          } else if (event === 'itinerary') {
+            // 行程数据畸形时保留原行程,只提示错误,不中断后续事件
+            try {
+              setItinerary(parseItinerary(data))
+            } catch {
+              setError('收到的行程数据格式异常,已保留原行程')
+            }
           } else if (event === 'error') {
             finished = true
             setError((data as { message: string }).message)
@@ -86,27 +98,30 @@ export default function Chat() {
   }
 
   return (
-    <section>
-      <ul aria-label="对话">
-        {messages.map((m, i) => (
-          <li key={i} data-role={m.role}>
-            {m.content}
-          </li>
-        ))}
-      </ul>
-      {error && <p role="alert">{error}</p>}
-      <form onSubmit={send}>
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="说说你想去哪里玩"
-          aria-label="消息"
-        />
-        <button type="submit" disabled={sending}>
-          发送
-        </button>
-      </form>
-    </section>
+    <div className="workspace">
+      <section className="chat">
+        <ul aria-label="对话">
+          {messages.map((m, i) => (
+            <li key={i} data-role={m.role}>
+              {m.content}
+            </li>
+          ))}
+        </ul>
+        {error && <p role="alert">{error}</p>}
+        <form onSubmit={send}>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="说说你想去哪里玩"
+            aria-label="消息"
+          />
+          <button type="submit" disabled={sending}>
+            发送
+          </button>
+        </form>
+      </section>
+      <ItineraryPanel itinerary={itinerary} />
+    </div>
   )
 }

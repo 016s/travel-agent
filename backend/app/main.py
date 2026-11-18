@@ -12,7 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .agent import run_agent
+from .itinerary import Itinerary
+from .agent import ItineraryUpdate, run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
+    itinerary: Itinerary | None = None  # 面板上当前的行程,供模型在其基础上修改
 
 
 def sse(event: str, data: dict) -> str:
@@ -62,8 +64,11 @@ async def chat(req: ChatRequest, llm: LLMClient = Depends(get_llm_client)) -> St
 
     async def events() -> AsyncIterator[str]:
         try:
-            async for delta in run_agent(llm, history):
-                yield sse("delta", {"text": delta.text})
+            async for event in run_agent(llm, history, req.itinerary):
+                if isinstance(event, ItineraryUpdate):
+                    yield sse("itinerary", event.itinerary.model_dump(mode="json"))
+                else:
+                    yield sse("delta", {"text": event.text})
         except LLMError as e:
             yield sse("error", {"message": str(e) or "模型返回了无法解析的内容"})
             return
