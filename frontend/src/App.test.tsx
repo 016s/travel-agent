@@ -173,7 +173,7 @@ test('回复还在流式输出时切换到别的行程,侧栏高亮不会被旧�
 
   // 回复还没开始,用户切到西安
   await userEvent.click(within(history).getByRole('button', { name: /^西安周末游/ }))
-  await screen.findByText('西安周末游', { selector: 'li[data-role="user"]' })
+  await within(screen.getByRole('list', { name: '对话' })).findByText('西安周末游')
 
   // 旧的聊天这时才收到新会话的 id 并结束
   const listCalls = calls.filter((c) => c.method === 'GET' && c.path === '/api/conversations').length

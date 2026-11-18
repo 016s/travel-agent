@@ -12,7 +12,17 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
   if (!itinerary) {
     return (
       <aside className="itinerary itinerary-empty" aria-label="行程面板">
-        <p>还没有行程。告诉我你想去哪里,我会先给你一版草稿。</p>
+        <header className="panel-head">
+          <h2>行程草稿</h2>
+          <span className="meta">尚未生成</span>
+        </header>
+        <div className="canvas-empty">
+          <div>
+            <span className="label">Draft</span>
+            <div className="rule" aria-hidden="true" />
+            <p>还没有行程。告诉我你想去哪里,我会先给你一版草稿。</p>
+          </div>
+        </div>
       </aside>
     )
   }
@@ -25,56 +35,75 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
 
   return (
     <aside className="itinerary" aria-label="行程面板">
-      <header>
-        <h2>{itinerary.destination}行程</h2>
-        {summary.length > 0 && (
-          <p className="itinerary-summary">
-            {summary.map((s) => (
-              <span key={s}>{s}</span>
-            ))}
-          </p>
-        )}
+      <header className="panel-head">
+        <h2>行程草稿</h2>
+        <span className="meta">
+          {itinerary.days.length > 0 ? `${itinerary.days.length} 天` : '草稿中'}
+        </span>
       </header>
-      {itinerary.assumptions.length > 0 && (
-        <section aria-label="待确认的假设" className="itinerary-assumptions">
-          <h3>我做了这些假设,请确认或告诉我要改哪里</h3>
-          <ul>
-            {itinerary.assumptions.map((a, i) => (
-              <li key={`${i}-${a}`}>{a}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {itinerary.days.map((day) => (
-        <section key={day.day} aria-label={`第 ${day.day} 天`} className="itinerary-day">
-          <h3>
-            第 {day.day} 天{day.date && <small>{day.date}</small>}
-          </h3>
-          <ul>
-            {PERIODS.flatMap((period) =>
-              day.items
-                .filter((item) => item.period === period)
-                .map((item, i) => (
-                  <li key={`${period}-${i}`} data-place={item.place} data-source={item.source}>
-                    <span className="period">{PERIOD_LABEL[period]}</span>
-                    <div className="item-body">
-                      <strong>{item.place}</strong>
-                      {item.description && <p>{item.description}</p>}
-                      {(item.transport || item.travel_minutes != null) && (
-                        <p className="travel">
-                          {item.transport}
-                          {item.transport && item.travel_minutes != null && ' · '}
-                          {item.travel_minutes != null && `${item.travel_minutes} 分钟`}
-                        </p>
-                      )}
-                    </div>
-                    <span className={`source source-${item.source}`}>{SOURCE_LABEL[item.source]}</span>
-                  </li>
-                )),
+      <div className="plan">
+        <div className="plan-head">
+          <div>
+            <h3 className="plan-title">{itinerary.destination}行程</h3>
+            {summary.length > 0 && (
+              <p className="plan-sub">
+                {summary.map((s) => (
+                  <span key={s}>{s}</span>
+                ))}
+              </p>
             )}
-          </ul>
-        </section>
-      ))}
+          </div>
+          <span className="plan-tag">{itinerary.assumptions.length > 0 ? '待确认' : '已确认'}</span>
+        </div>
+        {itinerary.assumptions.length > 0 && (
+          <section aria-label="待确认的假设" className="itinerary-assumptions">
+            <h4>我做了这些假设,请确认或告诉我要改哪里</h4>
+            <ul>
+              {itinerary.assumptions.map((a, i) => (
+                <li key={`${i}-${a}`}>{a}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <div className="days">
+          {itinerary.days.map((day, index) => (
+            <section
+              key={day.day}
+              aria-label={`第 ${day.day} 天`}
+              className={`itinerary-day${index === 0 ? ' is-first' : ''}`}
+            >
+              <h4>
+                第 {day.day} 天{day.date && <small>{day.date}</small>}
+              </h4>
+              <ul>
+                {PERIODS.flatMap((period) =>
+                  day.items
+                    .filter((item) => item.period === period)
+                    .map((item, i) => (
+                      <li key={`${period}-${i}`} data-place={item.place} data-source={item.source}>
+                        <span className="period">{PERIOD_LABEL[period]}</span>
+                        <div className="item-body">
+                          <strong>{item.place}</strong>
+                          {item.description && <p>{item.description}</p>}
+                          {(item.transport || item.travel_minutes != null) && (
+                            <p className="travel">
+                              {item.transport}
+                              {item.transport && item.travel_minutes != null && ' · '}
+                              {item.travel_minutes != null && `${item.travel_minutes} 分钟`}
+                            </p>
+                          )}
+                        </div>
+                        <span className={`source source-${item.source}`}>
+                          {SOURCE_LABEL[item.source]}
+                        </span>
+                      </li>
+                    )),
+                )}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </div>
     </aside>
   )
 }

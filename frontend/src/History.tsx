@@ -19,8 +19,15 @@ export default function History({ conversations, activeId, onOpen, onNew, onDele
   return (
     <nav id="history-sidebar" className="history" aria-label="历史行程">
       <button type="button" className="history-new" onClick={onNew}>
-        <span aria-hidden="true">＋</span> 新建行程
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
+          <path d="M6.5 1.8v9.4M1.8 6.5h9.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+        新建行程
       </button>
+      <div className="history-head">
+        <span className="label">行程</span>
+        {conversations && <span className="meta">{conversations.length}</span>}
+      </div>
       {conversations === null ? (
         <p className="history-empty" role="status">
           加载中…
@@ -46,7 +53,9 @@ export default function History({ conversations, activeId, onOpen, onNew, onDele
                 aria-label={`删除 ${c.title}`}
                 onClick={() => onDelete(c.id)}
               >
-                ✕
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M2.4 2.4l7.2 7.2M9.6 2.4 2.4 9.6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                </svg>
               </button>
             </li>
           ))}

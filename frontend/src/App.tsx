@@ -142,7 +142,7 @@ export default function App() {
 
   return (
     <main className="app">
-      <header className="app-header">
+      <header className="topbar">
         <div className="app-title">
           <button
             type="button"
@@ -157,7 +157,15 @@ export default function App() {
           >
             <span aria-hidden="true" className="sidebar-toggle-icon" />
           </button>
-          <h1>旅游规划 Agent</h1>
+          <h1 className="brand">
+            <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="6.4" stroke="currentColor" strokeWidth="1.1" />
+              <circle cx="8.5" cy="8.5" r="1.7" fill="currentColor" />
+            </svg>
+            <span className="wordmark">VOYAGE</span>
+            <span className="divider" aria-hidden="true" />
+            <span className="brand-sub">行程助理</span>
+          </h1>
         </div>
         <BackendStatus />
       </header>

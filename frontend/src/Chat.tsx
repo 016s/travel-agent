@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import ItineraryPanel from './ItineraryPanel'
@@ -8,6 +8,12 @@ import { parseSse } from './sse'
 
 import { API_BASE_URL, errorMessage } from './conversations'
 import type { ChatMessage } from './conversations'
+
+const QUICK_PROMPTS = [
+  { label: '京都 4 天 · 深秋', text: '京都 4 天,深秋,安静的寺庙' },
+  { label: '带父母 · 慢节奏', text: '带父母,节奏慢一点,每天两个目标' },
+  { label: '预算 1 万以内', text: '预算一万以内,想吃当地早餐' },
+]
 
 type Props = {
   conversationId?: string | null
@@ -47,6 +53,27 @@ export default function Chat({
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
+  const streamRef = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+
+  // 有新内容时滚到底部
+  useEffect(() => {
+    const el = streamRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages, sending])
+
+  // 输入框随内容增高,最多 120px
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  }, [input])
+
+  // 助手的第一段文字还没到:显示"正在回复"
+  const waiting = sending && messages[messages.length - 1]?.role === 'user'
+  const saveState = convId ? '已保存' : messages.length > 0 ? '未保存' : '新行程'
 
   async function send(e: FormEvent) {
     e.preventDefault()
@@ -127,27 +154,103 @@ export default function Chat({
 
   return (
     <div className="workspace">
-      <section className="chat">
-        <ul aria-label="对话">
-          {messages.map((m, i) => (
-            <li key={i} data-role={m.role}>
-              {m.content}
-            </li>
-          ))}
-        </ul>
+      <section className="chat" aria-label="与助理对话">
+        <header className="panel-head">
+          <h2>对话</h2>
+          <span className="meta">{sending ? '回复中…' : ''}</span>
+        </header>
+        <div className="stream" ref={streamRef}>
+          {messages.length === 0 && !sending && (
+            <div className="empty-note">
+              <svg className="glyph" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+                <circle cx="13" cy="13" r="9.6" stroke="currentColor" strokeWidth="1.1" />
+                <circle cx="13" cy="13" r="2.6" fill="currentColor" />
+                <path
+                  d="M13 3.4v3M13 19.6v3M3.4 13h3M19.6 13h3"
+                  stroke="currentColor"
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <b>先说说这趟旅行</b>
+              去哪里、几天、和谁、想要什么节奏。我会先给一版草稿,再一起改。
+            </div>
+          )}
+          <ul aria-label="对话">
+            {messages.map((m, i) => (
+              <li key={i} data-role={m.role}>
+                {m.role === 'user' ? (
+                  <div className="bubble">{m.content}</div>
+                ) : (
+                  <div className="text">
+                    <span className="who">助理</span>
+                    {m.content.split(/\n{2,}/).map((p, j) => (
+                      <p key={j}>{p}</p>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {waiting && (
+            <div className="typing" role="status">
+              <span className="sr-only">助理正在回复</span>
+              <i aria-hidden="true" />
+              <i aria-hidden="true" />
+              <i aria-hidden="true" />
+            </div>
+          )}
+        </div>
         {error && <p role="alert">{error}</p>}
-        <form onSubmit={send}>
-          <input
-            type="text"
+        {messages.length === 0 && (
+          <div className="quick">
+            {QUICK_PROMPTS.map((q) => (
+              <button
+                key={q.text}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setInput(q.text)
+                  inputRef.current?.focus()
+                }}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <form className="composer" ref={formRef} onSubmit={send}>
+          <textarea
+            ref={inputRef}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter 发送,Shift+Enter 换行;输入法选词时的回车不算
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                formRef.current?.requestSubmit()
+              }
+            }}
             placeholder="说说你想去哪里玩"
             aria-label="消息"
           />
-          <button type="submit" disabled={sending}>
-            发送
+          <button type="submit" className="send" aria-label="发送" disabled={sending || !input.trim()}>
+            <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
+              <path
+                d="M7.5 12.2V3.2M3.6 6.9 7.5 3l3.9 3.9"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </form>
+        <div className="hint">
+          <span>Enter 发送 · Shift + Enter 换行</span>
+          <span>{saveState}</span>
+        </div>
       </section>
       <ItineraryPanel itinerary={itinerary} />
     </div>
