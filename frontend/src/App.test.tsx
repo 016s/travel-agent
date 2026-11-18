@@ -41,7 +41,7 @@ function sseDone(text: string, conversationId?: string) {
 }
 
 /** 模拟后端:按路径和方法分发,并记录所有调用。 */
-function mockBackend(initial = [CHENGDU, XIAN]) {
+function mockBackend(initial = [CHENGDU, XIAN], chatResponse?: () => Response) {
   const store = new Map(initial.map((c) => [c.id, c]))
   const calls: { method: string; path: string; body?: any }[] = []
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -50,6 +50,7 @@ function mockBackend(initial = [CHENGDU, XIAN]) {
     const body = init?.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method, path, body })
     if (path === '/api/health') return json({ status: 'ok' })
+    if (path === '/api/chat' && chatResponse) return chatResponse()
     if (path === '/api/chat') return sseDone('收到', body.create_conversation ? 'new1' : undefined)
     if (path === '/api/conversations' && method === 'GET') {
       return json([...store.values()].map(({ id, title, updated_at }) => ({ id, title, updated_at })))
@@ -147,4 +148,50 @@ test('删除历史行程后从列表消失;删除当前打开的行程会清空�
     '/api/conversations/c2',
     '/api/conversations/c1',
   ])
+})
+
+test('回复还在流式输出时切换到别的行程,侧栏高亮不会被旧的聊天抢走', async () => {
+  const encoder = new TextEncoder()
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  const pending = new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller
+      },
+    }),
+    { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+  )
+  const { calls } = mockBackend([CHENGDU, XIAN], () => pending)
+  render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await within(history).findByText('西安周末游')
+
+  await userEvent.type(screen.getByRole('textbox'), '想去杭州')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await vi.waitFor(() => expect(calls.some((c) => c.path === '/api/chat')).toBe(true))
+
+  // 回复还没开始,用户切到西安
+  await userEvent.click(within(history).getByRole('button', { name: /^西安周末游/ }))
+  await screen.findByText('西安周末游', { selector: 'li[data-role="user"]' })
+
+  // 旧的聊天这时才收到新会话的 id 并结束
+  const listCalls = calls.filter((c) => c.method === 'GET' && c.path === '/api/conversations').length
+  stream.enqueue(
+    encoder.encode(
+      'event: conversation' + String.fromCharCode(10) + 'data: {"id":"new1"}' + String.fromCharCode(10, 10) +
+        'event: delta' + String.fromCharCode(10) + 'data: {"text":"x"}' + String.fromCharCode(10, 10) +
+        'event: done' + String.fromCharCode(10) + 'data: {}' + String.fromCharCode(10, 10),
+    ),
+  )
+  stream.close()
+  await vi.waitFor(() =>
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/conversations').length).toBeGreaterThan(
+      listCalls,
+    ),
+  )
+
+  expect(within(history).getByRole('button', { name: /^西安周末游/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
 })

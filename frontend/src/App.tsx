@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import BackendStatus from './BackendStatus'
 import Chat from './Chat'
@@ -18,6 +18,11 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [session, setSession] = useState<Session>({ key: 0, conversation: null })
   const [error, setError] = useState<string | null>(null)
+  // 最新的会话 key:被替换掉的旧聊天(回复还在流式输出)不能再改侧栏高亮
+  const currentKey = useRef(session.key)
+  useEffect(() => {
+    currentKey.current = session.key
+  }, [session.key])
 
   const refresh = useCallback(async () => {
     try {
@@ -97,7 +102,9 @@ export default function App() {
           conversationId={session.conversation?.id ?? null}
           initialMessages={session.conversation?.messages}
           initialItinerary={session.conversation?.itinerary ?? null}
-          onConversationCreated={setActiveId}
+          onConversationCreated={(id) => {
+            if (currentKey.current === session.key) setActiveId(id)
+          }}
           onSaved={refresh}
         />
       </div>
