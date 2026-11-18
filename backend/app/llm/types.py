@@ -6,6 +6,10 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, Field
 
 
+class LLMError(Exception):
+    """模型返回了无法解析的内容,或流中途报错。"""
+
+
 class ToolCall(BaseModel):
     id: str
     name: str

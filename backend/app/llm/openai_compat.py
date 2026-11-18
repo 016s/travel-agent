@@ -5,21 +5,23 @@ from typing import Any
 import httpx
 
 from .config import LLMConfig
-from .types import LLMResponse, Message, StreamEvent, TextDelta, ToolCall, ToolSpec
+from .types import LLMError, LLMResponse, Message, StreamEvent, TextDelta, ToolCall, ToolSpec
 
 
 def _dump_args(args: dict[str, Any]) -> str:
     return json.dumps(args, ensure_ascii=False)
 
 
-def _load_args(raw: str | None) -> dict[str, Any]:
-    if not raw:
+def _load_args(raw: str | None, tool_name: str) -> dict[str, Any]:
+    if not raw:  # 无参数的工具,厂商可能返回空串
         return {}
     try:
         value = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    return value if isinstance(value, dict) else {}
+    except json.JSONDecodeError as e:
+        raise LLMError(f"工具 {tool_name} 的参数不是合法 JSON(可能被截断): {raw!r}") from e
+    if not isinstance(value, dict):
+        raise LLMError(f"工具 {tool_name} 的参数不是 JSON 对象: {raw!r}")
+    return value
 
 
 def _message_to_wire(m: Message) -> dict[str, Any]:
@@ -94,7 +96,9 @@ class OpenAICompatClient:
                 ToolCall(
                     id=c["id"],
                     name=c["function"]["name"],
-                    arguments=_load_args(c["function"].get("arguments")),
+                    arguments=_load_args(
+                        c["function"].get("arguments"), c["function"]["name"]
+                    ),
                 )
                 for c in msg.get("tool_calls") or []
             ],
@@ -121,7 +125,11 @@ class OpenAICompatClient:
                     break
                 if not data:
                     continue
-                choices = json.loads(data).get("choices") or []
+                payload = json.loads(data)
+                if error := payload.get("error"):
+                    message = error.get("message") if isinstance(error, dict) else error
+                    raise LLMError(f"流式响应中途出错: {message}")
+                choices = payload.get("choices") or []
                 if not choices:
                     continue
                 choice = choices[0]
@@ -143,7 +151,11 @@ class OpenAICompatClient:
         yield LLMResponse(
             content="".join(text_parts) or None,
             tool_calls=[
-                ToolCall(id=s["id"], name=s["name"], arguments=_load_args(s["arguments"]))
+                ToolCall(
+                    id=s["id"],
+                    name=s["name"],
+                    arguments=_load_args(s["arguments"], s["name"]),
+                )
                 for _, s in sorted(calls.items())
             ],
             finish_reason=finish_reason,
