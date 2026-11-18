@@ -4,7 +4,9 @@ from collections.abc import AsyncIterator
 from typing import Literal
 
 import logging
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -14,6 +16,9 @@ from .agent import run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
 
 logger = logging.getLogger(__name__)
+
+# 按文件位置定位 backend/.env,不依赖启动时的工作目录;已存在的环境变量优先
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 app = FastAPI(title="旅游规划 Agent")
 

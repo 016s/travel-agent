@@ -16,6 +16,16 @@ uv sync                     # 安装依赖
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
+后端启动时会自动加载 `backend/.env`(与启动目录无关);同名的系统环境变量优先于 `.env`。
+
+不使用 uv 时,也可以用 conda 的 Python 3.12 环境运行(需自行安装 `fastapi`、`uvicorn[standard]`、`httpx`、`python-dotenv`):
+
+```bash
+cd backend
+conda activate <环境名>
+uvicorn app.main:app --reload --port 8000
+```
+
 验证:访问 <http://localhost:8000/api/health>,应返回 `{"status":"ok"}`。
 
 运行测试:
