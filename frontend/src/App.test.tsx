@@ -30,9 +30,12 @@ function json(body: unknown, status = 200) {
   return new Response(status === 204 ? null : JSON.stringify(body), { status })
 }
 
-function sseDone(text: string) {
+function sseDone(text: string, conversationId?: string) {
+  const created = conversationId
+    ? `event: conversation\ndata: ${JSON.stringify({ id: conversationId })}\n\n`
+    : ''
   return new Response(
-    `event: delta\ndata: ${JSON.stringify({ text })}\n\nevent: done\ndata: {}\n\n`,
+    `${created}event: delta\ndata: ${JSON.stringify({ text })}\n\nevent: done\ndata: {}\n\n`,
     { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
   )
 }
@@ -47,7 +50,7 @@ function mockBackend(initial = [CHENGDU, XIAN]) {
     const body = init?.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method, path, body })
     if (path === '/api/health') return json({ status: 'ok' })
-    if (path === '/api/chat') return sseDone('收到')
+    if (path === '/api/chat') return sseDone('收到', body.create_conversation ? 'new1' : undefined)
     if (path === '/api/conversations' && method === 'GET') {
       return json([...store.values()].map(({ id, title, updated_at }) => ({ id, title, updated_at })))
     }
@@ -87,6 +90,7 @@ test('显示历史行程列表,点开后恢复对话和行程,并能继续对话
   expect(await screen.findByText('收到')).toBeInTheDocument()
   const chat = calls.find((c) => c.path === '/api/chat')!
   expect(chat.body.conversation_id).toBe('c1')
+  expect(chat.body.create_conversation).toBeUndefined()
   expect(chat.body.messages.at(-1)).toEqual({ role: 'user', content: '加一天' })
   expect(chat.body.messages).toHaveLength(3)
   expect(chat.body.itinerary.destination).toBe('成都')
@@ -103,16 +107,26 @@ test('新建行程清空当前对话,首次发送才创建会话,已有行程不
 
   expect(screen.queryByText('已为你安排成都行程')).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: '成都行程' })).not.toBeInTheDocument()
-  expect(calls.some((c) => c.method === 'POST' && c.path === '/api/conversations')).toBe(false)
 
   await userEvent.type(screen.getByRole('textbox'), '想去杭州')
   await userEvent.click(screen.getByRole('button', { name: '发送' }))
   await screen.findByText('收到')
 
-  const chat = calls.find((c) => c.path === '/api/chat')!
-  expect(chat.body.conversation_id).toBe('new1')
-  expect(chat.body.messages).toEqual([{ role: 'user', content: '想去杭州' }])
-  expect(chat.body.itinerary).toBeUndefined()
+  // 新会话由聊天请求本身创建,前端不单独调用创建接口
+  expect(calls.some((c) => c.method === 'POST' && c.path === '/api/conversations')).toBe(false)
+  const first = calls.find((c) => c.path === '/api/chat')!
+  expect(first.body.create_conversation).toBe(true)
+  expect(first.body.conversation_id).toBeUndefined()
+  expect(first.body.messages).toEqual([{ role: 'user', content: '想去杭州' }])
+  expect(first.body.itinerary).toBeUndefined()
+
+  // 拿到后端告知的 id 之后,后续消息都发到这个会话
+  await userEvent.type(screen.getByRole('textbox'), '再加一天')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await vi.waitFor(() => expect(calls.filter((c) => c.path === '/api/chat')).toHaveLength(2))
+  const second = calls.filter((c) => c.path === '/api/chat')[1]
+  expect(second.body.conversation_id).toBe('new1')
+  expect(second.body.create_conversation).toBeUndefined()
   expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
 })
 

@@ -13,8 +13,8 @@ type Props = {
   conversationId?: string | null
   initialMessages?: ChatMessage[]
   initialItinerary?: Itinerary | null
-  /** 没有会话时(第一次发送)调用,返回新会话 id;不传则不持久化 */
-  ensureConversation?: () => Promise<string>
+  /** 传入后,第一次发送会让后端新建会话;后端告知新会话 id 时调用 */
+  onConversationCreated?: (id: string) => void
   /** 一轮对话结束(成功或失败)后调用,后端已经保存了对话 */
   onSaved?: () => void
 }
@@ -38,7 +38,7 @@ export default function Chat({
   conversationId = null,
   initialMessages = [],
   initialItinerary = null,
-  ensureConversation,
+  onConversationCreated,
   onSaved,
 }: Props) {
   const [convId, setConvId] = useState<string | null>(conversationId)
@@ -64,14 +64,6 @@ export default function Chat({
     let finished = false
     let saveTo = convId
     try {
-      if (!saveTo && ensureConversation) {
-        try {
-          saveTo = await ensureConversation()
-        } catch {
-          throw new Error('无法创建行程,请稍后重试')
-        }
-        setConvId(saveTo)
-      }
       let res: Response
       try {
         res = await fetch(`${API_BASE_URL}/api/chat`, {
@@ -82,6 +74,7 @@ export default function Chat({
             messages: history,
             itinerary: itinerary ?? undefined,
             conversation_id: saveTo ?? undefined,
+            create_conversation: !saveTo && onConversationCreated ? true : undefined,
           }),
         })
       } catch {
@@ -100,6 +93,10 @@ export default function Chat({
                 ? [...prev, { role: 'assistant', content: delta }]
                 : appendToLast(prev, delta),
             )
+          } else if (event === 'conversation') {
+            saveTo = (data as { id: string }).id
+            setConvId(saveTo)
+            onConversationCreated?.(saveTo)
           } else if (event === 'itinerary') {
             // 行程数据畸形时保留原行程,只提示错误,不中断后续事件
             try {

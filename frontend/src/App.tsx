@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from 'react'
 import BackendStatus from './BackendStatus'
 import Chat from './Chat'
 import {
-  createConversation,
   deleteConversation,
   getConversation,
   listConversations,
@@ -73,11 +72,6 @@ export default function App() {
     void refresh()
   }
 
-  const ensureConversation = useCallback(async () => {
-    const created = await createConversation()
-    setActiveId(created.id)
-    return created.id
-  }, [])
 
   return (
     <main className="app">
@@ -103,7 +97,7 @@ export default function App() {
           conversationId={session.conversation?.id ?? null}
           initialMessages={session.conversation?.messages}
           initialItinerary={session.conversation?.itinerary ?? null}
-          ensureConversation={ensureConversation}
+          onConversationCreated={setActiveId}
           onSaved={refresh}
         />
       </div>

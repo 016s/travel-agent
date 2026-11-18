@@ -55,6 +55,8 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     itinerary: Itinerary | None = None  # 面板上当前的行程,供模型在其基础上修改
     conversation_id: str | None = None  # 给出时,对话结束后把消息和行程存入该会话
+    # 没有 conversation_id 时,由后端新建会话并用 conversation 事件告知 id
+    create_conversation: bool = False
 
 
 def sse(event: str, data: dict) -> str:
@@ -97,15 +99,21 @@ def delete_conversation(conv_id: str, store: ConversationStore = Depends(get_sto
     return Response(status_code=204)
 
 
-def _persist(store: ConversationStore, req: ChatRequest, reply: str, itinerary: dict | None) -> None:
+def _persist(
+    store: ConversationStore,
+    conversation_id: str | None,
+    req: ChatRequest,
+    reply: str,
+    itinerary: dict | None,
+) -> None:
     """流结束(含出错)时保存对话;存储失败只记日志,不影响已经流出的回复。"""
-    if not req.conversation_id:
+    if not conversation_id:
         return
     messages = [m.model_dump() for m in req.messages]
     if reply:
         messages.append({"role": "assistant", "content": reply})
     try:
-        store.save(req.conversation_id, messages, itinerary)
+        store.save(conversation_id, messages, itinerary)
     except Exception:
         logger.exception("保存会话失败")
 
@@ -119,8 +127,19 @@ async def chat(
     if req.conversation_id and store.get(req.conversation_id) is None:
         raise HTTPException(status_code=404, detail="行程不存在")
     history = [Message(role=m.role, content=m.content) for m in req.messages]
+    conversation_id = req.conversation_id
+    created = False
+    if conversation_id is None and req.create_conversation:
+        try:
+            conversation_id = store.create().id
+            created = True
+        except Exception:
+            # 存储出问题不能挡住聊天:本轮不保存,只记日志
+            logger.exception("创建会话失败")
 
     async def events() -> AsyncIterator[str]:
+        if created:
+            yield sse("conversation", {"id": conversation_id})
         reply = ""
         itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
         try:
@@ -142,7 +161,7 @@ async def chat(
                 return
         finally:
             # 无论正常结束、出错还是客户端中途断开,都保存已经产生的对话
-            _persist(store, req, reply, itinerary)
+            _persist(store, conversation_id, req, reply, itinerary)
         yield sse("done", {})
 
     return StreamingResponse(events(), media_type="text/event-stream")

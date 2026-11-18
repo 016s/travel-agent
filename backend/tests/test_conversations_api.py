@@ -105,3 +105,53 @@ def test_failed_stream_still_saves_user_message_and_partial_reply(client):
         {"role": "user", "content": "想去成都玩几天"},
         {"role": "assistant", "content": "前半句"},
     ]
+
+
+def chat_new(client, fake, text="想去成都玩几天"):
+    app.dependency_overrides[get_llm_client] = lambda: fake
+    return client.post(
+        "/api/chat",
+        json={"create_conversation": True, "messages": [{"role": "user", "content": text}]},
+    )
+
+
+def test_chat_can_create_the_conversation_and_announce_its_id_first(client):
+    events = parse_sse(chat_new(client, FakeLLMClient(["你好"])).text)
+
+    name, data = events[0]
+    assert name == "conversation"
+    detail = client.get(f"/api/conversations/{data['id']}").json()
+    assert detail["messages"] == [
+        {"role": "user", "content": "想去成都玩几天"},
+        {"role": "assistant", "content": "你好"},
+    ]
+    assert [c["id"] for c in client.get("/api/conversations").json()] == [data["id"]]
+
+
+def test_failed_first_chat_keeps_the_user_message_instead_of_an_empty_conversation(client):
+    from test_chat_api import FailingLLMClient
+
+    events = parse_sse(chat_new(client, FailingLLMClient()).text)
+
+    conv_id = events[0][1]["id"]
+    messages = client.get(f"/api/conversations/{conv_id}").json()["messages"]
+    assert messages[0] == {"role": "user", "content": "想去成都玩几天"}
+
+
+class BrokenStore:
+    def create(self):
+        raise RuntimeError("disk full")
+
+    def get(self, conv_id):
+        return None
+
+    def save(self, *args):
+        raise AssertionError("不应保存")
+
+
+def test_chat_still_works_when_creating_the_conversation_fails(client):
+    app.dependency_overrides[get_store] = lambda: BrokenStore()
+
+    events = parse_sse(chat_new(client, FakeLLMClient(["你好"])).text)
+
+    assert events == [("delta", {"text": "你好"}), ("done", {})]

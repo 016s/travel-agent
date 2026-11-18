@@ -25,10 +25,6 @@ export async function listConversations(): Promise<ConversationSummary[]> {
   return (await request('/api/conversations')).json()
 }
 
-export async function createConversation(): Promise<ConversationSummary> {
-  return (await request('/api/conversations', { method: 'POST' })).json()
-}
-
 export async function getConversation(id: string): Promise<Conversation> {
   const raw = await (await request(`/api/conversations/${encodeURIComponent(id)}`)).json()
   return { ...raw, itinerary: raw.itinerary ? parseItinerary(raw.itinerary) : null }
