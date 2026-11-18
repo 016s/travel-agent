@@ -11,6 +11,25 @@ import {
 import type { Conversation, ConversationSummary } from './conversations'
 import History from './History'
 
+const SIDEBAR_KEY = 'travel-agent:sidebar-open'
+
+/** 读取上次的收放状态;没存过或 localStorage 不可用(隐私模式等)时默认展开。 */
+function loadSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function saveSidebarOpen(open: boolean): void {
+  try {
+    localStorage.setItem(SIDEBAR_KEY, String(open))
+  } catch {
+    // 存不了就只在本次页面内生效
+  }
+}
+
 /** 当前打开的会话。key 只在"打开/新建"时变化,让 Chat 整体重置;聊天中途创建会话不会重置它。 */
 type Session = { key: number; conversation: Conversation | null }
 
@@ -19,7 +38,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [session, setSession] = useState<Session>({ key: 0, conversation: null })
   const [error, setError] = useState<string | null>(null)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(loadSidebarOpen)
   // 最新的会话 key:被替换掉的旧聊天(回复还在流式输出)不能再改侧栏高亮
   const currentKey = useRef(session.key)
   useEffect(() => {
@@ -90,7 +109,10 @@ export default function App() {
             aria-label={sidebarOpen ? '收起历史行程' : '展开历史行程'}
             aria-expanded={sidebarOpen}
             aria-controls="history-sidebar"
-            onClick={() => setSidebarOpen((open) => !open)}
+            onClick={() => {
+              saveSidebarOpen(!sidebarOpen)
+              setSidebarOpen(!sidebarOpen)
+            }}
           >
             <span aria-hidden="true" className="sidebar-toggle-icon" />
           </button>

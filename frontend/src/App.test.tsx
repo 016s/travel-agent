@@ -6,6 +6,7 @@ import App from './App'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 const CHENGDU = {
@@ -219,4 +220,39 @@ test('历史行程侧栏可以收起和展开,不影响当前对话', async () =
     'aria-current',
     'true',
   )
+})
+
+test('收起侧栏后刷新页面,侧栏仍是收起的;再展开后刷新则是展开的', async () => {
+  mockBackend()
+  const first = render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: '收起历史行程' }))
+  first.unmount()
+
+  // 模拟刷新:重新挂载整个应用
+  const second = render(<App />)
+  expect(await screen.findByRole('button', { name: '展开历史行程' })).toBeInTheDocument()
+  expect(screen.queryByRole('navigation', { name: '历史行程' })).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: '展开历史行程' }))
+  second.unmount()
+
+  render(<App />)
+  expect(await screen.findByRole('navigation', { name: '历史行程' })).toBeInTheDocument()
+})
+
+test('localStorage 不可用时侧栏仍能正常收放', async () => {
+  mockBackend()
+  vi.stubGlobal('localStorage', {
+    getItem: () => {
+      throw new Error('denied')
+    },
+    setItem: () => {
+      throw new Error('denied')
+    },
+  })
+  render(<App />)
+
+  await userEvent.click(await screen.findByRole('button', { name: '收起历史行程' }))
+
+  expect(screen.queryByRole('navigation', { name: '历史行程' })).not.toBeInTheDocument()
 })
