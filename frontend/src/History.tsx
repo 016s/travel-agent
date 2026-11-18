@@ -1,7 +1,8 @@
 import type { ConversationSummary } from './conversations'
 
 type Props = {
-  conversations: ConversationSummary[]
+  /** null 表示列表还在加载 */
+  conversations: ConversationSummary[] | null
   activeId: string | null
   onOpen: (id: string) => void
   onNew: () => void
@@ -20,7 +21,11 @@ export default function History({ conversations, activeId, onOpen, onNew, onDele
       <button type="button" className="history-new" onClick={onNew}>
         <span aria-hidden="true">＋</span> 新建行程
       </button>
-      {conversations.length === 0 ? (
+      {conversations === null ? (
+        <p className="history-empty" role="status">
+          加载中…
+        </p>
+      ) : conversations.length === 0 ? (
         <p className="history-empty">还没有历史行程</p>
       ) : (
         <ul>

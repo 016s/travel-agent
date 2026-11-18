@@ -62,7 +62,7 @@ function mockBackend(initial = [CHENGDU, XIAN], chatResponse?: () => Response) {
       return json(c, 201)
     }
     const id = path.split('/').pop()!
-    if (method === 'GET') return json(store.get(id))
+    if (method === 'GET') return store.has(id) ? json(store.get(id)) : json({ detail: '行程不存在' }, 404)
     if (method === 'DELETE') {
       store.delete(id)
       return json(null, 204)
@@ -255,4 +255,73 @@ test('localStorage 不可用时侧栏仍能正常收放', async () => {
   await userEvent.click(await screen.findByRole('button', { name: '收起历史行程' }))
 
   expect(screen.queryByRole('navigation', { name: '历史行程' })).not.toBeInTheDocument()
+})
+
+test('打开行程后刷新页面,自动重新打开同一个行程', async () => {
+  mockBackend()
+  const first = render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await userEvent.click(await within(history).findByRole('button', { name: /^想去成都玩三天/ }))
+  await screen.findByText('已为你安排成都行程')
+  first.unmount()
+
+  render(<App />)
+
+  expect(await screen.findByText('已为你安排成都行程')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '成都行程' })).toBeInTheDocument()
+  const reopened = screen.getByRole('navigation', { name: '历史行程' })
+  expect(await within(reopened).findByRole('button', { name: /^想去成都玩三天/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+})
+
+test('新建行程后刷新页面不会再恢复旧行程', async () => {
+  mockBackend()
+  const first = render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await userEvent.click(await within(history).findByRole('button', { name: /^想去成都玩三天/ }))
+  await screen.findByText('已为你安排成都行程')
+  await userEvent.click(screen.getByRole('button', { name: /新建行程/ }))
+  first.unmount()
+
+  render(<App />)
+
+  await within(await screen.findByRole('navigation', { name: '历史行程' })).findByText('西安周末游')
+  expect(screen.queryByText('已为你安排成都行程')).not.toBeInTheDocument()
+})
+
+test('记住的行程已被删除时,刷新后回到空白且不报错', async () => {
+  mockBackend([XIAN])
+  localStorage.setItem('travel-agent:active-conversation', 'gone')
+
+  render(<App />)
+
+  await within(await screen.findByRole('navigation', { name: '历史行程' })).findByText('西安周末游')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(localStorage.getItem('travel-agent:active-conversation')).toBeNull()
+})
+
+test('历史列表还没加载完时显示加载中,而不是"还没有历史行程"', async () => {
+  let resolveList!: (res: Response) => void
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      const path = new URL(url).pathname
+      if (path === '/api/health') return Promise.resolve(json({ status: 'ok' }))
+      return new Promise<Response>((resolve) => {
+        resolveList = resolve
+      })
+    }),
+  )
+
+  render(<App />)
+
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  expect(within(history).getByText('加载中…')).toBeInTheDocument()
+  expect(within(history).queryByText('还没有历史行程')).not.toBeInTheDocument()
+
+  resolveList(json([]))
+  expect(await within(history).findByText('还没有历史行程')).toBeInTheDocument()
+  expect(within(history).queryByText('加载中…')).not.toBeInTheDocument()
 })

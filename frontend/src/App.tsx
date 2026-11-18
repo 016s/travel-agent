@@ -30,12 +30,33 @@ function saveSidebarOpen(open: boolean): void {
   }
 }
 
+const ACTIVE_KEY = 'travel-agent:active-conversation'
+
+function loadActiveId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_KEY)
+  } catch {
+    return null
+  }
+}
+
+/** 记住(或用 null 清除)当前打开的行程,刷新页面后据此恢复。 */
+function saveActiveId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(ACTIVE_KEY, id)
+    else localStorage.removeItem(ACTIVE_KEY)
+  } catch {
+    // 存不了就只在本次页面内生效
+  }
+}
+
 /** 当前打开的会话。key 只在"打开/新建"时变化,让 Chat 整体重置;聊天中途创建会话不会重置它。 */
 type Session = { key: number; conversation: Conversation | null }
 
 export default function App() {
-  const [conversations, setConversations] = useState<ConversationSummary[]>([])
-  const [activeId, setActiveId] = useState<string | null>(null)
+  // null = 列表还没加载完,侧栏显示"加载中",避免先闪一下"还没有历史行程"
+  const [conversations, setConversations] = useState<ConversationSummary[] | null>(null)
+  const [activeId, setActiveIdState] = useState<string | null>(null)
   const [session, setSession] = useState<Session>({ key: 0, conversation: null })
   const [error, setError] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(loadSidebarOpen)
@@ -44,6 +65,11 @@ export default function App() {
   useEffect(() => {
     currentKey.current = session.key
   }, [session.key])
+
+  const setActiveId = useCallback((id: string | null) => {
+    setActiveIdState(id)
+    saveActiveId(id)
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -56,11 +82,26 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
     listConversations()
-      .then((list) => {
-        if (!cancelled) setConversations(list)
+      .then(async (list) => {
+        if (cancelled) return
+        setConversations(list)
+        // 刷新页面后恢复上次打开的行程;它已被删除就清掉记录,回到空白
+        const id = loadActiveId()
+        if (!id) return
+        if (!list.some((c) => c.id === id)) {
+          saveActiveId(null)
+          return
+        }
+        const conversation = await getConversation(id)
+        // 恢复期间用户已经自己打开了别的行程,就不要覆盖
+        if (cancelled || currentKey.current !== 0) return
+        setActiveIdState(id)
+        setSession((s) => ({ key: s.key + 1, conversation }))
       })
       .catch((err) => {
-        if (!cancelled) setError(errorMessage(err, '无法加载历史行程'))
+        if (cancelled) return
+        setConversations((prev) => prev ?? [])
+        setError(errorMessage(err, '无法加载历史行程'))
       })
     return () => {
       cancelled = true
