@@ -16,7 +16,7 @@ class LLMConfig(BaseModel):
         api_key = env.get("LLM_API_KEY", "").strip()
         if not api_key:
             raise ValueError("LLM_API_KEY 未配置")
-        # 空字符串视为未设置(.env.example 里留空的情况)
+        # 空字符串视为未设置(.env 里变量留空的情况)
         return cls(
             base_url=(env.get("LLM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/"),
             api_key=api_key,

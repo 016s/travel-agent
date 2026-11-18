@@ -4,27 +4,29 @@
 
 ## 前置要求
 
-- [uv](https://docs.astral.sh/uv/)(Python 依赖管理,会自动安装 Python 3.12)
+- [conda](https://docs.conda.io/)(Miniconda 即可),后端使用名为 `travel-agent` 的 Python 3.12 环境
 - Node.js 20+ 与 npm
 
 ## 后端
 
+首次使用,创建 conda 环境并安装依赖:
+
 ```bash
 cd backend
-cp .env.example .env        # 然后填入真实的 Key(.env 已被 git 忽略)
-uv sync                     # 安装依赖
-uv run uvicorn app.main:app --reload --port 8000
+conda env create -f environment.yml    # 创建 travel-agent 环境并安装全部依赖
+```
+
+在 `backend/` 下新建 `.env` 文件(已被 git 忽略,切勿提交),填入真实值,变量说明见文末「环境变量」。
+
+启动:
+
+```bash
+cd backend
+conda activate travel-agent
+uvicorn app.main:app --reload --port 8000
 ```
 
 后端启动时会自动加载 `backend/.env`(与启动目录无关);同名的系统环境变量优先于 `.env`。
-
-不使用 uv 时,也可以用 conda 的 Python 3.12 环境运行(需自行安装 `fastapi`、`uvicorn[standard]`、`httpx`、`python-dotenv`):
-
-```bash
-cd backend
-conda activate <环境名>
-uvicorn app.main:app --reload --port 8000
-```
 
 验证:访问 <http://localhost:8000/api/health>,应返回 `{"status":"ok"}`。
 
@@ -32,8 +34,11 @@ uvicorn app.main:app --reload --port 8000
 
 ```bash
 cd backend
-uv run pytest
+conda activate travel-agent
+pytest
 ```
+
+依赖变更后,同步更新 `backend/environment.yml` 和 `backend/pyproject.toml`,再执行 `conda env update -f environment.yml --prune`。
 
 ## 前端
 
@@ -60,8 +65,8 @@ npm run lint
 
 | 位置 | 变量 | 说明 |
 | --- | --- | --- |
-| `backend/.env` | `LLM_BASE_URL` | 模型接口地址(默认 DeepSeek) |
-| `backend/.env` | `LLM_API_KEY` | 模型 API Key |
-| `backend/.env` | `LLM_MODEL` | 模型名 |
+| `backend/.env` | `LLM_BASE_URL` | 模型接口地址(留空默认 DeepSeek) |
+| `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
+| `backend/.env` | `LLM_MODEL` | 模型名(留空默认 deepseek-chat) |
 | `backend/.env` | `AMAP_API_KEY` | 高德地图 Key |
 | `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |
