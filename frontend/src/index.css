@@ -25,10 +25,6 @@
   --send-fg: #fff;
   --send-off: #3c5082;
   --send-off-fg: #808082;
-  --chip-bg: #2c2c2e; /* 快捷提示胶囊 */
-  --chip-border: #414146;
-  --chip-fg: #f1f1f3;
-  --chip-hover-bg: #38383a;
   --tag-bg: #283142; /* 蓝色标签(待确认 / 已确认) */
   --tag-border: #425d9c;
   --tag-fg: #3e82fe;
@@ -85,10 +81,6 @@
   --send-fg: #fff;
   --send-off: #b9c8f5;
   --send-off-fg: #ffffff;
-  --chip-bg: #ffffff; /* 快捷提示胶囊 */
-  --chip-border: #d6d9df;
-  --chip-fg: #2b2d31;
-  --chip-hover-bg: #eceef1;
   --tag-bg: #eaf0ff; /* 蓝色标签(待确认 / 已确认) */
   --tag-border: #b6c8f7;
   --tag-fg: #2a56d6;
@@ -736,32 +728,6 @@ button {
 
 .chat [role='alert'] {
   margin: 0 16px 10px;
-}
-
-.quick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 16px 10px;
-}
-
-.chip {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--chip-bg);
-  border: 1px solid var(--chip-border);
-  color: var(--chip-fg);
-  font-size: 11.5px;
-  transition:
-    background 0.16s var(--ease),
-    color 0.16s var(--ease),
-    border-color 0.16s var(--ease);
-}
-
-.chip:hover {
-  background: var(--chip-hover-bg);
-  color: var(--fg);
 }
 
 .composer {

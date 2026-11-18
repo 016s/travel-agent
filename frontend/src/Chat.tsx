@@ -9,12 +9,6 @@ import { parseSse } from './sse'
 import { API_BASE_URL, errorMessage } from './conversations'
 import type { ChatMessage } from './conversations'
 
-const QUICK_PROMPTS = [
-  { label: '京都 4 天 · 深秋', text: '京都 4 天,深秋,安静的寺庙' },
-  { label: '带父母 · 慢节奏', text: '带父母,节奏慢一点,每天两个目标' },
-  { label: '预算 1 万以内', text: '预算一万以内,想吃当地早餐' },
-]
-
 type Props = {
   conversationId?: string | null
   initialMessages?: ChatMessage[]
@@ -202,23 +196,6 @@ export default function Chat({
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        {messages.length === 0 && (
-          <div className="quick">
-            {QUICK_PROMPTS.map((q) => (
-              <button
-                key={q.text}
-                type="button"
-                className="chip"
-                onClick={() => {
-                  setInput(q.text)
-                  inputRef.current?.focus()
-                }}
-              >
-                {q.label}
-              </button>
-            ))}
-          </div>
-        )}
         <form className="composer" ref={formRef} onSubmit={send}>
           <textarea
             ref={inputRef}
