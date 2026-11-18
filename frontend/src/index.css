@@ -1,24 +1,42 @@
 /* Voyage · 深色单色设计体系。灰阶为主,只有「数据来源」和状态点用了很淡的色相。 */
 :root {
   --ink: 255 255 255; /* 叠加层用的"墨色"通道:黑夜是白,白天是黑 */
-  --bg: #08080a;
-  --panel: #0c0c0f;
-  --panel-2: #101014;
-  --raise: rgb(var(--ink) / 0.055);
-  --raise-2: rgb(var(--ink) / 0.035);
-  --line: rgb(var(--ink) / 0.07);
-  --line-2: rgb(var(--ink) / 0.11);
-  --fg: #f4f4f5;
-  --fg-hover: #fff;
-  --on-fg: #0a0a0b; /* 实心前景色按钮上的文字 */
-  --fg-2: #a8a8b1;
-  --fg-3: #7c7c86; /* 次要文字,对比度 ≥ 4.5:1 */
-  --fg-4: #5c5c66; /* 仅装饰性元素(图标、分隔) */
+
+  /* 黑夜配色:取自参考图(深色聊天界面)的实测像素值 */
+  --bg: #151517; /* 页面底色 */
+  --panel: #1b1b1c; /* 侧栏与面板底色 */
+  --panel-2: #2c2c2e; /* 输入框、气泡等抬高一层的表面 */
+  --raise: #2c2c2e; /* 选中项 */
+  --raise-2: #232324; /* 悬停 */
+  --line: #282829; /* 分隔线 */
+  --line-2: #38383a; /* 输入框等的边框 */
+  --fg: #f9fafb;
+  --fg-2: #adb2b8;
+  --fg-3: #81858c; /* 次要文字与占位符 */
+  --fg-4: #4d5055; /* 仅装饰性元素(图标、分隔) */
+  --accent: #5686fe;
+  --brand: var(--accent);
+  --btn: #43454a; /* "新建"按钮 */
+  --btn-border: #4e5055;
+  --btn-hover: #4b4d52;
+  --btn-fg: #f9fafb;
+  --send: var(--accent); /* 发送按钮:可用 / 悬停 / 禁用 */
+  --send-hover: #6b96ff;
+  --send-fg: #fff;
+  --send-off: #3c5082;
+  --send-off-fg: #808082;
+  --chip-bg: #2c2c2e; /* 快捷提示胶囊 */
+  --chip-border: #414146;
+  --chip-fg: #f1f1f3;
+  --chip-hover-bg: #38383a;
+  --tag-bg: #283142; /* 蓝色标签(待确认 / 已确认) */
+  --tag-border: #425d9c;
+  --tag-fg: #3e82fe;
   --ok: #8fbfa0;
   --info: #9db8d6;
   --danger: #e8a0a0;
-  --glow: rgb(255 255 255 / 0.045);
-  --panel-edge: inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --glow: transparent;
+  --panel-edge: none;
   --r-lg: 16px;
   --r-md: 10px;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -45,14 +63,31 @@
   --bg: #f4f4f6;
   --panel: #ffffff;
   --panel-2: #f6f6f8;
+  --raise: rgb(var(--ink) / 0.055);
+  --raise-2: rgb(var(--ink) / 0.035);
   --line: rgb(var(--ink) / 0.09);
   --line-2: rgb(var(--ink) / 0.15);
   --fg: #121214;
-  --fg-hover: #000;
-  --on-fg: #fafafa;
   --fg-2: #4b4b55;
   --fg-3: #6b6b76;
   --fg-4: #a2a2ac;
+  --brand: var(--fg-2);
+  --btn: #121214;
+  --btn-border: transparent;
+  --btn-hover: #000;
+  --btn-fg: #fafafa;
+  --send: #121214;
+  --send-hover: #000;
+  --send-fg: #fafafa;
+  --send-off: rgb(var(--ink) / 0.07);
+  --send-off-fg: var(--fg-4);
+  --chip-bg: transparent;
+  --chip-border: var(--line);
+  --chip-fg: var(--fg-2);
+  --chip-hover-bg: var(--raise-2);
+  --tag-bg: transparent;
+  --tag-border: var(--line);
+  --tag-fg: var(--fg-3);
   --ok: #2f7a4d;
   --info: #2f5f93;
   --danger: #b4454a;
@@ -193,7 +228,7 @@ button {
 
 .brand svg {
   display: block;
-  color: var(--fg-2);
+  color: var(--brand);
 }
 
 .wordmark {
@@ -419,8 +454,9 @@ button {
   height: 40px;
   width: 100%;
   border-radius: var(--r-md);
-  background: var(--fg);
-  color: var(--on-fg);
+  background: var(--btn);
+  color: var(--btn-fg);
+  border: 1px solid var(--btn-border);
   font-size: 13px;
   font-weight: 500;
   display: flex;
@@ -433,7 +469,7 @@ button {
 }
 
 .history-new:hover {
-  background: var(--fg-hover);
+  background: var(--btn-hover);
 }
 
 .history-new:active {
@@ -709,8 +745,9 @@ button {
   height: 26px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--fg-2);
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  color: var(--chip-fg);
   font-size: 11.5px;
   transition:
     background 0.16s var(--ease),
@@ -719,9 +756,8 @@ button {
 }
 
 .chip:hover {
-  background: var(--raise-2);
+  background: var(--chip-hover-bg);
   color: var(--fg);
-  border-color: var(--line-2);
 }
 
 .composer {
@@ -731,13 +767,13 @@ button {
   align-items: flex-end;
   gap: 10px;
   background: var(--panel-2);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: 14px;
   transition: border-color 0.18s var(--ease);
 }
 
 .composer:focus-within {
-  border-color: var(--line-2);
+  border-color: var(--fg-4);
 }
 
 .composer textarea {
@@ -771,8 +807,8 @@ button {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  background: var(--fg);
-  color: var(--on-fg);
+  background: var(--send);
+  color: var(--send-fg);
   transition:
     background 0.18s var(--ease),
     color 0.18s var(--ease),
@@ -780,7 +816,7 @@ button {
 }
 
 .send:hover:not(:disabled) {
-  background: var(--fg-hover);
+  background: var(--send-hover);
 }
 
 .send:active:not(:disabled) {
@@ -788,8 +824,8 @@ button {
 }
 
 .send:disabled {
-  background: rgb(var(--ink) / 0.07);
-  color: var(--fg-4);
+  background: var(--send-off);
+  color: var(--send-off-fg);
   cursor: default;
 }
 
@@ -887,12 +923,13 @@ button {
   height: 22px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--line);
+  background: var(--tag-bg);
+  border: 1px solid var(--tag-border);
   display: inline-flex;
   align-items: center;
   font-size: 10.5px;
   letter-spacing: 0.08em;
-  color: var(--fg-3);
+  color: var(--tag-fg);
 }
 
 /* 待确认的假设 */
