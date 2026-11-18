@@ -1,5 +1,6 @@
 import json
 import os
+from dataclasses import asdict
 from collections.abc import AsyncIterator
 from typing import Literal
 
@@ -7,7 +8,7 @@ import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from .itinerary import Itinerary
 from .agent import ItineraryUpdate, run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
+from .store import ConversationStore
 
 logger = logging.getLogger(__name__)
 
@@ -52,31 +54,95 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     itinerary: Itinerary | None = None  # 面板上当前的行程,供模型在其基础上修改
+    conversation_id: str | None = None  # 给出时,对话结束后把消息和行程存入该会话
 
 
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+_store: ConversationStore | None = None
+
+
+def get_store() -> ConversationStore:
+    global _store
+    if _store is None:
+        default = Path(__file__).resolve().parent.parent / "data" / "travel.db"
+        _store = ConversationStore(os.environ.get("TRAVEL_DB_PATH") or default)
+    return _store
+
+
+@app.post("/api/conversations", status_code=201)
+def create_conversation(store: ConversationStore = Depends(get_store)) -> dict:
+    return asdict(store.create())
+
+
+@app.get("/api/conversations")
+def list_conversations(store: ConversationStore = Depends(get_store)) -> list[dict]:
+    return [asdict(c) for c in store.list()]
+
+
+@app.get("/api/conversations/{conv_id}")
+def get_conversation(conv_id: str, store: ConversationStore = Depends(get_store)) -> dict:
+    conv = store.get(conv_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="行程不存在")
+    return asdict(conv)
+
+
+@app.delete("/api/conversations/{conv_id}", status_code=204)
+def delete_conversation(conv_id: str, store: ConversationStore = Depends(get_store)) -> Response:
+    if not store.delete(conv_id):
+        raise HTTPException(status_code=404, detail="行程不存在")
+    return Response(status_code=204)
+
+
+def _persist(store: ConversationStore, req: ChatRequest, reply: str, itinerary: dict | None) -> None:
+    """流结束(含出错)时保存对话;存储失败只记日志,不影响已经流出的回复。"""
+    if not req.conversation_id:
+        return
+    messages = [m.model_dump() for m in req.messages]
+    if reply:
+        messages.append({"role": "assistant", "content": reply})
+    try:
+        store.save(req.conversation_id, messages, itinerary)
+    except Exception:
+        logger.exception("保存会话失败")
+
+
 @app.post("/api/chat")
-async def chat(req: ChatRequest, llm: LLMClient = Depends(get_llm_client)) -> StreamingResponse:
+async def chat(
+    req: ChatRequest,
+    llm: LLMClient = Depends(get_llm_client),
+    store: ConversationStore = Depends(get_store),
+) -> StreamingResponse:
+    if req.conversation_id and store.get(req.conversation_id) is None:
+        raise HTTPException(status_code=404, detail="行程不存在")
     history = [Message(role=m.role, content=m.content) for m in req.messages]
 
     async def events() -> AsyncIterator[str]:
+        reply = ""
+        itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
         try:
-            async for event in run_agent(llm, history, req.itinerary):
-                if isinstance(event, ItineraryUpdate):
-                    yield sse("itinerary", event.itinerary.model_dump(mode="json"))
-                else:
-                    yield sse("delta", {"text": event.text})
-        except LLMError as e:
-            yield sse("error", {"message": str(e) or "模型返回了无法解析的内容"})
-            return
-        except Exception:
-            # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
-            logger.exception("聊天流中途失败")
-            yield sse("error", {"message": "模型调用失败,请稍后重试"})
-            return
+            try:
+                async for event in run_agent(llm, history, req.itinerary):
+                    if isinstance(event, ItineraryUpdate):
+                        itinerary = event.itinerary.model_dump(mode="json")
+                        yield sse("itinerary", itinerary)
+                    else:
+                        reply += event.text
+                        yield sse("delta", {"text": event.text})
+            except LLMError as e:
+                yield sse("error", {"message": str(e) or "模型返回了无法解析的内容"})
+                return
+            except Exception:
+                # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
+                logger.exception("聊天流中途失败")
+                yield sse("error", {"message": "模型调用失败,请稍后重试"})
+                return
+        finally:
+            # 无论正常结束、出错还是客户端中途断开,都保存已经产生的对话
+            _persist(store, req, reply, itinerary)
         yield sse("done", {})
 
     return StreamingResponse(events(), media_type="text/event-stream")

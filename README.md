@@ -69,4 +69,5 @@ npm run lint
 | `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
 | `backend/.env` | `LLM_MODEL` | 模型名(留空默认 deepseek-chat) |
 | `backend/.env` | `AMAP_API_KEY` | 高德地图 Key |
+| `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
 | `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |

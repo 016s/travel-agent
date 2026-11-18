@@ -6,9 +6,18 @@ import { parseItinerary } from './itinerary'
 import type { Itinerary } from './itinerary'
 import { parseSse } from './sse'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+import { API_BASE_URL } from './conversations'
+import type { ChatMessage } from './conversations'
 
-type ChatMessage = { role: 'user' | 'assistant'; content: string }
+type Props = {
+  conversationId?: string | null
+  initialMessages?: ChatMessage[]
+  initialItinerary?: Itinerary | null
+  /** 没有会话时(第一次发送)调用,返回新会话 id;不传则不持久化 */
+  ensureConversation?: () => Promise<string>
+  /** 一轮对话结束(成功或失败)后调用,后端已经保存了对话 */
+  onSaved?: () => void
+}
 
 function appendToLast(messages: ChatMessage[], delta: string): ChatMessage[] {
   const last = messages[messages.length - 1]
@@ -25,12 +34,19 @@ async function describeHttpError(res: Response): Promise<string> {
   return `服务异常(HTTP ${res.status})`
 }
 
-export default function Chat() {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+export default function Chat({
+  conversationId = null,
+  initialMessages = [],
+  initialItinerary = null,
+  ensureConversation,
+  onSaved,
+}: Props) {
+  const [convId, setConvId] = useState<string | null>(conversationId)
+  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [itinerary, setItinerary] = useState<Itinerary | null>(null)
+  const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
 
   async function send(e: FormEvent) {
     e.preventDefault()
@@ -46,14 +62,27 @@ export default function Chat() {
     // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
     let started = false
     let finished = false
+    let saveTo = convId
     try {
+      if (!saveTo && ensureConversation) {
+        try {
+          saveTo = await ensureConversation()
+        } catch {
+          throw new Error('无法创建行程,请稍后重试')
+        }
+        setConvId(saveTo)
+      }
       let res: Response
       try {
         res = await fetch(`${API_BASE_URL}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           // 把面板上当前的行程一并发给后端,模型才能在它的基础上修改
-          body: JSON.stringify({ messages: history, itinerary: itinerary ?? undefined }),
+          body: JSON.stringify({
+            messages: history,
+            itinerary: itinerary ?? undefined,
+            conversation_id: saveTo ?? undefined,
+          }),
         })
       } catch {
         throw new Error('无法连接后端,请稍后重试')
@@ -94,6 +123,7 @@ export default function Chat() {
       setError(err instanceof Error ? err.message : '发生未知错误')
     } finally {
       setSending(false)
+      if (saveTo) onSaved?.()
     }
   }
 

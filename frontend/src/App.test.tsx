@@ -1,0 +1,136 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import App from './App'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const CHENGDU = {
+  id: 'c1',
+  title: '想去成都玩三天',
+  updated_at: '2026-11-18T10:00:00Z',
+  messages: [
+    { role: 'user', content: '想去成都玩三天' },
+    { role: 'assistant', content: '已为你安排成都行程' },
+  ],
+  itinerary: { destination: '成都', assumptions: [], days: [] },
+}
+const XIAN = {
+  id: 'c2',
+  title: '西安周末游',
+  updated_at: '2026-11-17T10:00:00Z',
+  messages: [{ role: 'user', content: '西安周末游' }],
+  itinerary: null,
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(status === 204 ? null : JSON.stringify(body), { status })
+}
+
+function sseDone(text: string) {
+  return new Response(
+    `event: delta\ndata: ${JSON.stringify({ text })}\n\nevent: done\ndata: {}\n\n`,
+    { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+  )
+}
+
+/** 模拟后端:按路径和方法分发,并记录所有调用。 */
+function mockBackend(initial = [CHENGDU, XIAN]) {
+  const store = new Map(initial.map((c) => [c.id, c]))
+  const calls: { method: string; path: string; body?: any }[] = []
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = new URL(url).pathname
+    const method = init?.method ?? 'GET'
+    const body = init?.body ? JSON.parse(init.body as string) : undefined
+    calls.push({ method, path, body })
+    if (path === '/api/health') return json({ status: 'ok' })
+    if (path === '/api/chat') return sseDone('收到')
+    if (path === '/api/conversations' && method === 'GET') {
+      return json([...store.values()].map(({ id, title, updated_at }) => ({ id, title, updated_at })))
+    }
+    if (path === '/api/conversations' && method === 'POST') {
+      const c = { id: 'new1', title: '新行程', updated_at: 'now', messages: [], itinerary: null }
+      store.set(c.id, c)
+      return json(c, 201)
+    }
+    const id = path.split('/').pop()!
+    if (method === 'GET') return json(store.get(id))
+    if (method === 'DELETE') {
+      store.delete(id)
+      return json(null, 204)
+    }
+    return json({}, 404)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return { calls }
+}
+
+test('显示历史行程列表,点开后恢复对话和行程,并能继续对话', async () => {
+  const { calls } = mockBackend()
+  render(<App />)
+
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  expect(await within(history).findByText('想去成都玩三天')).toBeInTheDocument()
+  expect(within(history).getByText('西安周末游')).toBeInTheDocument()
+
+  await userEvent.click(within(history).getByRole('button', { name: /^想去成都玩三天/ }))
+
+  expect(await screen.findByText('已为你安排成都行程')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '成都行程' })).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox'), '加一天')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByText('收到')).toBeInTheDocument()
+  const chat = calls.find((c) => c.path === '/api/chat')!
+  expect(chat.body.conversation_id).toBe('c1')
+  expect(chat.body.messages.at(-1)).toEqual({ role: 'user', content: '加一天' })
+  expect(chat.body.messages).toHaveLength(3)
+  expect(chat.body.itinerary.destination).toBe('成都')
+})
+
+test('新建行程清空当前对话,首次发送才创建会话,已有行程不受影响', async () => {
+  const { calls } = mockBackend()
+  render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await userEvent.click(await within(history).findByRole('button', { name: /^想去成都玩三天/ }))
+  await screen.findByText('已为你安排成都行程')
+
+  await userEvent.click(screen.getByRole('button', { name: /新建行程/ }))
+
+  expect(screen.queryByText('已为你安排成都行程')).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '成都行程' })).not.toBeInTheDocument()
+  expect(calls.some((c) => c.method === 'POST' && c.path === '/api/conversations')).toBe(false)
+
+  await userEvent.type(screen.getByRole('textbox'), '想去杭州')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('收到')
+
+  const chat = calls.find((c) => c.path === '/api/chat')!
+  expect(chat.body.conversation_id).toBe('new1')
+  expect(chat.body.messages).toEqual([{ role: 'user', content: '想去杭州' }])
+  expect(chat.body.itinerary).toBeUndefined()
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+})
+
+test('删除历史行程后从列表消失;删除当前打开的行程会清空对话', async () => {
+  const { calls } = mockBackend()
+  render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await userEvent.click(await within(history).findByRole('button', { name: /^想去成都玩三天/ }))
+  await screen.findByText('已为你安排成都行程')
+
+  await userEvent.click(within(history).getByRole('button', { name: '删除 西安周末游' }))
+  await vi.waitFor(() => expect(within(history).queryByText('西安周末游')).not.toBeInTheDocument())
+  expect(screen.getByText('已为你安排成都行程')).toBeInTheDocument()
+
+  await userEvent.click(within(history).getByRole('button', { name: '删除 想去成都玩三天' }))
+  await vi.waitFor(() => expect(screen.queryByText('已为你安排成都行程')).not.toBeInTheDocument())
+  expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
+    '/api/conversations/c2',
+    '/api/conversations/c1',
+  ])
+})
