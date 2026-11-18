@@ -31,6 +31,8 @@ class Itinerary(BaseModel):
     start_date: str | None = None
     travelers: int | None = Field(default=None, ge=1)
     budget_level: str | None = None
+    # 用户没说、由模型按默认值补上的信息(天数、人数、预算、日期等),每条一句话
+    assumptions: list[str] = Field(default_factory=list)
     days: list[ItineraryDay] = Field(default_factory=list)
 
 

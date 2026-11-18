@@ -237,3 +237,33 @@ test('修改行程时,请求会带上面板上当前的行程', async () => {
   expect(body.itinerary.destination).toBe('成都')
   expect(body.itinerary.days[0].items[0].place).toBe('宽窄巷子')
 })
+
+const draftEvent = (assumptions: string[]) =>
+  `event: itinerary\ndata: ${JSON.stringify({
+    destination: '成都',
+    assumptions,
+    days: [{ day: 1, items: [{ period: 'morning', place: '宽窄巷子', description: '', source: 'model' }] }],
+  })}\n\n`
+
+test('用户更正假设后,面板上的假设同步更新', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      sseResponse([draftEvent(['默认玩 3 天', '默认 2 人出行']), 'event: done\ndata: {}\n\n']),
+    )
+    .mockResolvedValueOnce(
+      sseResponse([draftEvent(['默认 2 人出行']), 'event: done\ndata: {}\n\n']),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '想去成都')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  expect(await screen.findByText('默认玩 3 天')).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox'), '玩 5 天')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  await vi.waitFor(() => expect(screen.queryByText('默认玩 3 天')).not.toBeInTheDocument())
+  expect(screen.getByText('默认 2 人出行')).toBeInTheDocument()
+})

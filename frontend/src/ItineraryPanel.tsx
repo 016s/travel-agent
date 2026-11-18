@@ -35,6 +35,16 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
           </p>
         )}
       </header>
+      {itinerary.assumptions.length > 0 && (
+        <section aria-label="待确认的假设" className="itinerary-assumptions">
+          <h3>我做了这些假设,请确认或告诉我要改哪里</h3>
+          <ul>
+            {itinerary.assumptions.map((a, i) => (
+              <li key={`${i}-${a}`}>{a}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {itinerary.days.map((day) => (
         <section key={day.day} aria-label={`第 ${day.day} 天`} className="itinerary-day">
           <h3>

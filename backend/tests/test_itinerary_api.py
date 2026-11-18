@@ -10,6 +10,7 @@ ITINERARY = {
     "start_date": "2026-05-01",
     "travelers": 2,
     "budget_level": "中等",
+    "assumptions": [],
     "days": [
         {
             "day": 1,
@@ -113,3 +114,33 @@ def test_without_current_itinerary_system_prompt_has_no_itinerary_section():
     post_chat(client)
 
     assert "当前行程" not in fake.calls[0][0].content
+
+
+def test_assumptions_are_pushed_with_the_itinerary_event():
+    draft = {**ITINERARY, "assumptions": ["默认玩 3 天", "默认 2 人出行", "预算中等"]}
+    fake = FakeLLMClient([tool_call_response(draft), "我先按这些假设排了一版,对吗?"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert events[0] == ("itinerary", draft)
+
+
+def test_pure_question_turn_produces_no_itinerary_event():
+    fake = FakeLLMClient(["去成都不需要签证,带身份证即可"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client, "去成都需要签证吗?").text)
+
+    assert [name for name, _ in events] == ["delta", "done"]
+
+
+def test_system_prompt_asks_for_draft_with_assumptions_and_confirmation():
+    fake = FakeLLMClient(["好"])
+    client = make_client(fake)
+
+    post_chat(client)
+
+    prompt = fake.calls[0][0].content
+    assert "assumptions" in prompt
+    assert "追问" in prompt

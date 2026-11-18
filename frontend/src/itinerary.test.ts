@@ -48,3 +48,16 @@ test.each([
 ])('拒绝畸形数据:%s', (_name, input) => {
   expect(() => parseItinerary(input)).toThrow()
 })
+
+test('解析假设列表,缺省时为空数组', () => {
+  expect(parseItinerary({ ...valid, assumptions: ['默认 3 天', '预算中等'] }).assumptions).toEqual([
+    '默认 3 天',
+    '预算中等',
+  ])
+  expect(parseItinerary(valid).assumptions).toEqual([])
+})
+
+test('拒绝非字符串列表的假设', () => {
+  expect(() => parseItinerary({ ...valid, assumptions: [1, 2] })).toThrow()
+  expect(() => parseItinerary({ ...valid, assumptions: '默认 3 天' })).toThrow()
+})

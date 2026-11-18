@@ -9,6 +9,7 @@ const itinerary: Itinerary = {
   start_date: '2026-05-01',
   travelers: 2,
   budget_level: '中等',
+  assumptions: [],
   days: [
     {
       day: 1,
@@ -54,4 +55,16 @@ test('每个条目显示数据来源、交通与路上耗时', () => {
   expect(within(wuhou).getByText(/25 分钟/)).toBeInTheDocument()
   const kuan = screen.getByText('宽窄巷子').closest('li')!
   expect(within(kuan).getByText('模型知识')).toBeInTheDocument()
+})
+
+test('显示假设列表,提示用户确认或更正', () => {
+  render(<ItineraryPanel itinerary={{ ...itinerary, assumptions: ['默认玩 3 天', '默认 2 人出行'] }} />)
+  const box = screen.getByRole('region', { name: '待确认的假设' })
+  expect(within(box).getByText('默认玩 3 天')).toBeInTheDocument()
+  expect(within(box).getByText('默认 2 人出行')).toBeInTheDocument()
+})
+
+test('没有假设时不显示假设区域', () => {
+  render(<ItineraryPanel itinerary={itinerary} />)
+  expect(screen.queryByRole('region', { name: '待确认的假设' })).not.toBeInTheDocument()
 })

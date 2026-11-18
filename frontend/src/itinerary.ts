@@ -18,6 +18,8 @@ export type Itinerary = {
   start_date?: string
   travelers?: number
   budget_level?: string
+  /** 模型按默认值补上的信息,等用户确认或更正 */
+  assumptions: string[]
   days: ItineraryDay[]
 }
 
@@ -51,6 +53,12 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], what: string
   return v as T
 }
 
+function strList(v: unknown, what: string): string[] {
+  if (v == null) return []
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new Error(`${what} 不是字符串列表`)
+  return v as string[]
+}
+
 function parseItem(raw: unknown): ItineraryItem {
   const o = obj(raw, '条目')
   return {
@@ -72,6 +80,7 @@ export function parseItinerary(raw: unknown): Itinerary {
     start_date: optStr(o.start_date, 'start_date'),
     travelers: optNum(o.travelers, 'travelers'),
     budget_level: optStr(o.budget_level, 'budget_level'),
+    assumptions: strList(o.assumptions, 'assumptions'),
     days: o.days.map((d) => {
       const day = obj(d, '天')
       if (!Array.isArray(day.items)) throw new Error('items 不是数组')
