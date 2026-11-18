@@ -60,39 +60,43 @@
 /* 白天主题:只覆盖颜色变量,布局与组件样式完全共用 */
 :root[data-theme='light'] {
   --ink: 12 12 15;
-  --bg: #f4f4f6;
-  --panel: #ffffff;
-  --panel-2: #f6f6f8;
-  --raise: rgb(var(--ink) / 0.055);
-  --raise-2: rgb(var(--ink) / 0.035);
-  --line: rgb(var(--ink) / 0.09);
-  --line-2: rgb(var(--ink) / 0.15);
-  --fg: #121214;
-  --fg-2: #4b4b55;
-  --fg-3: #6b6b76;
-  --fg-4: #a2a2ac;
-  --brand: var(--fg-2);
-  --btn: #121214;
-  --btn-border: transparent;
-  --btn-hover: #000;
-  --btn-fg: #fafafa;
-  --send: #121214;
-  --send-hover: #000;
-  --send-fg: #fafafa;
-  --send-off: rgb(var(--ink) / 0.07);
-  --send-off-fg: var(--fg-4);
-  --chip-bg: transparent;
-  --chip-border: var(--line);
-  --chip-fg: var(--fg-2);
-  --chip-hover-bg: var(--raise-2);
-  --tag-bg: transparent;
-  --tag-border: var(--line);
-  --tag-fg: var(--fg-3);
+
+  /* 白天配色:与黑夜同一套层级与用色位置。参考图只有深色,这里的数值由黑夜推出
+     (层级 页面底 < 面板 < 最高表面;蓝色出现在同样的位置),文字对比度均 ≥ 4.5:1 */
+  --bg: #f0f1f3; /* 页面底色 */
+  --panel: #f8f9fa; /* 侧栏与面板底色 */
+  --panel-2: #ffffff; /* 输入框、气泡:最高的表面 */
+  --raise: #e6e8ec; /* 选中项 */
+  --raise-2: #eceef1; /* 悬停 */
+  --line: #e1e3e7; /* 分隔线 */
+  --line-2: #d0d3d9; /* 输入框等的边框 */
+  --fg: #17181a;
+  --fg-2: #4b5058;
+  --fg-3: #656a72; /* 次要文字与占位符 */
+  --fg-4: #a4a9b1; /* 仅装饰性元素(图标、分隔) */
+  --accent: #3b6bf0;
+  --brand: var(--accent);
+  --btn: #e8eaee; /* "新建"按钮 */
+  --btn-border: #d4d7dd;
+  --btn-hover: #dfe2e7;
+  --btn-fg: #17181a;
+  --send: var(--accent); /* 发送按钮:可用 / 悬停 / 禁用 */
+  --send-hover: #2f5ce0;
+  --send-fg: #fff;
+  --send-off: #b9c8f5;
+  --send-off-fg: #ffffff;
+  --chip-bg: #ffffff; /* 快捷提示胶囊 */
+  --chip-border: #d6d9df;
+  --chip-fg: #2b2d31;
+  --chip-hover-bg: #eceef1;
+  --tag-bg: #eaf0ff; /* 蓝色标签(待确认 / 已确认) */
+  --tag-border: #b6c8f7;
+  --tag-fg: #2a56d6;
   --ok: #2f7a4d;
   --info: #2f5f93;
   --danger: #b4454a;
-  --glow: rgb(255 255 255 / 0.9);
-  --panel-edge: 0 1px 2px rgb(12 12 15 / 0.05);
+  --glow: transparent;
+  --panel-edge: none;
   color-scheme: light;
 }
 
