@@ -19,6 +19,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [session, setSession] = useState<Session>({ key: 0, conversation: null })
   const [error, setError] = useState<string | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   // 最新的会话 key:被替换掉的旧聊天(回复还在流式输出)不能再改侧栏高亮
   const currentKey = useRef(session.key)
   useEffect(() => {
@@ -82,7 +83,19 @@ export default function App() {
   return (
     <main className="app">
       <header className="app-header">
-        <h1>旅游规划 Agent</h1>
+        <div className="app-title">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-label={sidebarOpen ? '收起历史行程' : '展开历史行程'}
+            aria-expanded={sidebarOpen}
+            aria-controls="history-sidebar"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <span aria-hidden="true" className="sidebar-toggle-icon" />
+          </button>
+          <h1>旅游规划 Agent</h1>
+        </div>
         <BackendStatus />
       </header>
       {error && (
@@ -90,14 +103,16 @@ export default function App() {
           {error}
         </p>
       )}
-      <div className="app-body">
-        <History
-          conversations={conversations}
-          activeId={activeId}
-          onOpen={open}
-          onNew={startNew}
-          onDelete={remove}
-        />
+      <div className="app-body" data-sidebar={sidebarOpen ? 'open' : 'closed'}>
+        {sidebarOpen && (
+          <History
+            conversations={conversations}
+            activeId={activeId}
+            onOpen={open}
+            onNew={startNew}
+            onDelete={remove}
+          />
+        )}
         <Chat
           key={session.key}
           conversationId={session.conversation?.id ?? null}

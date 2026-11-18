@@ -603,3 +603,69 @@ p {
     max-height: 180px;
   }
 }
+
+/* ---------- 侧栏收放 ---------- */
+.app-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar-toggle {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.sidebar-toggle:hover {
+  background: var(--muted);
+  border-color: var(--primary);
+}
+
+/* 图标:左边一条竖栏 + 外框;展开时竖栏实心,收起时空心 */
+.sidebar-toggle-icon {
+  position: relative;
+  width: 18px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+}
+
+.sidebar-toggle-icon::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: currentColor;
+  opacity: 0.35;
+}
+
+.sidebar-toggle[aria-expanded='true'] .sidebar-toggle-icon::before {
+  opacity: 1;
+}
+
+/* 收起时没有侧栏,聊天和行程区占满整行 */
+.app-body[data-sidebar='closed'] {
+  grid-template-columns: 1fr;
+}
+
+.app-body[data-sidebar='open'] {
+  animation: sidebar-in 0.2s ease-out;
+}
+
+@keyframes sidebar-in {
+  from {
+    opacity: 0.6;
+  }
+}

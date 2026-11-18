@@ -195,3 +195,28 @@ test('回复还在流式输出时切换到别的行程,侧栏高亮不会被旧�
     'true',
   )
 })
+
+test('历史行程侧栏可以收起和展开,不影响当前对话', async () => {
+  mockBackend()
+  render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await userEvent.click(await within(history).findByRole('button', { name: /^想去成都玩三天/ }))
+  await screen.findByText('已为你安排成都行程')
+
+  const toggle = screen.getByRole('button', { name: '收起历史行程' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.click(toggle)
+
+  expect(screen.queryByRole('navigation', { name: '历史行程' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '展开历史行程' })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText('已为你安排成都行程')).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: '展开历史行程' }))
+
+  const reopened = screen.getByRole('navigation', { name: '历史行程' })
+  expect(within(reopened).getByText('西安周末游')).toBeInTheDocument()
+  expect(within(reopened).getByRole('button', { name: /^想去成都玩三天/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+})

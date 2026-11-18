@@ -16,7 +16,7 @@ function formatTime(iso: string): string {
 
 export default function History({ conversations, activeId, onOpen, onNew, onDelete }: Props) {
   return (
-    <nav className="history" aria-label="历史行程">
+    <nav id="history-sidebar" className="history" aria-label="历史行程">
       <button type="button" className="history-new" onClick={onNew}>
         <span aria-hidden="true">＋</span> 新建行程
       </button>
