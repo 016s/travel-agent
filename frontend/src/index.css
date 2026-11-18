@@ -1,19 +1,24 @@
 /* Voyage · 深色单色设计体系。灰阶为主,只有「数据来源」和状态点用了很淡的色相。 */
 :root {
+  --ink: 255 255 255; /* 叠加层用的"墨色"通道:黑夜是白,白天是黑 */
   --bg: #08080a;
   --panel: #0c0c0f;
   --panel-2: #101014;
-  --raise: rgb(255 255 255 / 0.055);
-  --raise-2: rgb(255 255 255 / 0.035);
-  --line: rgb(255 255 255 / 0.07);
-  --line-2: rgb(255 255 255 / 0.11);
+  --raise: rgb(var(--ink) / 0.055);
+  --raise-2: rgb(var(--ink) / 0.035);
+  --line: rgb(var(--ink) / 0.07);
+  --line-2: rgb(var(--ink) / 0.11);
   --fg: #f4f4f5;
+  --fg-hover: #fff;
+  --on-fg: #0a0a0b; /* 实心前景色按钮上的文字 */
   --fg-2: #a8a8b1;
   --fg-3: #7c7c86; /* 次要文字,对比度 ≥ 4.5:1 */
   --fg-4: #5c5c66; /* 仅装饰性元素(图标、分隔) */
   --ok: #8fbfa0;
   --info: #9db8d6;
   --danger: #e8a0a0;
+  --glow: rgb(255 255 255 / 0.045);
+  --panel-edge: inset 0 1px 0 rgb(255 255 255 / 0.03);
   --r-lg: 16px;
   --r-md: 10px;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -32,6 +37,28 @@
   color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* 白天主题:只覆盖颜色变量,布局与组件样式完全共用 */
+:root[data-theme='light'] {
+  --ink: 12 12 15;
+  --bg: #f4f4f6;
+  --panel: #ffffff;
+  --panel-2: #f6f6f8;
+  --line: rgb(var(--ink) / 0.09);
+  --line-2: rgb(var(--ink) / 0.15);
+  --fg: #121214;
+  --fg-hover: #000;
+  --on-fg: #fafafa;
+  --fg-2: #4b4b55;
+  --fg-3: #6b6b76;
+  --fg-4: #a2a2ac;
+  --ok: #2f7a4d;
+  --info: #2f5f93;
+  --danger: #b4454a;
+  --glow: rgb(255 255 255 / 0.9);
+  --panel-edge: 0 1px 2px rgb(12 12 15 / 0.05);
+  color-scheme: light;
 }
 
 * {
@@ -54,7 +81,7 @@ body::before {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(140% 90% at 18% -10%, rgb(255 255 255 / 0.045), transparent 60%);
+  background: radial-gradient(140% 90% at 18% -10%, var(--glow), transparent 60%);
 }
 
 #root {
@@ -78,11 +105,11 @@ button {
 }
 
 ::selection {
-  background: rgb(255 255 255 / 0.16);
+  background: rgb(var(--ink) / 0.16);
 }
 
 :focus-visible {
-  outline: 1px solid rgb(255 255 255 / 0.55);
+  outline: 1px solid rgb(var(--ink) / 0.55);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -102,7 +129,7 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.1);
+  background: rgb(var(--ink) / 0.1);
   border-radius: 4px;
 }
 
@@ -130,6 +157,12 @@ button {
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .topbar {
@@ -204,16 +237,17 @@ button {
 
 .backend-status[data-status='connected']::before {
   background: var(--ok);
-  box-shadow: 0 0 0 3px rgb(143 191 160 / 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
 }
 
 .backend-status[data-status='disconnected']::before {
   background: var(--danger);
-  box-shadow: 0 0 0 3px rgb(232 160 160 / 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
-/* 侧栏收放按钮 */
-.sidebar-toggle {
+/* 页头的图标按钮:侧栏收放、主题切换 */
+.sidebar-toggle,
+.theme-toggle {
   width: 30px;
   height: 30px;
   display: grid;
@@ -225,9 +259,34 @@ button {
     color 0.18s var(--ease);
 }
 
-.sidebar-toggle:hover {
+.sidebar-toggle:hover,
+.theme-toggle:hover {
   background: var(--raise-2);
   color: var(--fg);
+}
+
+/* 主题按钮:太阳和月亮叠放,按当前主题旋转淡入淡出;显示的是"点了会变成的那个" */
+.theme-toggle {
+  position: relative;
+}
+
+.theme-toggle svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition:
+    opacity 0.3s var(--ease),
+    transform 0.4s var(--ease);
+}
+
+.theme-toggle[data-theme-current='dark'] .icon-moon {
+  opacity: 0;
+  transform: rotate(-70deg) scale(0.5);
+}
+
+.theme-toggle[data-theme-current='light'] .icon-sun {
+  opacity: 0;
+  transform: rotate(70deg) scale(0.5);
 }
 
 /* 图标:外框 + 左侧竖栏;展开时竖栏实心,收起时变淡 */
@@ -257,8 +316,8 @@ button {
 .app-error,
 .chat [role='alert'] {
   color: var(--danger);
-  background: rgb(232 160 160 / 0.07);
-  border: 1px solid rgb(232 160 160 / 0.28);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 32%, transparent);
   border-radius: var(--r-md);
   padding: 8px 12px;
   font-size: 12.5px;
@@ -269,19 +328,51 @@ button {
 }
 
 .app-body {
+  --rail-w: 282px;
+  --rail-gap: 14px;
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 282px minmax(0, 1fr);
-  gap: 14px;
+  display: flex;
   padding: 14px;
 }
 
-.app-body[data-sidebar='closed'] {
-  grid-template-columns: minmax(0, 1fr);
+/* 侧栏容器:收起时宽度、间距、透明度一起过渡到 0;里面的列表固定宽度,收窄时不会跟着重排 */
+.rail {
+  flex: 0 0 var(--rail-w);
+  width: var(--rail-w);
+  margin-right: var(--rail-gap);
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  transition:
+    flex-basis 0.34s var(--ease),
+    width 0.34s var(--ease),
+    margin 0.34s var(--ease),
+    opacity 0.26s var(--ease),
+    visibility 0s;
+}
+
+.rail > .history {
+  flex: none;
+  width: var(--rail-w);
+}
+
+.app-body[data-sidebar='closed'] .rail {
+  flex-basis: 0;
+  width: 0;
+  margin-right: 0;
+  opacity: 0;
+  visibility: hidden; /* 动画结束后才隐藏,收起过程中仍然可见 */
+  transition:
+    flex-basis 0.34s var(--ease),
+    width 0.34s var(--ease),
+    margin 0.34s var(--ease),
+    opacity 0.26s var(--ease),
+    visibility 0s 0.34s;
 }
 
 .workspace {
+  flex: 1;
   min-width: 0;
   min-height: 0;
   display: grid;
@@ -299,7 +390,7 @@ button {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
+  box-shadow: var(--panel-edge);
 }
 
 .panel-head {
@@ -329,7 +420,7 @@ button {
   width: 100%;
   border-radius: var(--r-md);
   background: var(--fg);
-  color: #0a0a0b;
+  color: var(--on-fg);
   font-size: 13px;
   font-weight: 500;
   display: flex;
@@ -342,7 +433,7 @@ button {
 }
 
 .history-new:hover {
-  background: #fff;
+  background: var(--fg-hover);
 }
 
 .history-new:active {
@@ -455,7 +546,7 @@ button {
 
 .history-delete:hover {
   color: var(--fg);
-  background: rgb(255 255 255 / 0.06);
+  background: rgb(var(--ink) / 0.06);
 }
 
 @media (hover: none) {
@@ -681,7 +772,7 @@ button {
   display: grid;
   place-items: center;
   background: var(--fg);
-  color: #0a0a0b;
+  color: var(--on-fg);
   transition:
     background 0.18s var(--ease),
     color 0.18s var(--ease),
@@ -689,7 +780,7 @@ button {
 }
 
 .send:hover:not(:disabled) {
-  background: #fff;
+  background: var(--fg-hover);
 }
 
 .send:active:not(:disabled) {
@@ -697,7 +788,7 @@ button {
 }
 
 .send:disabled {
-  background: rgb(255 255 255 / 0.07);
+  background: rgb(var(--ink) / 0.07);
   color: var(--fg-4);
   cursor: default;
 }
@@ -722,7 +813,7 @@ button {
   display: grid;
   place-items: center;
   padding: 24px;
-  background-image: radial-gradient(rgb(255 255 255 / 0.055) 1px, transparent 1.1px);
+  background-image: radial-gradient(rgb(var(--ink) / 0.055) 1px, transparent 1.1px);
   background-size: 26px 26px;
   background-position: center;
   mask-image: radial-gradient(115% 75% at 50% 46%, #000 34%, transparent 76%);
@@ -958,18 +1049,18 @@ button {
 
 .source-map {
   color: var(--ok);
-  border-color: rgb(143 191 160 / 0.3);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
 }
 
 .source-weather {
   color: var(--info);
-  border-color: rgb(157 184 214 / 0.3);
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
 }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1240px) {
   .app-body {
-    grid-template-columns: 240px minmax(0, 1fr);
+    --rail-w: 240px;
   }
 }
 
@@ -980,10 +1071,35 @@ button {
     min-height: 100%;
   }
 
-  .app-body,
-  .app-body[data-sidebar='closed'] {
-    display: flex;
+  .app-body {
     flex-direction: column;
+  }
+
+  /* 窄屏侧栏在上方,收放改为高度过渡 */
+  .rail,
+  .app-body[data-sidebar='closed'] .rail {
+    flex: none;
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .rail {
+    max-height: 420px;
+    margin-bottom: var(--rail-gap);
+  }
+
+  .rail > .history {
+    width: 100%;
+  }
+
+  .app-body[data-sidebar='closed'] .rail {
+    max-height: 0;
+    margin-bottom: 0;
+  }
+
+  .rail,
+  .app-body[data-sidebar='closed'] .rail {
+    transition-property: max-height, margin, opacity, visibility;
   }
 
   .workspace {
@@ -1021,8 +1137,8 @@ button {
   }
 
   .app-body {
+    --rail-gap: 10px;
     padding: 10px;
-    gap: 10px;
   }
 
   .workspace {
@@ -1030,10 +1146,27 @@ button {
   }
 }
 
+/* 切换主题的瞬间,让背景、边框、文字颜色一起渐变 */
+:root.theme-anim,
+:root.theme-anim *,
+:root.theme-anim *::before,
+:root.theme-anim *::after {
+  transition:
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    color 0.35s ease,
+    fill 0.35s ease,
+    stroke 0.35s ease !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  :root.theme-anim,
+  :root.theme-anim *,
+  :root.theme-anim *::before,
+  :root.theme-anim *::after {
     animation: none !important;
     transition: none !important;
   }

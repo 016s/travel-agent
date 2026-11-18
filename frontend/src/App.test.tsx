@@ -7,6 +7,7 @@ import App from './App'
 afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
+  delete document.documentElement.dataset.theme
 })
 
 const CHENGDU = {
@@ -324,4 +325,57 @@ test('历史列表还没加载完时显示加载中,而不是"还没有历史行
   resolveList(json([]))
   expect(await within(history).findByText('还没有历史行程')).toBeInTheDocument()
   expect(within(history).queryByText('加载中…')).not.toBeInTheDocument()
+})
+
+test('收起侧栏时侧栏仍保持挂载(才能播放收起动画),但读屏和键盘都用不到它', async () => {
+  mockBackend()
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: '收起历史行程' }))
+
+  const nav = document.getElementById('history-sidebar')!
+  expect(nav).toBeInTheDocument()
+  expect(nav.closest('[aria-hidden="true"]')).not.toBeNull()
+  expect(nav.closest('[inert]')).not.toBeNull()
+
+  await userEvent.click(screen.getByRole('button', { name: '展开历史行程' }))
+
+  expect(nav.closest('[aria-hidden="true"]')).toBeNull()
+  expect(nav.closest('[inert]')).toBeNull()
+  expect(screen.getByRole('navigation', { name: '历史行程' })).toBeInTheDocument()
+})
+
+test('主题默认是黑夜;点击右上角按钮切到白天,刷新后保持,再点切回黑夜', async () => {
+  mockBackend()
+  const first = render(<App />)
+  expect(document.documentElement.dataset.theme).toBe('dark')
+
+  await userEvent.click(screen.getByRole('button', { name: '切换到白天模式' }))
+
+  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(screen.getByRole('button', { name: '切换到黑夜模式' })).toBeInTheDocument()
+  first.unmount()
+  delete document.documentElement.dataset.theme // 模拟刷新:页面属性清空,只剩 localStorage
+
+  render(<App />)
+  expect(document.documentElement.dataset.theme).toBe('light')
+
+  await userEvent.click(screen.getByRole('button', { name: '切换到黑夜模式' }))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+})
+
+test('localStorage 不可用时主题仍能切换', async () => {
+  mockBackend()
+  vi.stubGlobal('localStorage', {
+    getItem: () => {
+      throw new Error('denied')
+    },
+    setItem: () => {
+      throw new Error('denied')
+    },
+  })
+  render(<App />)
+
+  await userEvent.click(screen.getByRole('button', { name: '切换到白天模式' }))
+
+  expect(document.documentElement.dataset.theme).toBe('light')
 })

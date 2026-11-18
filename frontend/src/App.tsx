@@ -10,6 +10,7 @@ import {
 } from './conversations'
 import type { Conversation, ConversationSummary } from './conversations'
 import History from './History'
+import ThemeToggle from './ThemeToggle'
 
 const SIDEBAR_KEY = 'travel-agent:sidebar-open'
 
@@ -167,7 +168,10 @@ export default function App() {
             <span className="brand-sub">行程助理</span>
           </h1>
         </div>
-        <BackendStatus />
+        <div className="topbar-right">
+          <BackendStatus />
+          <ThemeToggle />
+        </div>
       </header>
       {error && (
         <p role="alert" className="app-error">
@@ -175,7 +179,8 @@ export default function App() {
         </p>
       )}
       <div className="app-body" data-sidebar={sidebarOpen ? 'open' : 'closed'}>
-        {sidebarOpen && (
+        {/* 收起时不卸载,而是靠样式收窄淡出,这样才有动画;inert 让键盘和读屏都用不到它 */}
+        <div className="rail" aria-hidden={!sidebarOpen || undefined} inert={!sidebarOpen}>
           <History
             conversations={conversations}
             activeId={activeId}
@@ -183,7 +188,7 @@ export default function App() {
             onNew={startNew}
             onDelete={remove}
           />
-        )}
+        </div>
         <Chat
           key={session.key}
           conversationId={session.conversation?.id ?? null}

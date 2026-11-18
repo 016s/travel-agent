@@ -1,6 +1,6 @@
-# 旅游规划 Agent
+# Voyage · 行程助理
 
-左侧聊天、右侧行程面板的旅游规划网页应用。后端 FastAPI,前端 React + Vite + TypeScript。
+三栏布局(历史行程 / 对话 / 行程草稿)的旅游规划网页应用,支持黑夜与白天两种主题。后端 FastAPI,前端 React + Vite + TypeScript。
 
 ## 前置要求
 
