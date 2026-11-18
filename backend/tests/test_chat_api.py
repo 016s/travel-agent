@@ -81,3 +81,62 @@ def test_chat_reports_model_failure_as_error_event():
     assert events[-1][0] == "error"
     assert "上游中断" in events[-1][1]["message"]
     assert all(name != "done" for name, _ in events)
+
+
+class ChunkedLLMClient:
+    async def stream(self, messages, tools=None):
+        for piece in ["你", "好", "呀"]:
+            yield TextDelta(text=piece)
+
+
+def test_chat_streams_each_delta_in_order():
+    client = make_client(ChunkedLLMClient())
+
+    response = client.post(
+        "/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}
+    )
+
+    assert parse_sse(response.text) == [
+        ("delta", {"text": "你"}),
+        ("delta", {"text": "好"}),
+        ("delta", {"text": "呀"}),
+        ("done", {}),
+    ]
+
+
+def test_chat_rejects_empty_messages():
+    client = make_client(FakeLLMClient(["x"]))
+
+    response = client.post("/api/chat", json={"messages": []})
+
+    assert response.status_code == 422
+
+
+class CrashingLLMClient:
+    async def stream(self, messages, tools=None):
+        raise RuntimeError("secret internal detail")
+        yield  # pragma: no cover
+
+
+def test_chat_unexpected_failure_becomes_error_event_without_leaking_details():
+    client = make_client(CrashingLLMClient())
+
+    response = client.post(
+        "/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}
+    )
+
+    events = parse_sse(response.text)
+    assert [name for name, _ in events] == ["error"]
+    assert "secret" not in events[0][1]["message"]
+
+
+def test_chat_reports_missing_api_key_as_readable_error(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}
+    )
+
+    assert response.status_code == 503
+    assert "LLM_API_KEY" in response.json()["detail"]

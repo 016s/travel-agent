@@ -97,3 +97,75 @@ test('后端不可达时显示错误提示', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('无法连接后端')
 })
+
+test('流在没有结束事件时中断,提示回复中断并保留已收到的文字', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(sseResponse(['event: delta\ndata: {"text":"前半句"}\n\n'])),
+  )
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '你好')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('回复中断')
+  expect(screen.getByText('前半句')).toBeInTheDocument()
+})
+
+test('出错且没有任何文字时不留下空的助手消息,下一轮历史也不含它', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(sseResponse(['event: error\ndata: {"message":"上游中断"}\n\n']))
+    .mockResolvedValueOnce(
+      sseResponse(['event: delta\ndata: {"text":"好"}\n\nevent: done\ndata: {}\n\n']),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '你好')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByRole('alert')
+
+  expect(screen.getAllByRole('listitem')).toHaveLength(1)
+
+  await userEvent.type(screen.getByRole('textbox'), '再试一次')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('好')
+
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).messages).toEqual([
+    { role: 'user', content: '你好' },
+    { role: 'user', content: '再试一次' },
+  ])
+})
+
+test('HTTP 错误显示服务端给出的原因,而不是无法连接', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: '模型未配置:LLM_API_KEY 未配置' }), {
+        status: 503,
+      }),
+    ),
+  )
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '你好')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('LLM_API_KEY 未配置')
+})
+
+test('HTTP 错误没有可读原因时显示状态码', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response('boom', { status: 500 })),
+  )
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '你好')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('500')
+  expect(alert).not.toHaveTextContent('无法连接后端')
+})

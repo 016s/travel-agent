@@ -3,14 +3,17 @@ import os
 from collections.abc import AsyncIterator
 from typing import Literal
 
-import httpx
-from fastapi import Depends, FastAPI
+import logging
+
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .agent import run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="旅游规划 Agent")
 
@@ -28,7 +31,11 @@ def health() -> dict[str, str]:
 
 
 def get_llm_client() -> LLMClient:
-    return OpenAICompatClient(LLMConfig.from_env(os.environ))
+    try:
+        config = LLMConfig.from_env(os.environ)
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=f"模型未配置:{e}") from e
+    return OpenAICompatClient(config)
 
 
 class ChatMessage(BaseModel):
@@ -37,7 +44,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    messages: list[ChatMessage]
+    messages: list[ChatMessage] = Field(min_length=1)
 
 
 def sse(event: str, data: dict) -> str:
@@ -52,8 +59,13 @@ async def chat(req: ChatRequest, llm: LLMClient = Depends(get_llm_client)) -> St
         try:
             async for delta in run_agent(llm, history):
                 yield sse("delta", {"text": delta.text})
-        except (LLMError, httpx.HTTPError) as e:
-            yield sse("error", {"message": str(e) or "模型调用失败"})
+        except LLMError as e:
+            yield sse("error", {"message": str(e) or "模型返回了无法解析的内容"})
+            return
+        except Exception:
+            # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
+            logger.exception("聊天流中途失败")
+            yield sse("error", {"message": "模型调用失败,请稍后重试"})
             return
         yield sse("done", {})
 

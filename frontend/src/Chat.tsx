@@ -7,6 +7,21 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string }
 
+function appendToLast(messages: ChatMessage[], delta: string): ChatMessage[] {
+  const last = messages[messages.length - 1]
+  return [...messages.slice(0, -1), { ...last, content: last.content + delta }]
+}
+
+async function describeHttpError(res: Response): Promise<string> {
+  try {
+    const body = await res.json()
+    if (typeof body?.detail === 'string') return body.detail
+  } catch {
+    // 响应体不是 JSON,退回到状态码
+  }
+  return `服务异常(HTTP ${res.status})`
+}
+
 export default function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -19,31 +34,52 @@ export default function Chat() {
     if (!text || sending) return
 
     const history: ChatMessage[] = [...messages, { role: 'user', content: text }]
-    setMessages([...history, { role: 'assistant', content: '' }])
+    setMessages(history)
     setInput('')
     setError(null)
     setSending(true)
 
+    // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
+    let started = false
+    let finished = false
     try {
-      const res = await fetch(`${API_BASE_URL}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history }),
-      })
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-      for await (const { event, data } of parseSse(res.body)) {
-        if (event === 'delta') {
-          const { text: delta } = data as { text: string }
-          setMessages((prev) => {
-            const last = prev[prev.length - 1]
-            return [...prev.slice(0, -1), { ...last, content: last.content + delta }]
-          })
-        } else if (event === 'error') {
-          setError((data as { message: string }).message)
-        }
+      let res: Response
+      try {
+        res = await fetch(`${API_BASE_URL}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: history }),
+        })
+      } catch {
+        throw new Error('无法连接后端,请稍后重试')
       }
-    } catch {
-      setError('无法连接后端,请稍后重试')
+      if (!res.ok || !res.body) throw new Error(await describeHttpError(res))
+
+      try {
+        for await (const { event, data } of parseSse(res.body)) {
+          if (event === 'delta') {
+            const { text: delta } = data as { text: string }
+            const first = !started
+            started = true
+            setMessages((prev) =>
+              first
+                ? [...prev, { role: 'assistant', content: delta }]
+                : appendToLast(prev, delta),
+            )
+          } else if (event === 'error') {
+            finished = true
+            setError((data as { message: string }).message)
+          } else if (event === 'done') {
+            finished = true
+          }
+        }
+      } catch (err) {
+        if (err instanceof SyntaxError) throw new Error('回复格式异常')
+        throw new Error('回复中断,请重试')
+      }
+      if (!finished) throw new Error('回复中断,请重试')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '发生未知错误')
     } finally {
       setSending(false)
     }
