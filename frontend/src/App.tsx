@@ -4,6 +4,7 @@ import BackendStatus from './BackendStatus'
 import Chat from './Chat'
 import {
   deleteConversation,
+  errorMessage,
   getConversation,
   listConversations,
 } from './conversations'
@@ -28,7 +29,7 @@ export default function App() {
     try {
       setConversations(await listConversations())
     } catch (err) {
-      setError(err instanceof Error ? err.message : '无法加载历史行程')
+      setError(errorMessage(err, '无法加载历史行程'))
     }
   }, [])
 
@@ -39,7 +40,7 @@ export default function App() {
         if (!cancelled) setConversations(list)
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '无法加载历史行程')
+        if (!cancelled) setError(errorMessage(err, '无法加载历史行程'))
       })
     return () => {
       cancelled = true
@@ -53,7 +54,7 @@ export default function App() {
       setActiveId(id)
       setSession((s) => ({ key: s.key + 1, conversation }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : '无法打开行程')
+      setError(errorMessage(err, '无法打开行程'))
       void refresh()
     }
   }
@@ -69,7 +70,7 @@ export default function App() {
       await deleteConversation(id)
     } catch (err) {
       // 删除失败:保留当前会话,只提示错误
-      setError(err instanceof Error ? err.message : '删除失败')
+      setError(errorMessage(err, '删除失败'))
       void refresh()
       return
     }

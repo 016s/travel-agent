@@ -6,7 +6,7 @@ import { parseItinerary } from './itinerary'
 import type { Itinerary } from './itinerary'
 import { parseSse } from './sse'
 
-import { API_BASE_URL } from './conversations'
+import { API_BASE_URL, errorMessage } from './conversations'
 import type { ChatMessage } from './conversations'
 
 type Props = {
@@ -62,7 +62,8 @@ export default function Chat({
     // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
     let started = false
     let finished = false
-    let saveTo = convId
+    // 本轮请求要写入的会话;state 里的 convId 在这次异步发送中不会更新,所以用局部变量跟踪
+    let targetId = convId
     try {
       let res: Response
       try {
@@ -73,8 +74,8 @@ export default function Chat({
           body: JSON.stringify({
             messages: history,
             itinerary: itinerary ?? undefined,
-            conversation_id: saveTo ?? undefined,
-            create_conversation: !saveTo && onConversationCreated ? true : undefined,
+            conversation_id: targetId ?? undefined,
+            create_conversation: !targetId && onConversationCreated ? true : undefined,
           }),
         })
       } catch {
@@ -94,9 +95,9 @@ export default function Chat({
                 : appendToLast(prev, delta),
             )
           } else if (event === 'conversation') {
-            saveTo = (data as { id: string }).id
-            setConvId(saveTo)
-            onConversationCreated?.(saveTo)
+            targetId = (data as { id: string }).id
+            setConvId(targetId)
+            onConversationCreated?.(targetId)
           } else if (event === 'itinerary') {
             // 行程数据畸形时保留原行程,只提示错误,不中断后续事件
             try {
@@ -117,10 +118,10 @@ export default function Chat({
       }
       if (!finished) throw new Error('回复中断,请重试')
     } catch (err) {
-      setError(err instanceof Error ? err.message : '发生未知错误')
+      setError(errorMessage(err, '发生未知错误'))
     } finally {
       setSending(false)
-      if (saveTo) onSaved?.()
+      if (targetId) onSaved?.()
     }
   }
 

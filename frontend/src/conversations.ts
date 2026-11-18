@@ -33,3 +33,8 @@ export async function getConversation(id: string): Promise<Conversation> {
 export async function deleteConversation(id: string): Promise<void> {
   await request(`/api/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
+
+/** 取错误里的可读信息;不是 Error 对象时用兜底文案。 */
+export function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback
+}

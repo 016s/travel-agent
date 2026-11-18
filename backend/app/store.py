@@ -4,6 +4,8 @@
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,35 +57,36 @@ class ConversationStore:
         self._path = str(path)
         if self._path != ":memory:":
             Path(self._path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.executescript(_SCHEMA)
 
-    def _connect(self) -> sqlite3.Connection:
-        # 每次操作独立连接:请求可能落在不同线程,SQLite 连接不能跨线程共享
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        """一次操作一个独立连接:请求可能落在不同线程,SQLite 连接不能跨线程共享。
+        正常退出时提交,抛异常时回滚,无论如何都会关闭连接。"""
         conn = sqlite3.connect(self._path)
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.row_factory = sqlite3.Row
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def create(self) -> Conversation:
         conv = Conversation(
             id=uuid.uuid4().hex, title=DEFAULT_TITLE, created_at=_now(), updated_at=_now()
         )
-        conn = self._connect()
-        try:
-            with conn:
-                conn.execute(
-                    "INSERT INTO conversations (id, title, itinerary, created_at, updated_at)"
-                    " VALUES (?, ?, NULL, ?, ?)",
-                    (conv.id, conv.title, conv.created_at, conv.updated_at),
-                )
-        finally:
-            conn.close()
+        with self._session() as conn:
+            conn.execute(
+                "INSERT INTO conversations (id, title, itinerary, created_at, updated_at)"
+                " VALUES (?, ?, NULL, ?, ?)",
+                (conv.id, conv.title, conv.created_at, conv.updated_at),
+            )
         return conv
 
     def get(self, conv_id: str) -> Conversation | None:
-        conn = self._connect()
-        try:
+        with self._session() as conn:
             row = conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
             if row is None:
                 return None
@@ -91,8 +94,6 @@ class ConversationStore:
                 "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id",
                 (conv_id,),
             ).fetchall()
-        finally:
-            conn.close()
         return Conversation(
             id=row["id"],
             title=row["title"],
@@ -104,48 +105,36 @@ class ConversationStore:
 
     def save(self, conv_id: str, messages: list[dict], itinerary: dict | None) -> bool:
         """整体替换会话的消息和当前行程;会话不存在时返回 False。"""
-        conn = self._connect()
-        try:
-            with conn:
-                title = _title_from(messages)
-                cur = conn.execute(
-                    "UPDATE conversations SET itinerary = ?, updated_at = ?,"
-                    " title = COALESCE(?, title) WHERE id = ?",
-                    (
-                        json.dumps(itinerary, ensure_ascii=False) if itinerary else None,
-                        _now(),
-                        title,
-                        conv_id,
-                    ),
-                )
-                if cur.rowcount == 0:
-                    return False
-                conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conv_id,))
-                conn.executemany(
-                    "INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)",
-                    [(conv_id, m["role"], m["content"]) for m in messages],
-                )
+        with self._session() as conn:
+            cur = conn.execute(
+                "UPDATE conversations SET itinerary = ?, updated_at = ?,"
+                " title = COALESCE(?, title) WHERE id = ?",
+                (
+                    json.dumps(itinerary, ensure_ascii=False) if itinerary else None,
+                    _now(),
+                    _title_from(messages),
+                    conv_id,
+                ),
+            )
+            if cur.rowcount == 0:
+                return False
+            conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conv_id,))
+            conn.executemany(
+                "INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)",
+                [(conv_id, m["role"], m["content"]) for m in messages],
+            )
             return True
-        finally:
-            conn.close()
 
     def list(self) -> list[Conversation]:
         """按最近更新倒序,只含摘要(不带消息和行程)。"""
-        conn = self._connect()
-        try:
+        with self._session() as conn:
             rows = conn.execute(
                 "SELECT id, title, created_at, updated_at FROM conversations"
                 " ORDER BY updated_at DESC, rowid DESC"
             ).fetchall()
-        finally:
-            conn.close()
         return [Conversation(**dict(r)) for r in rows]
 
     def delete(self, conv_id: str) -> bool:
-        conn = self._connect()
-        try:
-            with conn:
-                cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
+        with self._session() as conn:
+            cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
             return cur.rowcount > 0
-        finally:
-            conn.close()
