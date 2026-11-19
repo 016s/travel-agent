@@ -29,6 +29,10 @@ class WeatherNotCovered(WeatherError):
     """该来源不覆盖这个城市(例如高德天气不覆盖境外),应换别的来源。"""
 
 
+class WeatherOutOfRange(WeatherError):
+    """请求的日期整段都超出这个来源的预报范围。备用来源的范围更短时,换来源没有意义。"""
+
+
 @dataclass
 class DayForecast:
     date: str
@@ -55,16 +59,15 @@ class WeatherProvider(Protocol):
 GET_WEATHER_TOOL = ToolSpec(
     name="get_weather",
     description=(
-        "查询目的地城市的逐日天气预报(国内外城市都可以)。"
-        "国内城市优先用高德天气(仅未来约 4 天),更远的日期和境外城市用 Open-Meteo(最多未来 16 天)。"
-        "查到的天气由系统自动填入行程,你不需要自己写。"
+        "查询目的地城市的逐日天气预报,只能查未来两周左右的日期,境外城市可能查不到。"
+        "超出范围的日期会在结果里说明。查到的天气由系统自动填入行程,你不需要自己写。"
     ),
     parameters={
         "type": "object",
         "properties": {
             "city": {"type": "string", "description": "城市名,例如 成都、东京"},
             "start_date": {"type": "string", "description": "起始日期 YYYY-MM-DD,缺省为今天"},
-            "days": {"type": "integer", "description": "天数,1 到 16,缺省 3"},
+            "days": {"type": "integer", "description": "天数,缺省 3"},
         },
         "required": ["city"],
     },
@@ -179,9 +182,10 @@ class OpenMeteoProvider:
             raise WeatherError("天气服务返回了无法解析的数据") from e
 
 
-def _parse_date(start_date: str | None) -> date:
+def parse_date(start_date: str | None, today: date | None = None) -> date:
+    """解析起始日期;没给时用 today(缺省为系统的今天)。"""
     try:
-        return date.fromisoformat(start_date) if start_date else date.today()
+        return date.fromisoformat(start_date) if start_date else (today or date.today())
     except ValueError as e:
         raise WeatherError(f"日期格式不对:{start_date}") from e
 
@@ -201,7 +205,7 @@ class AmapWeatherProvider:
 
     async def forecast(self, city: str, start_date: str | None, days: int) -> Forecast:
         days = max(1, min(days, MAX_FORECAST_DAYS))
-        start = _parse_date(start_date)
+        start = parse_date(start_date)
         requested = [(start + timedelta(days=i)).isoformat() for i in range(days)]
         try:
             located = await self._amap.locate_city(city)
@@ -249,23 +253,30 @@ def _describe_amap(cast: dict) -> str:
 
 
 class FallbackWeatherProvider:
-    """先用 primary(高德,国内);不覆盖、失败或日期超出时用 fallback(Open-Meteo)补上。"""
+    """先用 primary;不覆盖或失败时用 fallback。
 
-    def __init__(self, primary: WeatherProvider, fallback: WeatherProvider) -> None:
+    fill_gaps=True 时,primary 没覆盖到的日期还会交给 fallback 补(fallback 的预报范围更长时才有意义,
+    比如 primary 是高德的 4 天、fallback 是 Open-Meteo 的 16 天)。
+    """
+
+    def __init__(self, primary: WeatherProvider, fallback: WeatherProvider, fill_gaps: bool = True) -> None:
         self._primary = primary
         self._fallback = fallback
+        self._fill_gaps_enabled = fill_gaps
 
     async def forecast(self, city: str, start_date: str | None, days: int) -> Forecast:
         try:
             first = await self._primary.forecast(city, start_date, days)
         except WeatherNotCovered:
             return await self._fallback.forecast(city, start_date, days)
+        except WeatherOutOfRange:
+            raise
         except WeatherError as primary_error:
             try:
                 return await self._fallback.forecast(city, start_date, days)
             except WeatherError as fallback_error:
                 raise WeatherError(f"{primary_error};{fallback_error}") from None
-        if not first.unavailable:
+        if not first.unavailable or not self._fill_gaps_enabled:
             return first
         return await self._fill_gaps(first, city, start_date, days)
 

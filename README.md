@@ -14,7 +14,7 @@
 
 没有配置高德 Key 时应用仍可使用,只是不再提供地图工具,行程按模型知识规划,天气只用 Open-Meteo(它在部分国内网络下连不上,国内天气建议配置高德 Key)。
 
-天气来源:国内城市优先用高德天气(仅今天起约 4 天),境外城市和更远的日期(最多 16 天)用 Open-Meteo。
+天气来源:配置了 `WEATHER_MCP_URL` 时用天气通 MCP(中国境内含港澳台,最多未来 15 天),它失败时用高德天气兜底(今天起 4 天)。没配时沿用高德天气 + Open-Meteo,后者在部分国内网络下连不上。
 
 ## 前置要求
 
@@ -58,7 +58,8 @@ pytest
 
 ```bash
 python -m smoke.deepseek     # 需要 LLM_API_KEY
-python -m smoke.open_meteo   # 不需要 Key
+python -m smoke.open_meteo   # 不需要 Key(部分国内网络下连不上)
+python -m smoke.weather_mcp  # 需要 WEATHER_MCP_URL
 python -m smoke.amap         # 需要 AMAP_API_KEY
 ```
 
@@ -92,6 +93,7 @@ npm run lint
 | `backend/.env` | `LLM_BASE_URL` | 模型接口地址(留空默认 DeepSeek) |
 | `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
 | `backend/.env` | `LLM_MODEL` | 模型名(留空默认 deepseek-chat) |
+| `backend/.env` | `WEATHER_MCP_URL` | 天气通 MCP 服务地址(阿里云市场/百炼开通后得到的 streamableHttp 地址,带访问凭证,不要提交;修改后需重启后端) |
 | `backend/.env` | `AMAP_API_KEY` | 高德地图 Key(景点、路程,以及国内城市的天气;修改后需重启后端) |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
 | `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |

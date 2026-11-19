@@ -26,6 +26,7 @@ from .weather import (
     OpenMeteoProvider,
     WeatherProvider,
 )
+from .weather_mcp import McpToolClient, McpWeatherProvider
 
 logger = logging.getLogger(__name__)
 
@@ -59,17 +60,27 @@ _weather: WeatherProvider | None = None
 
 
 def get_weather_provider() -> WeatherProvider:
-    """配了高德 Key 时:国内城市先用高德天气(国内访问稳定),境外和更远的日期用 Open-Meteo;
-    没配时只用 Open-Meteo。"""
+    """配了 WEATHER_MCP_URL:天气通 MCP 为主(中国境内,最多 15 天);配了高德 Key 时,
+    天气通失败再用高德天气(今天起 4 天)兜底。
+    没配 WEATHER_MCP_URL:沿用原来的高德天气 + Open-Meteo。"""
     global _weather
     if _weather is None:
         amap = get_map_provider()
-        open_meteo = OpenMeteoProvider()
-        _weather = (
-            FallbackWeatherProvider(AmapWeatherProvider(amap), open_meteo)
-            if isinstance(amap, AmapProvider)
-            else open_meteo
-        )
+        mcp_url = os.environ.get("WEATHER_MCP_URL", "").strip()
+        if mcp_url:
+            primary = McpWeatherProvider(McpToolClient(mcp_url))
+            _weather = (
+                FallbackWeatherProvider(primary, AmapWeatherProvider(amap), fill_gaps=False)
+                if isinstance(amap, AmapProvider)
+                else primary
+            )
+        else:
+            open_meteo = OpenMeteoProvider()
+            _weather = (
+                FallbackWeatherProvider(AmapWeatherProvider(amap), open_meteo)
+                if isinstance(amap, AmapProvider)
+                else open_meteo
+            )
     return _weather
 
 

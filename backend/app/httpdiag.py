@@ -7,12 +7,12 @@ httpx 的异常消息会带上完整 URL。
 import re
 from collections.abc import Iterable
 
-import httpx
-
 
 def describe_http_error(exc: Exception) -> str:
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"HTTP {exc.response.status_code}"
+    """只给状态码或异常类型。不限 httpx:MCP 库用的是另一个 HTTP 库,异常也带 response。"""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int):
+        return f"HTTP {status}"
     return type(exc).__name__
 
 

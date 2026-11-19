@@ -249,6 +249,7 @@ def test_default_weather_source_depends_on_whether_an_amap_key_is_configured(mon
 
     monkeypatch.setattr(main, "_weather", None)
     monkeypatch.setattr(main, "_maps", None)
+    monkeypatch.delenv("WEATHER_MCP_URL", raising=False)  # 本机 .env 里配了的话,结果就不一样了
     monkeypatch.delenv("AMAP_API_KEY", raising=False)
     assert isinstance(main.get_weather_provider(), OpenMeteoProvider)
 
