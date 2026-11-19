@@ -1,4 +1,4 @@
-import { PERIODS } from './itinerary'
+import { FORECAST_WINDOW_DAYS, PERIODS } from './itinerary'
 import type { Itinerary, Period, Source } from './itinerary'
 
 const PERIOD_LABEL: Record<Period, string> = { morning: '上午', afternoon: '下午', evening: '晚上' }
@@ -6,6 +6,23 @@ const SOURCE_LABEL: Record<Source, string> = {
   map: '地图数据',
   weather: '天气服务',
   model: '模型知识',
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** 这天没有天气时给用户看的说明:日期还太远就告诉他什么时候能查,否则只说没有数据。 */
+function weatherMissingText(date?: string): string {
+  if (date) {
+    const day = new Date(`${date}T00:00:00`)
+    if (!Number.isNaN(day.getTime())) {
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      if (Math.round((day.getTime() - today.getTime()) / DAY_MS) >= FORECAST_WINDOW_DAYS) {
+        return `出行前 ${FORECAST_WINDOW_DAYS} 天内可查看预报`
+      }
+    }
+  }
+  return '暂无天气数据'
 }
 
 export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | null }) {
@@ -88,7 +105,7 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
                 </p>
               ) : (
                 <p className="day-weather day-weather-missing" aria-label="天气预报">
-                  <span>暂无天气数据</span>
+                  <span>{weatherMissingText(day.date)}</span>
                 </p>
               )}
               <ul>

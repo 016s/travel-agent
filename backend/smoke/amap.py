@@ -31,7 +31,7 @@ async def main() -> None:
     try:
         await weather.forecast("东京", None, 1)
     except WeatherNotCovered:
-        ok("东京天气:高德不覆盖(符合预期,由 Open-Meteo 负责)")
+        ok("东京天气:高德天气不覆盖境外(符合预期)")
     except WeatherError as e:
         fail(f"东京天气:{e}")
     else:

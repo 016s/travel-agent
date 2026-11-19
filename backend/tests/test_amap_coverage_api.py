@@ -10,12 +10,12 @@ import pytest
 from app.llm import FakeLLMClient
 from app.main import app, get_map_provider
 from app.maps import AmapProvider
-from app.weather import AmapWeatherProvider, FallbackWeatherProvider, OpenMeteoProvider
+from app.weather import AmapWeatherProvider
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 from test_itinerary_api import post_chat
 from test_map_api import POIS, call, tool_events
-from test_weather_amap_api import KEY, amap_casts, day, open_meteo_handler
+from test_weather_amap_api import KEY, amap_casts, day
 from test_weather_api import setup_weather, weather_call
 
 LIMIT = {"status": "0", "info": "CUQPS_HAS_EXCEEDED_THE_LIMIT", "infocode": "10021"}
@@ -60,14 +60,11 @@ class AmapStub:
         )
 
 
-def build(stub: AmapStub, open_meteo=None) -> tuple[AmapProvider, FallbackWeatherProvider]:
+def build(stub: AmapStub) -> tuple[AmapProvider, AmapWeatherProvider]:
     amap = AmapProvider(
         KEY, httpx.AsyncClient(transport=httpx.MockTransport(stub)), retry_delay=0, min_interval=0
     )
-    om = OpenMeteoProvider(
-        httpx.AsyncClient(transport=httpx.MockTransport(open_meteo or open_meteo_handler([])))
-    )
-    return amap, FallbackWeatherProvider(AmapWeatherProvider(amap), om)
+    return amap, AmapWeatherProvider(amap)
 
 
 def chat(responses: list, amap: AmapProvider, weather) -> tuple[list, FakeLLMClient]:
@@ -103,14 +100,14 @@ def test_overseas_name_matching_a_small_chinese_place_is_not_covered_by_the_map_
     assert tool_events(events)[-1]["status"] == "done"
 
 
-def test_overseas_name_matching_a_small_chinese_place_gets_weather_from_open_meteo_instead():
+def test_overseas_name_matching_a_small_chinese_place_is_not_given_that_places_weather():
     stub = AmapStub({"东京": [geo("广西壮族自治区贵港市平南县东京", "村庄", "450821")]})
     amap, weather = build(stub)
 
     events, fake = chat([weather_call({"city": "东京", "start_date": day(0), "days": 2}), "好"], amap, weather)
 
     result = fake.calls[1][-1].content
-    assert "Open-Meteo" in result and "广西" not in result
+    assert "不在高德天气覆盖范围内" in result and "广西" not in result
     assert stub.count("/weather/weatherInfo") == 0
 
 

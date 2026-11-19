@@ -2,7 +2,7 @@
 并把工具结果回传给模型,直到模型给出最终文字回复。"""
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Literal
@@ -30,23 +30,33 @@ from .maps import (
     format_places,
     format_route,
 )
-from .weather import GET_WEATHER_TOOL, WeatherError, WeatherProvider, format_forecast
+from .weather import (
+    GET_WEATHER_TOOL,
+    WeatherDateInPast,
+    WeatherError,
+    WeatherProvider,
+    format_forecast,
+    parse_date,
+)
 
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
-    "你是一个旅游规划助手,请用中文回答用户的问题。"
+    "你是一个国内旅游规划助手,请用中文回答用户的问题。你只规划中国境内的行程(含港澳台)。"
+    "用户想去境外时:不要规划行程,不要调用 update_itinerary,友好地说明目前只支持国内行程,"
+    "并按他想要的风格(海岛、古城、美食、雪景等)推荐 2 到 3 个国内目的地,问他想不想改去其中一个。"
     "当用户想规划或修改行程时,调用 update_itinerary 工具提交完整的最新行程,"
     "不要只在文字里描述行程;仅回答旅游问题(签证、交通、美食、风俗等)时不要调用该工具,行程保持不变。"
     "用户第一次提出行程需求时,不要先问一堆问题:立即按默认假设(天数、人数、预算档位、出发日期等)"
     "生成一版草稿,并把每条假设写进 assumptions 字段;随后在回复中简短列出这些假设并追问用户确认或更正。"
     "有具体日期时,先调用 get_weather 查询目的地天气,再提交行程;每天的天气由系统按日期自动填入行程,"
     "你不需要也不要自己写天气;查询失败或日期超出预报范围时,在回复里说明缺少天气数据。"
-    "目的地在中国大陆时,用 search_places 搜索景点、用 get_route 查询相邻地点之间的交通方式和耗时,"
+    "目的地在中国境内时,用 search_places 搜索景点、用 get_route 查询相邻地点之间的交通方式和耗时,"
     "把结果填进条目的 place、transport、travel_minutes,source 填 map;"
     "source=map 条目的 transport 和 travel_minutes 只能填 get_route 查到的值,没查到就留空,"
     "不要自己估算(系统会清掉没有查询依据的数字);"
-    "工具返回无覆盖(境外)时,用你自己的知识规划,source 填 model 并把条目的 no_map_data 设为 true;"
+    "工具返回无实时地图数据时:地点在境内(如台湾)就用你自己的知识规划,source 填 model 并把条目的 "
+    "no_map_data 设为 true,回复里说明这部分没有实时地图数据;地点在境外就按上面的规则婉拒;"
     "地图查询失败时,在回复里说明缺少地图数据,不要编造路程耗时。"
     "用户更正假设时,调用工具提交更新后的行程,同步修改 assumptions(已被用户确认或更正的假设可以移除)。"
 )
@@ -58,6 +68,10 @@ MAX_TOOL_ROUNDS = MAX_LOOKUP_ROUNDS + 2
 MAPS_UNAVAILABLE_NOTICE = (
     "地图工具当前不可用(没有配置):所有条目都按你自己的知识规划,source 填 model,"
     "no_map_data 设为 true,并在回复里告诉用户这份行程没有实时地图数据。"
+)
+WEATHER_UNAVAILABLE_NOTICE = (
+    "天气工具当前不可用(没有配置):不要尝试查询天气,行程里不要写任何天气,"
+    "并在回复里告诉用户这份行程没有天气预报。"
 )
 LOOKUPS_EXHAUSTED_NOTICE = (
     "查询次数已用完,不要再查询。请基于已经查到的信息,立即调用 update_itinerary 提交完整行程,"
@@ -134,7 +148,16 @@ def _external_tool(
 async def _fetch_weather(
     weather: WeatherProvider, city: str, args: dict, facts: TurnFacts
 ) -> str:
-    forecast = await weather.forecast(city, args.get("start_date"), int(args.get("days") or 3))
+    days = int(args.get("days") or 3)
+    today = date.today()
+    start = parse_date(args.get("start_date"), today)
+    if start + timedelta(days=max(days, 1) - 1) < today:
+        # 整段日期都过去了,多半是年份写错(模型常用去年)。明确告诉它今天是几号,让它改正后重查
+        raise WeatherDateInPast(
+            f"起始日期 {start.isoformat()} 已经过去(今天是 {today.isoformat()}),"
+            "请检查年份是不是写错了,用正确的日期重新查询"
+        )
+    forecast = await weather.forecast(city, args.get("start_date"), days)
     # 记下本轮查到的预报,之后提交行程时由服务端按日期填入
     for f in forecast.days:
         facts.weather[f.date] = DayWeather(
@@ -175,6 +198,11 @@ async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]
     missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。"
     try:
         text = await tool.fetch()
+    except WeatherDateInPast as e:
+        logger.warning("工具 %s 失败:%s", tool.name, e)
+        yield activity("error")
+        yield f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期重查
+        return
     except (WeatherError, MapError, ValueError) as e:
         logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
         yield activity("error")
@@ -222,10 +250,14 @@ def _today_line() -> str:
     return f"今天是 {today.isoformat()}(星期{_WEEKDAYS[today.weekday()]});用户没说年份时按最近的将来日期理解。"
 
 
-def _system_prompt(current: Itinerary | None, maps_available: bool = True) -> str:
+def _system_prompt(
+    current: Itinerary | None, maps_available: bool = True, weather_available: bool = True
+) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
     if not maps_available:
         base += f"\n{MAPS_UNAVAILABLE_NOTICE}"
+    if not weather_available:
+        base += f"\n{WEATHER_UNAVAILABLE_NOTICE}"
     if current is None:
         return base
     return (
@@ -242,7 +274,7 @@ async def run_agent(
     weather: WeatherProvider | None = None,
     maps: MapProvider | None = None,
 ) -> AsyncIterator[AgentEvent]:
-    messages = [Message(role="system", content=_system_prompt(current, maps is not None)), *history]
+    messages = [Message(role="system", content=_system_prompt(current, maps is not None, weather is not None)), *history]
     tools = [
         UPDATE_ITINERARY_TOOL,
         *([GET_WEATHER_TOOL] if weather else []),

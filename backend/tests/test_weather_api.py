@@ -1,43 +1,19 @@
-from datetime import date, timedelta
+"""天气工具在聊天接口这一层的行为:工具活动提示、失败降级、天气由服务端写入行程。
 
-import httpx
+天气来源本身(天气通、高德)的解析在各自的测试文件里,这里用不访问任何服务的假来源。
+"""
 
 from app.llm import FakeLLMClient, LLMResponse, ToolCall
 from app.main import app, get_weather_provider
-from app.weather import OpenMeteoProvider
+from app.weather import WeatherError, WeatherNotCovered
 
+from fakes import DAY1, DAY2, FakeWeather
 from test_chat_api import make_client, parse_sse, teardown_function as _clear  # noqa: F401
 from test_itinerary_api import ITINERARY, post_chat, tool_call_response
 
-GEOCODE = {
-    "results": [{"name": "成都", "latitude": 30.67, "longitude": 104.07, "country": "中国"}]
-}
-FORECAST = {
-    "daily": {
-        "time": ["2026-05-01", "2026-05-02"],
-        "weather_code": [3, 61],
-        "temperature_2m_max": [26.4, 22.0],
-        "temperature_2m_min": [18.1, 17.0],
-        "precipitation_probability_max": [20, 80],
-    }
-}
-
-
-def mock_weather(handler=None) -> tuple[OpenMeteoProvider, list[httpx.Request]]:
-    seen: list[httpx.Request] = []
-
-    def default(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        if "geocoding" in request.url.host:
-            return httpx.Response(200, json=GEOCODE)
-        return httpx.Response(200, json=FORECAST)
-
-    transport = httpx.MockTransport(handler or default)
-    return OpenMeteoProvider(httpx.AsyncClient(transport=transport)), seen
-
 
 def weather_call(arguments: dict | None = None, call_id: str = "w1") -> LLMResponse:
-    args = arguments or {"city": "成都", "start_date": "2026-05-01", "days": 2}
+    args = arguments or {"city": "成都", "start_date": DAY1, "days": 2}
     return LLMResponse(
         tool_calls=[ToolCall(id=call_id, name="get_weather", arguments=args)],
         finish_reason="tool_calls",
@@ -48,83 +24,64 @@ def setup_weather(provider) -> None:
     app.dependency_overrides[get_weather_provider] = lambda: provider
 
 
+def tool_events(events):
+    return [data for name, data in events if name == "tool"]
+
+
+def itinerary_events(events):
+    return [data for name, data in events if name == "itinerary"]
+
+
 def test_weather_tool_call_emits_tool_activity_and_feeds_forecast_to_model():
-    provider, seen = mock_weather()
-    fake = FakeLLMClient([weather_call(), "成都这两天先晴后雨"])
+    weather = FakeWeather()
+    fake = FakeLLMClient([weather_call(), "成都这两天先阴后雨"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(weather)
 
     events = parse_sse(post_chat(client).text)
 
-    assert events[0] == ("tool", {"name": "get_weather", "status": "running", "label": "正在查询成都天气"})
-    assert events[1] == ("tool", {"name": "get_weather", "status": "done", "label": "正在查询成都天气"})
+    label = "正在查询成都天气"
+    assert events[0] == ("tool", {"name": "get_weather", "status": "running", "label": label})
+    assert events[1] == ("tool", {"name": "get_weather", "status": "done", "label": label})
     assert [n for n, _ in events[2:]] == ["delta", "done"]
     tool_message = fake.calls[1][-1]
     assert tool_message.role == "tool" and tool_message.tool_call_id == "w1"
-    assert "2026-05-01" in tool_message.content
-    assert "阴" in tool_message.content  # WMO 3
-    assert "小雨" in tool_message.content  # WMO 61
-    assert "26" in tool_message.content and "18" in tool_message.content
-    forecast_request = [r for r in seen if "geocoding" not in r.url.host][0]
-    assert forecast_request.url.params["latitude"] == "30.67"
-    assert forecast_request.url.params["start_date"] == "2026-05-01"
-    assert forecast_request.url.params["end_date"] == "2026-05-02"
+    text = tool_message.content
+    assert DAY1 in text and "阴" in text and "小雨" in text
+    assert "18~26℃" in text and "降水概率 80%" in text
+    assert "天气通" in text and "成都,四川,中国" in text  # 来源和实际解析到的地点
+    assert weather.calls == [("成都", DAY1, 2)]
 
 
 def test_weather_failure_does_not_break_chat_and_tells_model_data_is_missing():
-    provider, _ = mock_weather(lambda request: httpx.Response(500))
     fake = FakeLLMClient([weather_call(), "抱歉,暂时查不到天气,行程先按常规安排"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather(error=WeatherError("天气通暂时不可用")))
 
     response = post_chat(client)
     events = parse_sse(response.text)
 
     assert response.status_code == 200
-    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "error"
+    assert tool_events(events)[-1]["status"] == "error"
     assert [n for n, _ in events][-2:] == ["delta", "done"]
     assert "error" not in [n for n, _ in events]
-    tool_message = fake.calls[1][-1]
-    assert "缺少成都的天气数据" in tool_message.content
+    assert "缺少成都的天气数据" in fake.calls[1][-1].content
 
 
-def test_unknown_city_is_reported_to_model_as_missing_data():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={})  # 地理编码无结果
-
-    provider, _ = mock_weather(handler)
-    fake = FakeLLMClient([weather_call({"city": "不存在城", "days": 1}), "没查到"])
+def test_a_place_the_source_does_not_cover_is_reported_to_the_model_with_the_reason():
+    fake = FakeLLMClient([weather_call({"city": "东京", "days": 2}), "没查到"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather(error=WeatherNotCovered("「东京」查不到天气(仅支持中国境内的地区)")))
 
     events = parse_sse(post_chat(client).text)
 
-    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "error"
-    assert "找不到城市" in fake.calls[1][-1].content
-
-
-def test_overseas_city_is_looked_up_the_same_way():
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "geocoding" in request.url.host:
-            assert request.url.params["name"] == "东京"
-            return httpx.Response(
-                200, json={"results": [{"latitude": 35.69, "longitude": 139.69, "country": "日本"}]}
-            )
-        return httpx.Response(200, json=FORECAST)
-
-    provider, _ = mock_weather(handler)
-    fake = FakeLLMClient([weather_call({"city": "东京", "start_date": "2026-05-01", "days": 2}), "好"])
-    client = make_client(fake)
-    setup_weather(provider)
-
-    events = parse_sse(post_chat(client).text)
-
-    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "done"
-    assert "东京天气预报" in fake.calls[1][-1].content
+    assert tool_events(events)[-1]["status"] == "error"
+    result = fake.calls[1][-1].content
+    assert "中国境内" in result and "缺少东京的天气数据" in result
 
 
 def two_day_itinerary(**overrides) -> dict:
-    day2 = {**ITINERARY["days"][0], "day": 2, "date": "2026-05-02"}
+    day2 = {**ITINERARY["days"][0], "day": 2, "date": DAY2}
     return {**ITINERARY, "days": [ITINERARY["days"][0], day2], **overrides}
 
 
@@ -144,16 +101,11 @@ FORECAST_DAY2 = {
 }
 
 
-def itinerary_events(events):
-    return [data for name, data in events if name == "itinerary"]
-
-
 def test_server_fills_each_day_weather_from_the_weather_tool_result():
-    provider, _ = mock_weather()
     # 模型提交行程时没有写 weather
     fake = FakeLLMClient([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather())
 
     events = parse_sse(post_chat(client).text)
 
@@ -163,13 +115,12 @@ def test_server_fills_each_day_weather_from_the_weather_tool_result():
 
 
 def test_weather_written_by_the_model_is_discarded_in_favour_of_the_forecast():
-    provider, _ = mock_weather()
     invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40, "precipitation_probability": 0}
     itinerary = two_day_itinerary()
     itinerary["days"] = [{**d, "weather": invented} for d in itinerary["days"]]
     fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather())
 
     events = parse_sse(post_chat(client).text)
 
@@ -188,12 +139,11 @@ def test_weather_invented_by_the_model_without_a_forecast_is_removed():
 
 
 def test_failed_weather_lookup_leaves_days_without_weather_even_if_the_model_invents_it():
-    provider, _ = mock_weather(lambda request: httpx.Response(500))
     invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40}
     itinerary = {**ITINERARY, "days": [{**ITINERARY["days"][0], "weather": invented}]}
     fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "天气没查到"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather(error=WeatherError("天气通暂时不可用")))
 
     events = parse_sse(post_chat(client).text)
 
@@ -201,12 +151,11 @@ def test_failed_weather_lookup_leaves_days_without_weather_even_if_the_model_inv
 
 
 def test_day_without_explicit_date_gets_weather_by_start_date_and_day_number():
-    provider, _ = mock_weather()
     itinerary = two_day_itinerary()
     itinerary["days"] = [{**d, "date": None} for d in itinerary["days"]]
     fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather())
 
     events = parse_sse(post_chat(client).text)
 
@@ -252,13 +201,12 @@ def test_existing_weather_is_not_carried_over_to_a_different_destination():
 
 
 def test_new_lookup_replaces_existing_weather_for_the_same_dates():
-    provider, _ = mock_weather()
     current = two_day_itinerary()
     stale = {**FORECAST_DAY1, "summary": "晴"}
     current["days"] = [{**d, "weather": stale} for d in current["days"]]
     fake = FakeLLMClient([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
     client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(FakeWeather())
 
     events = parse_sse(post_edit(client, current).text)
 
@@ -273,87 +221,92 @@ def test_update_itinerary_tool_schema_does_not_ask_the_model_for_weather():
     assert "DayWeather" not in defs
 
 
-OUT_OF_RANGE = "该日期超出可查询的预报范围(未来 16 天内)"
-
-
-def in_days(n: int) -> str:
-    return (date.today() + timedelta(days=n)).isoformat()
-
-
-def forecast_requests(seen: list[httpx.Request]) -> list[httpx.Request]:
-    return [r for r in seen if "geocoding" not in r.url.host]
-
-
-def test_date_beyond_forecast_window_is_reported_without_calling_the_forecast_api():
-    provider, seen = mock_weather()
-    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": in_days(20), "days": 3}), "还查不到"])
+def test_without_a_weather_source_the_tool_is_not_offered_and_the_model_is_told():
+    fake = FakeLLMClient(["好"])
     client = make_client(fake)
-    setup_weather(provider)
-
-    events = parse_sse(post_chat(client).text)
-
-    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "error"
-    tool_message = fake.calls[1][-1].content
-    assert OUT_OF_RANGE in tool_message
-    assert "暂时不可用" not in tool_message
-    assert "缺少成都的天气数据" in tool_message
-    assert forecast_requests(seen) == []
-
-
-def test_last_day_of_the_window_is_still_queried():
-    provider, seen = mock_weather()
-    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": in_days(15), "days": 1}), "好"])
-    client = make_client(fake)
-    setup_weather(provider)
-
-    events = parse_sse(post_chat(client).text)
-
-    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "done"
-    assert forecast_requests(seen)[0].url.params["end_date"] == in_days(15)
-
-
-def test_range_partly_beyond_the_window_is_truncated_and_the_gap_is_stated():
-    provider, seen = mock_weather()
-    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": in_days(14), "days": 4}), "只能查到前两天"])
-    client = make_client(fake)
-    setup_weather(provider)
-
-    events = parse_sse(post_chat(client).text)
-
-    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "done"
-    request = forecast_requests(seen)[0]
-    assert request.url.params["start_date"] == in_days(14)
-    assert request.url.params["end_date"] == in_days(15)
-    tool_message = fake.calls[1][-1].content
-    assert in_days(16) in tool_message and OUT_OF_RANGE in tool_message
-
-
-def test_result_states_which_place_was_resolved_so_a_wrong_namesake_can_be_noticed():
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "geocoding" in request.url.host:
-            return httpx.Response(
-                200,
-                json={
-                    "results": [
-                        {
-                            "name": "Springfield",
-                            "latitude": 39.8,
-                            "longitude": -89.6,
-                            "admin1": "Illinois",
-                            "country": "United States",
-                        }
-                    ]
-                },
-            )
-        return httpx.Response(200, json=FORECAST)
-
-    provider, _ = mock_weather(handler)
-    fake = FakeLLMClient([weather_call({"city": "Springfield", "start_date": in_days(1), "days": 1}), "好"])
-    client = make_client(fake)
-    setup_weather(provider)
+    setup_weather(None)
 
     post_chat(client)
 
-    result = fake.calls[1][-1].content
-    assert "Illinois" in result and "United States" in result
-    assert "不是用户想去的地方" in result  # 提示模型核对,查错时请用户确认
+    assert "get_weather" not in fake.tools_offered[0]
+    assert "天气工具当前不可用" in fake.calls[0][0].content
+
+
+def test_with_a_weather_source_the_tool_is_offered_and_the_prompt_does_not_claim_otherwise():
+    fake = FakeLLMClient(["好"])
+    client = make_client(fake)
+
+    post_chat(client)
+
+    assert "get_weather" in fake.tools_offered[0]
+    assert "天气工具当前不可用" not in fake.calls[0][0].content
+
+
+def test_the_weather_source_follows_the_configured_services(monkeypatch):
+    import app.main as main
+    from app.weather import AmapWeatherProvider, FallbackWeatherProvider
+    from app.weather_mcp import McpWeatherProvider
+
+    def provider_with(mcp_url: str | None, amap_key: str | None):
+        monkeypatch.setattr(main, "_weather", None)
+        monkeypatch.setattr(main, "_maps", None)
+        for name, value in (("WEATHER_MCP_URL", mcp_url), ("AMAP_API_KEY", amap_key)):
+            if value is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, value)
+        return main.get_weather_provider()
+
+    mcp_url = "http://127.0.0.1:9/mcp/x"
+    # 只配了天气通:单独使用
+    assert isinstance(provider_with(mcp_url, None), McpWeatherProvider)
+    # 天气通 + 高德:天气通为主,高德天气兜底
+    both = provider_with(mcp_url, "amap-key")
+    assert isinstance(both, FallbackWeatherProvider)
+    assert isinstance(both._primary, McpWeatherProvider)
+    assert isinstance(both._fallback, AmapWeatherProvider)
+    # 只配了高德:用高德天气(今天起 4 天)
+    assert isinstance(provider_with(None, "amap-key"), AmapWeatherProvider)
+    # 都没配,或者地址只是空白:没有天气来源
+    assert provider_with(None, None) is None
+    assert provider_with("   ", None) is None
+
+
+def test_dates_that_are_already_past_tell_the_model_to_check_the_year_and_retry():
+    from datetime import date, timedelta
+
+    last_year = (date.today() - timedelta(days=365)).isoformat()
+    next_week = (date.today() + timedelta(days=7)).isoformat()
+    weather = FakeWeather()
+    fake = FakeLLMClient(
+        [
+            weather_call({"city": "成都", "start_date": last_year, "days": 3}, "w1"),
+            weather_call({"city": "成都", "start_date": next_week, "days": 3}, "w2"),
+            "查到了",
+        ]
+    )
+    client = make_client(fake)
+    setup_weather(weather)
+
+    events = parse_sse(post_chat(client).text)
+
+    first = fake.calls[1][-1].content
+    assert "已经过去" in first and date.today().isoformat() in first and "年份" in first
+    assert "缺少成都的天气数据" not in first  # 这不是"没有数据",是日期写错了,要重查
+    assert weather.calls == [("成都", next_week, 3)]  # 过去的日期没有去问来源
+    assert [t["status"] for t in tool_events(events)] == ["running", "error", "running", "done"]
+    assert fake.calls[2][-1].content.startswith("成都天气预报")
+
+
+def test_a_range_that_only_starts_in_the_past_is_still_looked_up():
+    from datetime import date, timedelta
+
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    weather = FakeWeather()
+    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": yesterday, "days": 3}), "好"])
+    client = make_client(fake)
+    setup_weather(weather)
+
+    parse_sse(post_chat(client).text)
+
+    assert weather.calls == [("成都", yesterday, 3)]  # 只有整段都过去了才拦截

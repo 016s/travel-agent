@@ -113,7 +113,8 @@ def test_destination_outside_mainland_china_reports_no_coverage_to_model():
     assert [n for n, _ in events][-2:] == ["delta", "done"]
     result = fake.calls[1][-1].content
     assert "无实时地图数据" in result
-    assert "no_map_data" in result  # 告诉模型要在条目上标注
+    assert "no_map_data" in result  # 境内但没数据的地方(如台湾)要在条目上标注
+    assert "只支持国内" in result  # 境外则不规划,告诉用户并推荐国内去处
 
 
 def test_itinerary_item_can_be_flagged_as_having_no_live_map_data():

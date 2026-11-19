@@ -126,7 +126,7 @@ def mcp_provider(caller: FakeMcp) -> McpWeatherProvider:
 
 
 def chain(caller: FakeMcp, backup: StubBackup) -> FallbackWeatherProvider:
-    return FallbackWeatherProvider(mcp_provider(caller), backup, fill_gaps=False)
+    return FallbackWeatherProvider(mcp_provider(caller), backup)
 
 
 def query(start_offset: int, days: int, city: str = "成都") -> dict:
@@ -323,30 +323,3 @@ def test_a_direct_call_resolves_each_day_to_its_real_date():
         float(tmax(7)),
     )
     assert forecast.place == "成都,四川,中国" and forecast.source == "天气通"
-
-
-def test_the_weather_source_follows_the_configured_keys(monkeypatch):
-    import app.main as main
-    from app.weather import AmapWeatherProvider
-
-    def provider_with(mcp_url: str | None, amap_key: str | None):
-        monkeypatch.setattr(main, "_weather", None)
-        monkeypatch.setattr(main, "_maps", None)
-        for name, value in (("WEATHER_MCP_URL", mcp_url), ("AMAP_API_KEY", amap_key)):
-            if value is None:
-                monkeypatch.delenv(name, raising=False)
-            else:
-                monkeypatch.setenv(name, value)
-        return main.get_weather_provider()
-
-    # 只配了天气通:单独使用
-    assert isinstance(provider_with("http://127.0.0.1:9/mcp/x", None), McpWeatherProvider)
-    # 天气通 + 高德:天气通为主,高德天气兜底
-    both = provider_with("http://127.0.0.1:9/mcp/x", "amap-key")
-    assert isinstance(both, FallbackWeatherProvider)
-    assert isinstance(both._primary, McpWeatherProvider)
-    assert isinstance(both._fallback, AmapWeatherProvider)
-    # 没配天气通:不碰它
-    assert not isinstance(provider_with(None, None), McpWeatherProvider)
-    # 地址是空白也算没配
-    assert not isinstance(provider_with("   ", None), McpWeatherProvider)

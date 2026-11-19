@@ -303,3 +303,9 @@ test('收到 tool 事件时显示工具活动提示,完成后消失', async () =
   expect(screen.queryByText('正在查询成都天气')).not.toBeInTheDocument()
   expect(screen.queryByTestId('tool-dots')).not.toBeInTheDocument()
 })
+
+test('空对话的提示里说明目前只规划国内行程', () => {
+  render(<Chat />)
+
+  expect(screen.getByText(/只规划国内行程/)).toBeInTheDocument()
+})

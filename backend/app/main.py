@@ -23,7 +23,6 @@ from .store import ConversationStore
 from .weather import (
     AmapWeatherProvider,
     FallbackWeatherProvider,
-    OpenMeteoProvider,
     WeatherProvider,
 )
 from .weather_mcp import McpToolClient, McpWeatherProvider
@@ -59,28 +58,23 @@ def get_llm_client() -> LLMClient:
 _weather: WeatherProvider | None = None
 
 
-def get_weather_provider() -> WeatherProvider:
-    """配了 WEATHER_MCP_URL:天气通 MCP 为主(中国境内,最多 15 天);配了高德 Key 时,
-    天气通失败再用高德天气(今天起 4 天)兜底。
-    没配 WEATHER_MCP_URL:沿用原来的高德天气 + Open-Meteo。"""
+def get_weather_provider() -> WeatherProvider | None:
+    """天气来源,按配置选择:
+    - 配了 WEATHER_MCP_URL:天气通 MCP 为主(中国境内,最多 15 天);同时配了高德 Key 时,
+      天气通失败再用高德天气(今天起 4 天)兜底。
+    - 只配了高德 Key:高德天气。
+    - 都没配:返回 None,agent 不提供天气工具。
+    """
     global _weather
     if _weather is None:
         amap = get_map_provider()
+        amap_weather = AmapWeatherProvider(amap) if isinstance(amap, AmapProvider) else None
         mcp_url = os.environ.get("WEATHER_MCP_URL", "").strip()
         if mcp_url:
             primary = McpWeatherProvider(McpToolClient(mcp_url))
-            _weather = (
-                FallbackWeatherProvider(primary, AmapWeatherProvider(amap), fill_gaps=False)
-                if isinstance(amap, AmapProvider)
-                else primary
-            )
+            _weather = FallbackWeatherProvider(primary, amap_weather) if amap_weather else primary
         else:
-            open_meteo = OpenMeteoProvider()
-            _weather = (
-                FallbackWeatherProvider(AmapWeatherProvider(amap), open_meteo)
-                if isinstance(amap, AmapProvider)
-                else open_meteo
-            )
+            _weather = amap_weather
     return _weather
 
 
@@ -191,7 +185,7 @@ async def chat(
     req: ChatRequest,
     llm: LLMClient = Depends(get_llm_client),
     store: ConversationStore = Depends(get_store),
-    weather: WeatherProvider = Depends(get_weather_provider),
+    weather: WeatherProvider | None = Depends(get_weather_provider),
     maps: MapProvider | None = Depends(get_map_provider),
 ) -> StreamingResponse:
     if req.conversation_id and store.get(req.conversation_id) is None:

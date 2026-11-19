@@ -1,4 +1,6 @@
-"""地图能力:MapProvider 接口、高德实现,以及让模型查景点和路程的工具。仅覆盖中国大陆。"""
+"""地图能力:MapProvider 接口、高德实现,以及让模型查景点和路程的工具。
+
+高德只覆盖中国大陆(港澳有数据,台湾没有景点数据),本项目是国内旅游助理,不接境外地图。"""
 
 import asyncio
 import logging
@@ -26,7 +28,7 @@ class MapError(Exception):
 
 
 class NoCoverageError(MapError):
-    """目的地不在地图覆盖范围(中国大陆以外)。"""
+    """目的地没有地图数据:境外,或境内但高德没有数据的地方(如台湾)。"""
 
 
 @dataclass
@@ -53,8 +55,8 @@ class MapProvider(Protocol):
 SEARCH_PLACES_TOOL = ToolSpec(
     name="search_places",
     description=(
-        "在中国大陆城市内搜索景点、餐厅等地点(高德地图数据)。"
-        "境外城市会返回无覆盖,此时改用你自己的知识规划。"
+        "在中国境内城市搜索景点、餐厅等地点(高德地图数据)。"
+        "台湾等没有数据的地方,以及境外城市,会返回无实时地图数据。"
     ),
     parameters={
         "type": "object",
@@ -86,9 +88,10 @@ GET_ROUTE_TOOL = ToolSpec(
 )
 
 NO_COVERAGE_TEXT = (
-    "「{city}」不在地图覆盖范围内(仅支持中国大陆),无实时地图数据。"
-    "请基于你自己的知识规划该地行程,条目 source 填 model,并把条目的 no_map_data 设为 true;"
-    "回复里也要告诉用户这部分没有实时地图数据。"
+    "「{city}」无实时地图数据。"
+    "如果它在中国境内(例如台湾):基于你自己的知识规划,条目 source 填 model,并把条目的 no_map_data "
+    "设为 true,回复里告诉用户这部分没有实时地图数据;"
+    "如果它在境外:不要规划这个行程,告诉用户目前只支持国内行程,并推荐几个风格相近的国内目的地。"
 )
 
 

@@ -1,6 +1,6 @@
 # Voyage · 行程助理
 
-三栏布局(历史行程 / 对话 / 行程草稿)的旅游规划网页应用,支持黑夜与白天两种主题。后端 FastAPI,前端 React + Vite + TypeScript。
+国内旅游规划助手:三栏布局(历史行程 / 对话 / 行程草稿)的网页应用,支持黑夜与白天两种主题。**只规划中国境内的行程**(含港澳台);想去境外时,助手会说明目前只支持国内,并推荐国内去处。后端 FastAPI,前端 React + Vite + TypeScript。
 
 ## 快速上手(从克隆到跑通)
 
@@ -9,12 +9,16 @@
 3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek 与高德 Key,脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。某一项没有输入时会重新追问,连续 3 次仍为空就跳过这一项(不会写入空值),结束时列出跳过的项,之后重新运行即可补上;已配置的 Key 直接按回车就保留。
 4. 启动后端:`cd backend && conda activate travel-agent && uvicorn app.main:app --reload --port 8000`。
 5. 启动前端(另开终端):`cd frontend && npm install && npm run dev`,打开 <http://localhost:5173>。
-6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报,国内景点和路程耗时来自高德。
+6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报(出发日期在未来 15 天内),景点和路程耗时来自高德。
 7. (可选)验证真实服务是否通了,见下文「冒烟测试」。
 
-没有配置高德 Key 时应用仍可使用,只是不再提供地图工具,行程按模型知识规划,天气只用 Open-Meteo(它在部分国内网络下连不上,国内天气建议配置高德 Key)。
+外部服务都是可选的,缺哪个就少哪项能力,应用仍可使用:
 
-天气来源:配置了 `WEATHER_MCP_URL` 时用天气通 MCP(中国境内含港澳台,最多未来 15 天),它失败时用高德天气兜底(今天起 4 天)。没配时沿用高德天气 + Open-Meteo,后者在部分国内网络下连不上。
+- **没有高德 Key:** 不提供地图工具,行程按模型知识规划,条目都标"无实时地图数据";天气只能靠天气通。
+- **没有 `WEATHER_MCP_URL`:** 天气用高德天气,只能查今天起 4 天。
+- **两个都没有:** 不提供天气工具,行程里没有天气预报。
+
+天气来源:配置了 `WEATHER_MCP_URL` 时用天气通 MCP(中国境内含港澳台,最多未来 15 天),它失败时用高德天气兜底(今天起 4 天)。两者都只覆盖国内。
 
 ## 前置要求
 
@@ -58,7 +62,6 @@ pytest
 
 ```bash
 python -m smoke.deepseek     # 需要 LLM_API_KEY
-python -m smoke.open_meteo   # 不需要 Key(部分国内网络下连不上)
 python -m smoke.weather_mcp  # 需要 WEATHER_MCP_URL
 python -m smoke.amap         # 需要 AMAP_API_KEY
 ```

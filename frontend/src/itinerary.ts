@@ -9,7 +9,7 @@ export type ItineraryItem = {
   transport?: string
   travel_minutes?: number
   source: Source
-  /** 境外等没有实时地图数据的条目,内容来自模型知识 */
+  /** 没有实时地图数据的条目(如台湾、没配高德),内容来自模型知识 */
   no_map_data?: boolean
 }
 
@@ -32,6 +32,9 @@ export type Itinerary = {
   assumptions: string[]
   days: ItineraryDay[]
 }
+
+/** 天气预报能查到今天起多少天(含今天),与后端天气通的范围一致 */
+export const FORECAST_WINDOW_DAYS = 15
 
 export const PERIODS: readonly Period[] = ['morning', 'afternoon', 'evening']
 const SOURCES: readonly Source[] = ['map', 'weather', 'model']

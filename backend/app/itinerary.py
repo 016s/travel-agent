@@ -19,7 +19,7 @@ class ItineraryItem(BaseModel):
     transport: str | None = None
     travel_minutes: int | None = Field(default=None, ge=0)
     source: Source
-    # 境外等没有实时地图数据的条目:内容来自模型知识,面板上会标注"无实时地图数据"
+    # 没有实时地图数据的条目(如台湾、没配高德):内容来自模型知识,面板上会标注"无实时地图数据"
     no_map_data: bool = False
 
 

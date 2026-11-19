@@ -3,18 +3,20 @@ from fastapi.testclient import TestClient
 from app.llm import FakeLLMClient, LLMResponse, ToolCall
 from app.main import app
 
+from fakes import DAY1
+
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 
 ITINERARY = {
     "destination": "成都",
-    "start_date": "2026-05-01",
+    "start_date": DAY1,
     "travelers": 2,
     "budget_level": "中等",
     "assumptions": [],
     "days": [
         {
             "day": 1,
-            "date": "2026-05-01",
+            "date": DAY1,
             "weather": None,
             "items": [
                 {

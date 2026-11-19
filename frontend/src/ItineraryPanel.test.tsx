@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import ItineraryPanel from './ItineraryPanel'
 import type { Itinerary } from './itinerary'
@@ -119,4 +119,59 @@ test('没有实时地图数据的条目显示标注,有地图数据的条目不�
   const items = within(screen.getByRole('region', { name: '第 1 天' })).getAllByRole('listitem')
   expect(items[0]).toHaveTextContent('无实时地图数据')
   expect(items[1]).not.toHaveTextContent('无实时地图数据')
+})
+
+/** 把"今天"固定下来渲染:预报窗口的判断依赖今天的日期。 */
+function renderOn(today: string, dates: (string | undefined)[], withWeather = false) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(`${today}T10:00:00`))
+  try {
+    const plan: Itinerary = {
+      destination: '成都',
+      assumptions: [],
+      days: dates.map((date, i) => ({
+        day: i + 1,
+        date,
+        weather: withWeather ? { summary: '晴', temp_min: 8, temp_max: 18 } : undefined,
+        items: [],
+      })),
+    }
+    render(<ItineraryPanel itinerary={plan} />)
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+function weatherOfDay(n: number) {
+  return within(screen.getByRole('region', { name: `第 ${n} 天` })).getByLabelText('天气预报')
+}
+
+test('日期超出预报范围的天提示出行前 15 天内可查看,而不是笼统的暂无数据', () => {
+  renderOn('2026-11-19', ['2026-12-04'])
+
+  expect(weatherOfDay(1)).toHaveTextContent('出行前 15 天内可查看预报')
+  expect(weatherOfDay(1)).not.toHaveTextContent('暂无天气数据')
+})
+
+test('预报范围内但没有天气的天,仍显示暂无天气数据', () => {
+  // 今天 + 14 天是范围内的最后一天
+  renderOn('2026-11-19', ['2026-12-03', '2026-11-19'])
+
+  expect(weatherOfDay(1)).toHaveTextContent('暂无天气数据')
+  expect(weatherOfDay(2)).toHaveTextContent('暂无天气数据')
+})
+
+test('已经过去的日期和没有日期的天,显示暂无天气数据', () => {
+  renderOn('2026-11-19', ['2026-11-01', undefined])
+
+  expect(weatherOfDay(1)).toHaveTextContent('暂无天气数据')
+  expect(weatherOfDay(2)).toHaveTextContent('暂无天气数据')
+})
+
+test('有天气的天不显示任何缺失提示,即使日期很远', () => {
+  renderOn('2026-11-19', ['2027-03-01'], true)
+
+  expect(weatherOfDay(1)).toHaveTextContent('晴')
+  expect(weatherOfDay(1)).not.toHaveTextContent('出行前')
+  expect(weatherOfDay(1)).not.toHaveTextContent('暂无天气数据')
 })
