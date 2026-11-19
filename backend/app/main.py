@@ -25,7 +25,7 @@ from .weather import (
     FallbackWeatherProvider,
     WeatherProvider,
 )
-from .weather_mcp import McpToolClient, McpWeatherProvider
+from .weather_mcp import McpToolClient, McpWeatherProvider, amap_resolver
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,9 @@ def get_weather_provider() -> WeatherProvider | None:
         amap_weather = AmapWeatherProvider(amap) if isinstance(amap, AmapProvider) else None
         mcp_url = os.environ.get("WEATHER_MCP_URL", "").strip()
         if mcp_url:
-            primary = McpWeatherProvider(McpToolClient(mcp_url))
+            # 有高德时用它把城市名解析成行政区划代码,避免天气通按名称查到同名的别处(西安 -> 吉林)
+            resolve = amap_resolver(amap) if isinstance(amap, AmapProvider) else None
+            primary = McpWeatherProvider(McpToolClient(mcp_url), resolve=resolve)
             _weather = FallbackWeatherProvider(primary, amap_weather) if amap_weather else primary
         else:
             _weather = amap_weather

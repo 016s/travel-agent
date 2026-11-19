@@ -9,13 +9,14 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any, Protocol
 
 from mcp import Client
 
 from .httpdiag import describe_http_error, redact
+from .maps import AmapProvider, MapError
 from .weather import (
     DayForecast,
     Forecast,
@@ -117,14 +118,51 @@ def _place(city_info: object, fallback: str) -> str:
     return ",".join(parts) or fallback
 
 
+# 城市名 -> 行政区划代码;认不出来返回 None
+AreaResolver = Callable[[str], Awaitable[str | None]]
+
+
+def amap_resolver(amap: AmapProvider) -> AreaResolver:
+    """用高德把城市名解析成行政区划代码。
+
+    天气通按名称查有歧义:"西安"返回吉林的西安区,"朝阳"返回北京朝阳区,服务不报错,只是给错的天气。
+    按行政区划代码查就没有歧义。高德认不出来或者出错时返回 None,调用方退回按名称查。
+    """
+
+    async def resolve(city: str) -> str | None:
+        try:
+            return (await amap.locate_city(city)).adcode
+        except MapError:  # 含 NoCoverageError:境外、或者不是一个城市
+            return None
+
+    return resolve
+
+
 class McpWeatherProvider:
-    def __init__(self, caller: McpToolCaller, today: Callable[[], date] = date.today) -> None:
+    def __init__(
+        self,
+        caller: McpToolCaller,
+        today: Callable[[], date] = date.today,
+        resolve: AreaResolver | None = None,
+    ) -> None:
         self._caller = caller
         self._today = today
+        self._resolve = resolve
 
-    async def _call(self, tool: str, city: str) -> str:
+    async def _area_arguments(self, city: str) -> dict[str, str]:
+        """查询用的地区参数:能解析出行政区划代码就用代码,否则用名称。"""
+        if self._resolve is not None:
+            try:
+                code = await self._resolve(city)
+            except Exception:
+                code = None  # 解析出错不影响查询
+            if code:
+                return {"areaCode": code}
+        return {"areaCn": city}
+
+    async def _call(self, tool: str, arguments: dict[str, str]) -> str:
         try:
-            return await self._caller.call(tool, {"areaCn": city})
+            return await self._caller.call(tool, arguments)
         except WeatherError:
             raise
         except Exception as e:
@@ -132,8 +170,13 @@ class McpWeatherProvider:
             logger.warning("%s调用失败 %s:%s", SOURCE_NAME, tool, describe_http_error(e))
             raise WeatherError(f"{SOURCE_NAME}暂时不可用") from None
 
-    async def _fetch(self, tool: str, city: str, today: date) -> tuple[str, dict[date, DayForecast]]:
-        obj = _decode(await self._call(tool, city))
+    async def _fetch(
+        self, tool: str, city: str, arguments: dict[str, str], today: date
+    ) -> tuple[str, dict[date, DayForecast]]:
+        obj = _decode(await self._call(tool, arguments))
+        if obj.get("code") == CODE_UNKNOWN_AREA and "areaCode" in arguments:
+            # 天气通不认这个代码(比如香港),退回按名称查
+            obj = _decode(await self._call(tool, {"areaCn": city}))
         code = obj.get("code")
         if code == CODE_UNKNOWN_AREA:
             raise WeatherNotCovered(f"「{city}」查不到天气({SOURCE_NAME}仅支持中国境内的地区)")
@@ -173,7 +216,8 @@ class McpWeatherProvider:
             tools.append(LONG_TOOL)
         if not tools:
             raise WeatherOutOfRange(OUT_OF_RANGE_TEXT)  # 不再请求服务
-        results = await asyncio.gather(*(self._fetch(tool, city, today) for tool in tools))
+        arguments = await self._area_arguments(city)  # 只解析一次,两个工具共用
+        results = await asyncio.gather(*(self._fetch(tool, city, arguments, today) for tool in tools))
         by_date: dict[date, DayForecast] = {}
         place = city
         for fetched_place, fetched_days in results:

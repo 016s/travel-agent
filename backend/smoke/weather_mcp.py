@@ -8,8 +8,9 @@ import os
 
 from mcp import Client
 
+from app.maps import AmapProvider
 from app.weather import WeatherError, WeatherNotCovered, WeatherOutOfRange
-from app.weather_mcp import McpToolClient, McpWeatherProvider
+from app.weather_mcp import McpToolClient, McpWeatherProvider, amap_resolver
 
 from ._common import fail, ok, require_env
 
@@ -33,6 +34,23 @@ async def main() -> None:
             fail(f"{city}:应当拿到完整 15 天,实际 {len(forecast.days)} 天,缺 {forecast.unavailable}")
         first, last = forecast.days[0], forecast.days[-1]
         ok(f"{city}({forecast.place}):{first.date} {first.summary} {first.temp_min}~{first.temp_max}℃ … {last.date} {last.summary}")
+
+    # 和某个区县重名的城市:按名称查会给错的地方(西安 -> 吉林),按行政区划代码才对。需要高德 Key
+    if os.environ.get("AMAP_API_KEY", "").strip():
+        by_code = McpWeatherProvider(
+            McpToolClient(os.environ["WEATHER_MCP_URL"].strip()),
+            resolve=amap_resolver(AmapProvider(os.environ["AMAP_API_KEY"].strip())),
+        )
+        for city, province in (("西安", "陕西"), ("朝阳", "辽宁"), ("香港", "香港")):
+            try:
+                forecast = await by_code.forecast(city, None, 2)
+            except WeatherError as e:
+                fail(f"{city}:{e}")
+            if province not in forecast.place:
+                fail(f"{city}:查到的是「{forecast.place}」,应当在{province}")
+            ok(f"{city}(按行政区划代码):{forecast.place}")
+    else:
+        print("跳过同名城市检查:未配置 AMAP_API_KEY")
 
     try:
         await provider.forecast("东京", None, 3)
