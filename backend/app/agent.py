@@ -4,7 +4,7 @@
 import logging
 from datetime import date
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
@@ -14,6 +14,7 @@ from .itinerary import (
     DayWeather,
     Itinerary,
     weather_by_date,
+    with_verified_travel,
     with_weather,
 )
 from .llm import LLMClient, LLMResponse, Message, TextDelta, ToolCall
@@ -42,6 +43,8 @@ SYSTEM_PROMPT = (
     "你不需要也不要自己写天气;查询失败或日期超出预报范围时,在回复里说明缺少天气数据。"
     "目的地在中国大陆时,用 search_places 搜索景点、用 get_route 查询相邻地点之间的交通方式和耗时,"
     "把结果填进条目的 place、transport、travel_minutes,source 填 map;"
+    "source=map 条目的 transport 和 travel_minutes 只能填 get_route 查到的值,没查到就留空,"
+    "不要自己估算(系统会清掉没有查询依据的数字);"
     "工具返回无覆盖(境外)时,用你自己的知识规划,source 填 model 并把条目的 no_map_data 设为 true;"
     "地图查询失败时,在回复里说明缺少地图数据,不要编造路程耗时。"
     "用户更正假设时,调用工具提交更新后的行程,同步修改 assumptions(已被用户确认或更正的假设可以移除)。"
@@ -73,6 +76,14 @@ AgentEvent = TextDelta | ItineraryUpdate | ToolActivity
 
 
 @dataclass
+class TurnFacts:
+    """本轮对话里工具查到的事实。提交行程时由服务端据此填写或校验,不信任模型转抄。"""
+
+    weather: dict[str, DayWeather] = field(default_factory=dict)  # 日期 -> 天气
+    route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
+
+
+@dataclass
 class ExternalTool:
     """一个查询外部服务的工具:label 是前端看到的活动提示,fetch 返回回传给模型的文本。"""
 
@@ -86,7 +97,7 @@ def _external_tool(
     call: ToolCall,
     weather: WeatherProvider | None,
     maps: MapProvider | None,
-    fetched: dict[str, DayWeather],
+    facts: TurnFacts,
 ) -> ExternalTool | None:
     args = call.arguments
     city = str(args.get("city") or "").strip()
@@ -95,7 +106,7 @@ def _external_tool(
             name=call.name,
             label=f"正在查询{city}天气",
             subject=f"{city}的天气",
-            fetch=lambda: _fetch_weather(weather, city, args, fetched),
+            fetch=lambda: _fetch_weather(weather, city, args, facts),
         )
     if call.name == SEARCH_PLACES_TOOL.name and maps is not None:
         keyword = str(args.get("keyword") or "").strip()
@@ -110,18 +121,18 @@ def _external_tool(
             name=call.name,
             label=f"正在查询{city}的路线",
             subject=f"{city}的地图",
-            fetch=lambda: _fetch_route(maps, city, args),
+            fetch=lambda: _fetch_route(maps, city, args, facts),
         )
     return None
 
 
 async def _fetch_weather(
-    weather: WeatherProvider, city: str, args: dict, fetched: dict[str, DayWeather]
+    weather: WeatherProvider, city: str, args: dict, facts: TurnFacts
 ) -> str:
     forecast = await weather.forecast(city, args.get("start_date"), int(args.get("days") or 3))
     # 记下本轮查到的预报,之后提交行程时由服务端按日期填入
     for f in forecast.days:
-        fetched[f.date] = DayWeather(
+        facts.weather[f.date] = DayWeather(
             summary=f.summary,
             temp_min=f.temp_min,
             temp_max=f.temp_max,
@@ -137,13 +148,15 @@ async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:
         return NO_COVERAGE_TEXT.format(city=city)
 
 
-async def _fetch_route(maps: MapProvider, city: str, args: dict) -> str:
+async def _fetch_route(maps: MapProvider, city: str, args: dict, facts: TurnFacts) -> str:
     origin, destination = str(args.get("origin") or ""), str(args.get("destination") or "")
     mode = args.get("mode") or "transit"
     if mode not in MODE_LABEL:
         raise ValueError(f"不支持的出行方式 {mode}")
     try:
-        return format_route(origin, destination, await maps.route(city, origin, destination, mode))
+        route = await maps.route(city, origin, destination, mode)
+        facts.route_minutes.add(route.minutes)
+        return format_route(origin, destination, route)
     except NoCoverageError:
         return NO_COVERAGE_TEXT.format(city=city)
 
@@ -172,7 +185,7 @@ async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]
 
 
 def _run_tool(
-    call: ToolCall, fetched: dict[str, DayWeather], current: Itinerary | None
+    call: ToolCall, facts: TurnFacts, current: Itinerary | None
 ) -> tuple[ItineraryUpdate | None, str]:
     """返回 (行程更新事件, 回传给模型的工具结果文本)。
 
@@ -188,7 +201,9 @@ def _run_tool(
     carried = (
         weather_by_date(current) if current and current.destination == itinerary.destination else {}
     )
-    return ItineraryUpdate(itinerary=with_weather(itinerary, {**carried, **fetched})), "行程已更新"
+    itinerary = with_weather(itinerary, {**carried, **facts.weather})
+    itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
+    return ItineraryUpdate(itinerary=itinerary), "行程已更新"
 
 
 _WEEKDAYS = "一二三四五六日"
@@ -224,7 +239,7 @@ async def run_agent(
         *([GET_WEATHER_TOOL] if weather else []),
         *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if maps else []),
     ]
-    fetched: dict[str, DayWeather] = {}  # 本轮 get_weather 查到的预报,日期 -> 天气
+    facts = TurnFacts()
     for round_index in range(MAX_TOOL_ROUNDS):
         lookups_allowed = round_index < MAX_LOOKUP_ROUNDS
         if round_index == MAX_LOOKUP_ROUNDS:
@@ -246,7 +261,7 @@ async def run_agent(
                     Message(role="tool", content="错误:查询次数已用完,请直接提交行程。", tool_call_id=call.id)
                 )
                 continue
-            external = _external_tool(call, weather, maps, fetched)
+            external = _external_tool(call, weather, maps, facts)
             if external is not None:
                 result = ""
                 async for item in _run_external(external):
@@ -256,7 +271,7 @@ async def run_agent(
                         result = item
                 messages.append(Message(role="tool", content=result, tool_call_id=call.id))
                 continue
-            update, result = _run_tool(call, fetched, current)
+            update, result = _run_tool(call, facts, current)
             if update is not None:
                 yield update
             messages.append(Message(role="tool", content=result, tool_call_id=call.id))

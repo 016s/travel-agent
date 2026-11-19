@@ -79,6 +79,40 @@ def with_weather(itinerary: "Itinerary", weather: dict[str, DayWeather]) -> "Iti
     return itinerary.model_copy(update={"days": days})
 
 
+def with_verified_travel(
+    itinerary: "Itinerary", route_minutes: set[int], current: "Itinerary | None"
+) -> "Itinerary":
+    """source=map 的条目,交通方式和耗时必须来自地图查询,否则清空。
+
+    可信的耗时有两种:本轮 get_route 返回的(route_minutes),以及面板上已有行程里
+    同一个地点、同样数值的(编辑时不必重新查询)。source=model 的条目本来就标明了
+    是模型知识,估算值保留。
+    """
+    carried = {
+        (item.place, item.travel_minutes)
+        for day in (current.days if current else [])
+        for item in day.items
+        if item.source == "map" and item.travel_minutes is not None
+    }
+    days = []
+    for day in itinerary.days:
+        items = []
+        for item in day.items:
+            unverified = (
+                item.source == "map"
+                and item.travel_minutes is not None
+                and item.travel_minutes not in route_minutes
+                and (item.place, item.travel_minutes) not in carried
+            )
+            items.append(
+                item.model_copy(update={"transport": None, "travel_minutes": None})
+                if unverified
+                else item
+            )
+        days.append(day.model_copy(update={"items": items}))
+    return itinerary.model_copy(update={"days": days})
+
+
 def _tool_parameters() -> dict:
     """update_itinerary 的参数 schema。weather 由服务端填,不让模型看到这个字段。"""
     schema = Itinerary.model_json_schema()
