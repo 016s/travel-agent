@@ -12,7 +12,9 @@
 6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报,国内景点和路程耗时来自高德。
 7. (可选)验证真实服务是否通了,见下文「冒烟测试」。
 
-没有配置高德 Key 时应用仍可使用,只是不再提供地图工具,行程按模型知识规划。
+没有配置高德 Key 时应用仍可使用,只是不再提供地图工具,行程按模型知识规划,天气只用 Open-Meteo(它在部分国内网络下连不上,国内天气建议配置高德 Key)。
+
+天气来源:国内城市优先用高德天气(仅今天起约 4 天),境外城市和更远的日期(最多 16 天)用 Open-Meteo。
 
 ## 前置要求
 
@@ -90,6 +92,6 @@ npm run lint
 | `backend/.env` | `LLM_BASE_URL` | 模型接口地址(留空默认 DeepSeek) |
 | `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
 | `backend/.env` | `LLM_MODEL` | 模型名(留空默认 deepseek-chat) |
-| `backend/.env` | `AMAP_API_KEY` | 高德地图 Key |
+| `backend/.env` | `AMAP_API_KEY` | 高德地图 Key(景点、路程,以及国内城市的天气;修改后需重启后端) |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
 | `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |

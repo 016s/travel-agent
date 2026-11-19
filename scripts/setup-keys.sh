@@ -219,7 +219,7 @@ note "LLM_BASE_URL / LLM_MODEL 留空即默认 DeepSeek(deepseek-chat),无需填
 pause "按 Enter 继续"
 
 stage "高德:Web 服务 Key"
-say "景点搜索和路程耗时用的地图服务。"
+say "景点搜索、路程耗时,以及国内城市天气用的地图服务。"
 open_url "https://console.amap.com/dev/key/app"
 step "登录高德开放平台(没有账号先注册并完成开发者认证)。"
 step "「应用管理 → 我的应用」,创建一个新应用(名称随意)。"

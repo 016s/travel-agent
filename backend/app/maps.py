@@ -1,11 +1,15 @@
 """地图能力:MapProvider 接口、高德实现,以及让模型查景点和路程的工具。仅覆盖中国大陆。"""
 
+import logging
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 import httpx
 
+from .httpdiag import describe_http_error
 from .llm import ToolSpec
+
+logger = logging.getLogger(__name__)
 
 Mode = Literal["walking", "transit", "driving"]
 MODE_LABEL: dict[str, str] = {"walking": "步行", "transit": "公交/地铁", "driving": "驾车"}
@@ -104,21 +108,24 @@ class AmapProvider:
         self._key = api_key
         self._client = client or httpx.AsyncClient(timeout=10)
 
-    async def _get(self, path: str, params: dict) -> dict:
+    async def get(self, path: str, params: dict) -> dict:
+        """调用高德接口并返回 JSON。失败时记录原因(不含 key)并抛 MapError。"""
         try:
             response = await self._client.get(f"{self.BASE}{path}", params={**params, "key": self._key})
             response.raise_for_status()
             data = response.json()
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as e:
             # 不带上原始异常文本:里面的 URL 含有 key
+            logger.warning("高德请求失败 %s:%s", path, describe_http_error(e))
             raise MapError("地图服务暂时不可用") from None
         if data.get("status") != "1":
+            logger.warning("高德返回错误 %s:%s(%s)", path, data.get("info"), data.get("infocode"))
             raise MapError("地图服务返回错误,请稍后重试")
         return data
 
     async def _locate(self, city: str, name: str | None = None) -> str:
         """返回地点坐标;城市查不到视为无覆盖。"""
-        data = await self._get("/v3/geocode/geo", {"address": name or city, "city": city})
+        data = await self.get("/v3/geocode/geo", {"address": name or city, "city": city})
         geocodes = data.get("geocodes") or []
         if not geocodes:
             if name is None:
@@ -128,7 +135,7 @@ class AmapProvider:
 
     async def search_places(self, city: str, keyword: str) -> list[Place]:
         await self._locate(city)
-        data = await self._get(
+        data = await self.get(
             "/v5/place/text",
             {"keywords": keyword, "region": city, "city_limit": "true", "page_size": 8},
         )
@@ -149,10 +156,10 @@ class AmapProvider:
         params = {"origin": o, "destination": d}
         try:
             if mode == "transit":
-                data = await self._get("/v3/direction/transit/integrated", {**params, "city": city})
+                data = await self.get("/v3/direction/transit/integrated", {**params, "city": city})
                 best = data["route"]["transits"][0]
             else:
-                data = await self._get(f"/v3/direction/{mode}", params)
+                data = await self.get(f"/v3/direction/{mode}", params)
                 best = data["route"]["paths"][0]
             return Route(
                 mode=mode,

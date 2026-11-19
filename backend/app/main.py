@@ -19,7 +19,12 @@ from .agent import ItineraryUpdate, ToolActivity, run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
 from .maps import AmapProvider, MapProvider
 from .store import ConversationStore
-from .weather import OpenMeteoProvider, WeatherProvider
+from .weather import (
+    AmapWeatherProvider,
+    FallbackWeatherProvider,
+    OpenMeteoProvider,
+    WeatherProvider,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +58,17 @@ _weather: WeatherProvider | None = None
 
 
 def get_weather_provider() -> WeatherProvider:
+    """配了高德 Key 时:国内城市先用高德天气(国内访问稳定),境外和更远的日期用 Open-Meteo;
+    没配时只用 Open-Meteo。"""
     global _weather
     if _weather is None:
-        _weather = OpenMeteoProvider()
+        amap = get_map_provider()
+        open_meteo = OpenMeteoProvider()
+        _weather = (
+            FallbackWeatherProvider(AmapWeatherProvider(amap), open_meteo)
+            if isinstance(amap, AmapProvider)
+            else open_meteo
+        )
     return _weather
 
 

@@ -150,6 +150,7 @@ async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]
     try:
         text = await tool.fetch()
     except (WeatherError, MapError, ValueError) as e:
+        logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
         yield activity("error")
         yield f"错误:{e}。{missing}"
         return
