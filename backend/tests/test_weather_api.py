@@ -123,29 +123,154 @@ def test_overseas_city_is_looked_up_the_same_way():
     assert "东京天气预报" in fake.calls[1][-1].content
 
 
-def test_each_day_of_the_itinerary_can_carry_weather_from_weather_service():
-    itinerary = {
-        **ITINERARY,
-        "days": [
-            {
-                **ITINERARY["days"][0],
-                "weather": {"summary": "阴", "temp_min": 18, "temp_max": 26, "precipitation_probability": 20},
-            }
-        ],
-    }
+def two_day_itinerary(**overrides) -> dict:
+    day2 = {**ITINERARY["days"][0], "day": 2, "date": "2026-05-02"}
+    return {**ITINERARY, "days": [ITINERARY["days"][0], day2], **overrides}
+
+
+FORECAST_DAY1 = {
+    "summary": "阴",
+    "temp_min": 18.1,
+    "temp_max": 26.4,
+    "precipitation_probability": 20,
+    "source": "weather",
+}
+FORECAST_DAY2 = {
+    "summary": "小雨",
+    "temp_min": 17.0,
+    "temp_max": 22.0,
+    "precipitation_probability": 80,
+    "source": "weather",
+}
+
+
+def itinerary_events(events):
+    return [data for name, data in events if name == "itinerary"]
+
+
+def test_server_fills_each_day_weather_from_the_weather_tool_result():
+    provider, _ = mock_weather()
+    # 模型提交行程时没有写 weather
+    fake = FakeLLMClient([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    days = itinerary_events(events)[0]["days"]
+    assert days[0]["weather"] == FORECAST_DAY1
+    assert days[1]["weather"] == FORECAST_DAY2
+
+
+def test_weather_written_by_the_model_is_discarded_in_favour_of_the_forecast():
+    provider, _ = mock_weather()
+    invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40, "precipitation_probability": 0}
+    itinerary = two_day_itinerary()
+    itinerary["days"] = [{**d, "weather": invented} for d in itinerary["days"]]
+    fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert itinerary_events(events)[0]["days"][0]["weather"] == FORECAST_DAY1
+
+
+def test_weather_invented_by_the_model_without_a_forecast_is_removed():
+    invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40}
+    itinerary = {**ITINERARY, "days": [{**ITINERARY["days"][0], "weather": invented}]}
     fake = FakeLLMClient([tool_call_response(itinerary), "好了"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
 
-    weather = events[0][1]["days"][0]["weather"]
-    assert weather == {
-        "summary": "阴",
-        "temp_min": 18,
-        "temp_max": 26,
-        "precipitation_probability": 20,
-        "source": "weather",
-    }
+    assert itinerary_events(events)[0]["days"][0]["weather"] is None
+
+
+def test_failed_weather_lookup_leaves_days_without_weather_even_if_the_model_invents_it():
+    provider, _ = mock_weather(lambda request: httpx.Response(500))
+    invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40}
+    itinerary = {**ITINERARY, "days": [{**ITINERARY["days"][0], "weather": invented}]}
+    fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "天气没查到"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert itinerary_events(events)[0]["days"][0]["weather"] is None
+
+
+def test_day_without_explicit_date_gets_weather_by_start_date_and_day_number():
+    provider, _ = mock_weather()
+    itinerary = two_day_itinerary()
+    itinerary["days"] = [{**d, "date": None} for d in itinerary["days"]]
+    fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    days = itinerary_events(events)[0]["days"]
+    assert days[0]["weather"] == FORECAST_DAY1
+    assert days[1]["weather"] == FORECAST_DAY2
+
+
+def post_edit(client, current: dict):
+    return client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "第二天轻松一点"}], "itinerary": current},
+    )
+
+
+def test_editing_an_itinerary_keeps_existing_weather_by_date_without_a_new_lookup():
+    current = two_day_itinerary()
+    current["days"] = [
+        {**current["days"][0], "weather": FORECAST_DAY1},
+        {**current["days"][1], "weather": FORECAST_DAY2},
+    ]
+    revised = two_day_itinerary(budget_level="经济")  # 模型整体重提交,不带 weather
+    fake = FakeLLMClient([tool_call_response(revised), "改好了"])
+    client = make_client(fake)
+
+    events = parse_sse(post_edit(client, current).text)
+
+    days = itinerary_events(events)[0]["days"]
+    assert days[0]["weather"] == FORECAST_DAY1
+    assert days[1]["weather"] == FORECAST_DAY2
+
+
+def test_existing_weather_is_not_carried_over_to_a_different_destination():
+    current = two_day_itinerary()
+    current["days"] = [{**d, "weather": FORECAST_DAY1} for d in current["days"]]
+    elsewhere = two_day_itinerary(destination="重庆")
+    fake = FakeLLMClient([tool_call_response(elsewhere), "改去重庆了"])
+    client = make_client(fake)
+
+    events = parse_sse(post_edit(client, current).text)
+
+    assert [d["weather"] for d in itinerary_events(events)[0]["days"]] == [None, None]
+
+
+def test_new_lookup_replaces_existing_weather_for_the_same_dates():
+    provider, _ = mock_weather()
+    current = two_day_itinerary()
+    stale = {**FORECAST_DAY1, "summary": "晴"}
+    current["days"] = [{**d, "weather": stale} for d in current["days"]]
+    fake = FakeLLMClient([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_edit(client, current).text)
+
+    assert itinerary_events(events)[0]["days"][0]["weather"]["summary"] == "阴"
+
+
+def test_update_itinerary_tool_schema_does_not_ask_the_model_for_weather():
+    from app.itinerary import UPDATE_ITINERARY_TOOL
+
+    defs = UPDATE_ITINERARY_TOOL.parameters["$defs"]
+    assert "weather" not in defs["ItineraryDay"]["properties"]
+    assert "DayWeather" not in defs
 
 
 OUT_OF_RANGE = "该日期超出可查询的预报范围(未来 16 天内)"

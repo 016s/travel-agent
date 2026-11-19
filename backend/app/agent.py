@@ -8,7 +8,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from .itinerary import UPDATE_ITINERARY_TOOL, Itinerary
+from .itinerary import (
+    UPDATE_ITINERARY_TOOL,
+    DayWeather,
+    Itinerary,
+    weather_by_date,
+    with_weather,
+)
 from .llm import LLMClient, LLMResponse, Message, TextDelta, ToolCall
 from .maps import (
     GET_ROUTE_TOOL,
@@ -31,8 +37,8 @@ SYSTEM_PROMPT = (
     "不要只在文字里描述行程;仅回答旅游问题(签证、交通、美食、风俗等)时不要调用该工具,行程保持不变。"
     "用户第一次提出行程需求时,不要先问一堆问题:立即按默认假设(天数、人数、预算档位、出发日期等)"
     "生成一版草稿,并把每条假设写进 assumptions 字段;随后在回复中简短列出这些假设并追问用户确认或更正。"
-    "有具体日期时,先调用 get_weather 查询目的地天气,再把每天的预报写进行程对应天的 weather 字段"
-    "(来源只能是天气服务,不要自己编造);查询失败时,在回复里说明缺少天气数据,该天 weather 留空。"
+    "有具体日期时,先调用 get_weather 查询目的地天气,再提交行程;每天的天气由系统按日期自动填入行程,"
+    "你不需要也不要自己写天气;查询失败或日期超出预报范围时,在回复里说明缺少天气数据。"
     "目的地在中国大陆时,用 search_places 搜索景点、用 get_route 查询相邻地点之间的交通方式和耗时,"
     "把结果填进条目的 place、transport、travel_minutes,source 填 map;"
     "工具返回无覆盖(境外)时,用你自己的知识规划,source 填 model 并把条目的 no_map_data 设为 true;"
@@ -69,7 +75,10 @@ class ExternalTool:
 
 
 def _external_tool(
-    call: ToolCall, weather: WeatherProvider | None, maps: MapProvider | None
+    call: ToolCall,
+    weather: WeatherProvider | None,
+    maps: MapProvider | None,
+    fetched: dict[str, DayWeather],
 ) -> ExternalTool | None:
     args = call.arguments
     city = str(args.get("city") or "").strip()
@@ -78,7 +87,7 @@ def _external_tool(
             name=call.name,
             label=f"正在查询{city}天气",
             subject=f"{city}的天气",
-            fetch=lambda: _fetch_weather(weather, city, args),
+            fetch=lambda: _fetch_weather(weather, city, args, fetched),
         )
     if call.name == SEARCH_PLACES_TOOL.name and maps is not None:
         keyword = str(args.get("keyword") or "").strip()
@@ -98,9 +107,19 @@ def _external_tool(
     return None
 
 
-async def _fetch_weather(weather: WeatherProvider, city: str, args: dict) -> str:
-    forecasts = await weather.forecast(city, args.get("start_date"), int(args.get("days") or 3))
-    return format_forecast(city, forecasts)
+async def _fetch_weather(
+    weather: WeatherProvider, city: str, args: dict, fetched: dict[str, DayWeather]
+) -> str:
+    forecast = await weather.forecast(city, args.get("start_date"), int(args.get("days") or 3))
+    # 记下本轮查到的预报,之后提交行程时由服务端按日期填入
+    for f in forecast.days:
+        fetched[f.date] = DayWeather(
+            summary=f.summary,
+            temp_min=f.temp_min,
+            temp_max=f.temp_max,
+            precipitation_probability=f.precipitation_probability,
+        )
+    return format_forecast(city, forecast)
 
 
 async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:
@@ -143,15 +162,24 @@ async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]
     yield text
 
 
-def _run_tool(call: ToolCall) -> tuple[ItineraryUpdate | None, str]:
-    """返回 (行程更新事件, 回传给模型的工具结果文本)。"""
+def _run_tool(
+    call: ToolCall, fetched: dict[str, DayWeather], current: Itinerary | None
+) -> tuple[ItineraryUpdate | None, str]:
+    """返回 (行程更新事件, 回传给模型的工具结果文本)。
+
+    每天的天气由服务端填:本轮查到的预报优先;其次是面板上已有的同日期天气
+    (仅当目的地没变);都没有就留空。模型自己写的天气一律丢弃。
+    """
     if call.name != UPDATE_ITINERARY_TOOL.name:
         return None, f"错误:未知工具 {call.name}"
     try:
         itinerary = Itinerary.model_validate(call.arguments)
     except ValidationError as e:
         return None, f"错误:行程参数不合法,请修正后重试。{e}"
-    return ItineraryUpdate(itinerary=itinerary), "行程已更新"
+    carried = (
+        weather_by_date(current) if current and current.destination == itinerary.destination else {}
+    )
+    return ItineraryUpdate(itinerary=with_weather(itinerary, {**carried, **fetched})), "行程已更新"
 
 
 def _system_prompt(current: Itinerary | None) -> str:
@@ -177,6 +205,7 @@ async def run_agent(
         *([GET_WEATHER_TOOL] if weather else []),
         *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if maps else []),
     ]
+    fetched: dict[str, DayWeather] = {}  # 本轮 get_weather 查到的预报,日期 -> 天气
     for _ in range(MAX_TOOL_ROUNDS):
         response: LLMResponse | None = None
         async for event in llm.stream(messages, tools):
@@ -190,7 +219,7 @@ async def run_agent(
             Message(role="assistant", content=response.content, tool_calls=response.tool_calls)
         )
         for call in response.tool_calls:
-            external = _external_tool(call, weather, maps)
+            external = _external_tool(call, weather, maps, fetched)
             if external is not None:
                 result = ""
                 async for item in _run_external(external):
@@ -200,7 +229,7 @@ async def run_agent(
                         result = item
                 messages.append(Message(role="tool", content=result, tool_call_id=call.id))
                 continue
-            update, result = _run_tool(call)
+            update, result = _run_tool(call, fetched, current)
             if update is not None:
                 yield update
             messages.append(Message(role="tool", content=result, tool_call_id=call.id))

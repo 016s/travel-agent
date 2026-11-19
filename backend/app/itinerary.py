@@ -1,5 +1,6 @@
 """结构化行程的数据模型,以及让模型生成/修改行程的 update_itinerary 工具。"""
 
+from datetime import date, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -33,7 +34,8 @@ class DayWeather(BaseModel):
 class ItineraryDay(BaseModel):
     day: int = Field(ge=1)
     date: str | None = None
-    weather: DayWeather | None = None  # 来自 get_weather 工具的当天预报;查不到时留空,不要编造
+    # 由服务端按日期从 get_weather 的结果填入;模型提交的值会被丢弃,查不到时为空
+    weather: DayWeather | None = None
     items: list[ItineraryItem] = Field(default_factory=list)
 
 
@@ -47,12 +49,50 @@ class Itinerary(BaseModel):
     days: list[ItineraryDay] = Field(default_factory=list)
 
 
+def day_date(itinerary: "Itinerary", day: ItineraryDay) -> str | None:
+    """这一天的日期:优先用 day.date,否则由 start_date 和第几天推出。"""
+    if day.date:
+        return day.date
+    if itinerary.start_date:
+        try:
+            return (date.fromisoformat(itinerary.start_date) + timedelta(days=day.day - 1)).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def weather_by_date(itinerary: "Itinerary") -> dict[str, DayWeather]:
+    result: dict[str, DayWeather] = {}
+    for day in itinerary.days:
+        key = day_date(itinerary, day)
+        if key and day.weather:
+            result[key] = day.weather
+    return result
+
+
+def with_weather(itinerary: "Itinerary", weather: dict[str, DayWeather]) -> "Itinerary":
+    """用 weather(日期 -> 预报)重写每一天的天气:有预报就填入,没有就清空,不信任模型写的值。"""
+    days = []
+    for day in itinerary.days:
+        key = day_date(itinerary, day)
+        days.append(day.model_copy(update={"weather": weather.get(key) if key else None}))
+    return itinerary.model_copy(update={"days": days})
+
+
+def _tool_parameters() -> dict:
+    """update_itinerary 的参数 schema。weather 由服务端填,不让模型看到这个字段。"""
+    schema = Itinerary.model_json_schema()
+    schema["$defs"]["ItineraryDay"]["properties"].pop("weather", None)
+    schema["$defs"].pop("DayWeather", None)
+    return schema
+
+
 UPDATE_ITINERARY_TOOL = ToolSpec(
     name="update_itinerary",
     description=(
         "创建或修改用户的行程。每次调用都传入完整的最新行程(会整体替换面板上的旧行程)。"
         "每个条目必须标明数据来源 source:map=地图数据,weather=天气服务,model=你自己的知识。"
-        "period 取 morning/afternoon/evening。"
+        "period 取 morning/afternoon/evening。每天的天气由系统自动填入,不需要你写。"
     ),
-    parameters=Itinerary.model_json_schema(),
+    parameters=_tool_parameters(),
 )
