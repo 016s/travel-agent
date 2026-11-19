@@ -1,0 +1,93 @@
+"""agent 图本身的行为:节点之间怎么流转、一轮里的多个工具怎么执行、轮数用完后怎么收场。
+
+都从 /api/chat 进入,和其他测试一样不访问任何服务。
+"""
+
+from app.agent import MAX_LOOKUP_ROUNDS, MAX_TOOL_ROUNDS
+
+from fakes import DAY1, FakeWeather, ScriptedChatModel, tool_reply
+from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
+from test_itinerary_api import ITINERARY, post_chat
+from test_weather_api import setup_weather, weather_call
+
+
+def test_an_unknown_tool_is_reported_to_the_model_and_the_turn_continues():
+    fake = ScriptedChatModel([tool_reply(("x1", "no_such_tool", {})), "好的"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert [name for name, _ in events] == ["delta", "done"]
+    result = fake.calls[1][-1]
+    assert result.type == "tool" and result.tool_call_id == "x1"
+    assert "未知工具 no_such_tool" in result.content
+
+
+def test_text_before_a_tool_call_streams_before_the_tool_activity():
+    args = {"city": "成都", "start_date": DAY1, "days": 1}
+    fake = ScriptedChatModel([tool_reply(("w1", "get_weather", args), content="我先查天气"), "排好了"])
+    client = make_client(fake)
+    setup_weather(FakeWeather())
+
+    events = parse_sse(post_chat(client).text)
+
+    assert [(name, data.get("status") or data.get("text")) for name, data in events] == [
+        ("delta", "我先查天气"),
+        ("tool", "running"),
+        ("tool", "done"),
+        ("delta", "排好了"),
+        ("done", None),
+    ]
+
+
+def test_several_tool_calls_in_one_reply_run_in_order_and_share_what_was_found():
+    # 同一条回复里先查天气、再提交行程:提交时要能用到刚查到的天气
+    weather_args = {"city": "成都", "start_date": DAY1, "days": 1}
+    provider = FakeWeather()
+    fake = ScriptedChatModel(
+        [
+            tool_reply(("w1", "get_weather", weather_args), ("u1", "update_itinerary", ITINERARY)),
+            "好了",
+        ]
+    )
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    names = [name for name, _ in events]
+    assert names == ["tool", "tool", "itinerary", "delta", "done"]
+    itinerary = dict(events)["itinerary"]
+    assert itinerary["days"][0]["weather"]["summary"] == "阴"
+    # 两个工具的结果按调用顺序回传给模型
+    results = [(m.tool_call_id, m.name) for m in fake.calls[1] if m.type == "tool"]
+    assert results == [("w1", "get_weather"), ("u1", "update_itinerary")]
+    assert provider.calls == [("成都", DAY1, 1)]
+
+
+def test_a_lookup_requested_after_the_budget_is_refused_without_calling_the_service():
+    provider = FakeWeather()
+    lookups = [weather_call(None, f"w{i}") for i in range(MAX_LOOKUP_ROUNDS)]
+    fake = ScriptedChatModel([*lookups, weather_call(None, "late"), "好"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert events[-1] == ("done", {})
+    assert len(provider.calls) == MAX_LOOKUP_ROUNDS  # 超出预算的那次没有真的去查
+    refusal = fake.calls[MAX_LOOKUP_ROUNDS + 1][-1]
+    assert refusal.tool_call_id == "late"
+    assert refusal.content == "错误:查询次数已用完,请直接提交行程。"
+
+
+def test_the_turn_ends_after_the_last_round_even_if_the_model_keeps_calling_tools():
+    fake = ScriptedChatModel([weather_call(None, f"w{i}") for i in range(MAX_TOOL_ROUNDS)])
+    client = make_client(fake)
+    setup_weather(FakeWeather())
+
+    events = parse_sse(post_chat(client).text)
+
+    assert len(fake.calls) == MAX_TOOL_ROUNDS  # 没有第 MAX_TOOL_ROUNDS + 1 次模型调用
+    assert "error" not in [name for name, _ in events]
+    assert events[-1] == ("done", {})

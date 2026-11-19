@@ -12,11 +12,13 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, Field
 
 from .itinerary import Itinerary
 from .agent import ItineraryUpdate, ToolActivity, run_agent
-from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
+from .llm import LLMConfig, LLMError, OpenAICompatChatModel
 from .maps import AmapProvider, MapProvider
 from .httpdiag import redact
 from .store import ConversationStore
@@ -47,12 +49,12 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def get_llm_client() -> LLMClient:
+def get_chat_model() -> BaseChatModel:
     try:
         config = LLMConfig.from_env(os.environ)
     except ValueError as e:
         raise HTTPException(status_code=503, detail=f"模型未配置:{e}") from e
-    return OpenAICompatClient(config)
+    return OpenAICompatChatModel(config)
 
 
 _weather: WeatherProvider | None = None
@@ -185,14 +187,16 @@ def _persist(
 @app.post("/api/chat")
 async def chat(
     req: ChatRequest,
-    llm: LLMClient = Depends(get_llm_client),
+    model: BaseChatModel = Depends(get_chat_model),
     store: ConversationStore = Depends(get_store),
     weather: WeatherProvider | None = Depends(get_weather_provider),
     maps: MapProvider | None = Depends(get_map_provider),
 ) -> StreamingResponse:
     if req.conversation_id and store.get(req.conversation_id) is None:
         raise HTTPException(status_code=404, detail="行程不存在")
-    history = [Message(role=m.role, content=m.content) for m in req.messages]
+    history: list[BaseMessage] = [
+        HumanMessage(m.content) if m.role == "user" else AIMessage(m.content) for m in req.messages
+    ]
     conversation_id = req.conversation_id
     created = False
     if conversation_id is None and req.create_conversation:
@@ -210,7 +214,7 @@ async def chat(
         itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
         try:
             try:
-                async for event in run_agent(llm, history, req.itinerary, weather, maps):
+                async for event in run_agent(model, history, req.itinerary, weather, maps):
                     if isinstance(event, ItineraryUpdate):
                         itinerary = event.itinerary.model_dump(mode="json")
                         yield sse("itinerary", itinerary)

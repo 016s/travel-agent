@@ -1,7 +1,7 @@
 """LangChain 聊天模型:OpenAI 兼容的 chat/completions,仅靠 LLMConfig 切换厂商。
 
-厂商怪癖的处理沿用 openai_compat.py(工具调用分片可能不带 index、每片重复工具名、
-参数被截断要报错、200 响应体或流里带 error 对象要报错),只是输入输出换成 LangChain 的消息类型。
+要处理的厂商怪癖:工具调用分片可能不带 index、每片重复工具名、参数被截断要报错、
+200 响应体或流里带 error 对象要报错(都有测试,见 tests/test_chat_model.py)。
 LangGraph 的节点直接 `await model.ainvoke(...)`:有人以 stream_mode="messages" 监听时,
 LangChain 自动改走 _astream,文字逐片流出;否则走 _agenerate。
 """

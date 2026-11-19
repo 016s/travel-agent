@@ -3,21 +3,17 @@
 天气来源本身(天气通、高德)的解析在各自的测试文件里,这里用不访问任何服务的假来源。
 """
 
-from app.llm import FakeLLMClient, LLMResponse, ToolCall
 from app.main import app, get_weather_provider
 from app.weather import WeatherError, WeatherNotCovered
 
-from fakes import DAY1, DAY2, FakeWeather
+from fakes import DAY1, DAY2, FakeWeather, ScriptedChatModel, tool_reply
 from test_chat_api import make_client, parse_sse, teardown_function as _clear  # noqa: F401
 from test_itinerary_api import ITINERARY, post_chat, tool_call_response
 
 
-def weather_call(arguments: dict | None = None, call_id: str = "w1") -> LLMResponse:
+def weather_call(arguments: dict | None = None, call_id: str = "w1"):
     args = arguments or {"city": "成都", "start_date": DAY1, "days": 2}
-    return LLMResponse(
-        tool_calls=[ToolCall(id=call_id, name="get_weather", arguments=args)],
-        finish_reason="tool_calls",
-    )
+    return tool_reply((call_id, "get_weather", args))
 
 
 def setup_weather(provider) -> None:
@@ -34,7 +30,7 @@ def itinerary_events(events):
 
 def test_weather_tool_call_emits_tool_activity_and_feeds_forecast_to_model():
     weather = FakeWeather()
-    fake = FakeLLMClient([weather_call(), "成都这两天先阴后雨"])
+    fake = ScriptedChatModel([weather_call(), "成都这两天先阴后雨"])
     client = make_client(fake)
     setup_weather(weather)
 
@@ -45,7 +41,7 @@ def test_weather_tool_call_emits_tool_activity_and_feeds_forecast_to_model():
     assert events[1] == ("tool", {"name": "get_weather", "status": "done", "label": label})
     assert [n for n, _ in events[2:]] == ["delta", "done"]
     tool_message = fake.calls[1][-1]
-    assert tool_message.role == "tool" and tool_message.tool_call_id == "w1"
+    assert tool_message.type == "tool" and tool_message.tool_call_id == "w1"
     text = tool_message.content
     assert DAY1 in text and "阴" in text and "小雨" in text
     assert "18~26℃" in text and "降水概率 80%" in text
@@ -54,7 +50,7 @@ def test_weather_tool_call_emits_tool_activity_and_feeds_forecast_to_model():
 
 
 def test_weather_failure_does_not_break_chat_and_tells_model_data_is_missing():
-    fake = FakeLLMClient([weather_call(), "抱歉,暂时查不到天气,行程先按常规安排"])
+    fake = ScriptedChatModel([weather_call(), "抱歉,暂时查不到天气,行程先按常规安排"])
     client = make_client(fake)
     setup_weather(FakeWeather(error=WeatherError("天气通暂时不可用")))
 
@@ -69,7 +65,7 @@ def test_weather_failure_does_not_break_chat_and_tells_model_data_is_missing():
 
 
 def test_a_place_the_source_does_not_cover_is_reported_to_the_model_with_the_reason():
-    fake = FakeLLMClient([weather_call({"city": "东京", "days": 2}), "没查到"])
+    fake = ScriptedChatModel([weather_call({"city": "东京", "days": 2}), "没查到"])
     client = make_client(fake)
     setup_weather(FakeWeather(error=WeatherNotCovered("「东京」查不到天气(仅支持中国境内的地区)")))
 
@@ -103,7 +99,7 @@ FORECAST_DAY2 = {
 
 def test_server_fills_each_day_weather_from_the_weather_tool_result():
     # 模型提交行程时没有写 weather
-    fake = FakeLLMClient([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
+    fake = ScriptedChatModel([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
     client = make_client(fake)
     setup_weather(FakeWeather())
 
@@ -118,7 +114,7 @@ def test_weather_written_by_the_model_is_discarded_in_favour_of_the_forecast():
     invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40, "precipitation_probability": 0}
     itinerary = two_day_itinerary()
     itinerary["days"] = [{**d, "weather": invented} for d in itinerary["days"]]
-    fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
+    fake = ScriptedChatModel([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
     client = make_client(fake)
     setup_weather(FakeWeather())
 
@@ -130,7 +126,7 @@ def test_weather_written_by_the_model_is_discarded_in_favour_of_the_forecast():
 def test_weather_invented_by_the_model_without_a_forecast_is_removed():
     invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40}
     itinerary = {**ITINERARY, "days": [{**ITINERARY["days"][0], "weather": invented}]}
-    fake = FakeLLMClient([tool_call_response(itinerary), "好了"])
+    fake = ScriptedChatModel([tool_call_response(itinerary), "好了"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
@@ -141,7 +137,7 @@ def test_weather_invented_by_the_model_without_a_forecast_is_removed():
 def test_failed_weather_lookup_leaves_days_without_weather_even_if_the_model_invents_it():
     invented = {"summary": "大晴天", "temp_min": 30, "temp_max": 40}
     itinerary = {**ITINERARY, "days": [{**ITINERARY["days"][0], "weather": invented}]}
-    fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "天气没查到"])
+    fake = ScriptedChatModel([weather_call(), tool_call_response(itinerary, "u1"), "天气没查到"])
     client = make_client(fake)
     setup_weather(FakeWeather(error=WeatherError("天气通暂时不可用")))
 
@@ -153,7 +149,7 @@ def test_failed_weather_lookup_leaves_days_without_weather_even_if_the_model_inv
 def test_day_without_explicit_date_gets_weather_by_start_date_and_day_number():
     itinerary = two_day_itinerary()
     itinerary["days"] = [{**d, "date": None} for d in itinerary["days"]]
-    fake = FakeLLMClient([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
+    fake = ScriptedChatModel([weather_call(), tool_call_response(itinerary, "u1"), "好了"])
     client = make_client(fake)
     setup_weather(FakeWeather())
 
@@ -178,7 +174,7 @@ def test_editing_an_itinerary_keeps_existing_weather_by_date_without_a_new_looku
         {**current["days"][1], "weather": FORECAST_DAY2},
     ]
     revised = two_day_itinerary(budget_level="经济")  # 模型整体重提交,不带 weather
-    fake = FakeLLMClient([tool_call_response(revised), "改好了"])
+    fake = ScriptedChatModel([tool_call_response(revised), "改好了"])
     client = make_client(fake)
 
     events = parse_sse(post_edit(client, current).text)
@@ -192,7 +188,7 @@ def test_existing_weather_is_not_carried_over_to_a_different_destination():
     current = two_day_itinerary()
     current["days"] = [{**d, "weather": FORECAST_DAY1} for d in current["days"]]
     elsewhere = two_day_itinerary(destination="重庆")
-    fake = FakeLLMClient([tool_call_response(elsewhere), "改去重庆了"])
+    fake = ScriptedChatModel([tool_call_response(elsewhere), "改去重庆了"])
     client = make_client(fake)
 
     events = parse_sse(post_edit(client, current).text)
@@ -204,7 +200,7 @@ def test_new_lookup_replaces_existing_weather_for_the_same_dates():
     current = two_day_itinerary()
     stale = {**FORECAST_DAY1, "summary": "晴"}
     current["days"] = [{**d, "weather": stale} for d in current["days"]]
-    fake = FakeLLMClient([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
+    fake = ScriptedChatModel([weather_call(), tool_call_response(two_day_itinerary(), "u1"), "好了"])
     client = make_client(fake)
     setup_weather(FakeWeather())
 
@@ -222,7 +218,7 @@ def test_update_itinerary_tool_schema_does_not_ask_the_model_for_weather():
 
 
 def test_without_a_weather_source_the_tool_is_not_offered_and_the_model_is_told():
-    fake = FakeLLMClient(["好"])
+    fake = ScriptedChatModel(["好"])
     client = make_client(fake)
     setup_weather(None)
 
@@ -233,7 +229,7 @@ def test_without_a_weather_source_the_tool_is_not_offered_and_the_model_is_told(
 
 
 def test_with_a_weather_source_the_tool_is_offered_and_the_prompt_does_not_claim_otherwise():
-    fake = FakeLLMClient(["好"])
+    fake = ScriptedChatModel(["好"])
     client = make_client(fake)
 
     post_chat(client)
@@ -278,7 +274,7 @@ def test_dates_that_are_already_past_tell_the_model_to_check_the_year_and_retry(
     last_year = (date.today() - timedelta(days=365)).isoformat()
     next_week = (date.today() + timedelta(days=7)).isoformat()
     weather = FakeWeather()
-    fake = FakeLLMClient(
+    fake = ScriptedChatModel(
         [
             weather_call({"city": "成都", "start_date": last_year, "days": 3}, "w1"),
             weather_call({"city": "成都", "start_date": next_week, "days": 3}, "w2"),
@@ -303,7 +299,7 @@ def test_a_range_that_only_starts_in_the_past_is_still_looked_up():
 
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     weather = FakeWeather()
-    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": yesterday, "days": 3}), "好"])
+    fake = ScriptedChatModel([weather_call({"city": "成都", "start_date": yesterday, "days": 3}), "好"])
     client = make_client(fake)
     setup_weather(weather)
 

@@ -1,9 +1,8 @@
 from fastapi.testclient import TestClient
 
-from app.llm import FakeLLMClient, LLMResponse, ToolCall
 from app.main import app
 
-from fakes import DAY1
+from fakes import DAY1, ScriptedChatModel, tool_reply
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 
@@ -34,11 +33,8 @@ ITINERARY = {
 }
 
 
-def tool_call_response(arguments: dict, call_id: str = "call_1") -> LLMResponse:
-    return LLMResponse(
-        tool_calls=[ToolCall(id=call_id, name="update_itinerary", arguments=arguments)],
-        finish_reason="tool_calls",
-    )
+def tool_call_response(arguments: dict, call_id: str = "call_1"):
+    return tool_reply((call_id, "update_itinerary", arguments))
 
 
 def post_chat(client: TestClient, text: str = "想去成都玩几天"):
@@ -46,7 +42,7 @@ def post_chat(client: TestClient, text: str = "想去成都玩几天"):
 
 
 def test_itinerary_tool_call_produces_itinerary_event_then_final_reply():
-    fake = FakeLLMClient([tool_call_response(ITINERARY), "已为你安排好成都行程"])
+    fake = ScriptedChatModel([tool_call_response(ITINERARY), "已为你安排好成都行程"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
@@ -59,34 +55,34 @@ def test_itinerary_tool_call_produces_itinerary_event_then_final_reply():
 
 
 def test_tool_result_is_sent_back_to_model_and_tool_is_offered():
-    fake = FakeLLMClient([tool_call_response(ITINERARY), "好了"])
+    fake = ScriptedChatModel([tool_call_response(ITINERARY), "好了"])
     client = make_client(fake)
 
     post_chat(client)
 
     second_call = fake.calls[1]
-    assert second_call[-2].role == "assistant"
-    assert second_call[-2].tool_calls[0].id == "call_1"
-    assert second_call[-1].role == "tool"
+    assert second_call[-2].type == "ai"
+    assert second_call[-2].tool_calls[0]["id"] == "call_1"
+    assert second_call[-1].type == "tool"
     assert second_call[-1].tool_call_id == "call_1"
 
 
 def test_invalid_itinerary_arguments_are_reported_to_model_without_event():
     bad = {"destination": "成都", "days": [{"day": 1, "items": [{"period": "noon", "place": "x", "source": "model"}]}]}
-    fake = FakeLLMClient([tool_call_response(bad), "抱歉,我重新安排"])
+    fake = ScriptedChatModel([tool_call_response(bad), "抱歉,我重新安排"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
 
     assert [name for name, _ in events] == ["delta", "done"]
     tool_message = fake.calls[1][-1]
-    assert tool_message.role == "tool"
+    assert tool_message.type == "tool"
     assert "错误" in tool_message.content
 
 
 def test_later_update_replaces_itinerary_in_event_stream():
     revised = {**ITINERARY, "budget_level": "经济"}
-    fake = FakeLLMClient([tool_call_response(ITINERARY), tool_call_response(revised, "call_2"), "改好了"])
+    fake = ScriptedChatModel([tool_call_response(ITINERARY), tool_call_response(revised, "call_2"), "改好了"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client, "第二天轻松一点").text)
@@ -95,7 +91,7 @@ def test_later_update_replaces_itinerary_in_event_stream():
 
 
 def test_current_itinerary_is_given_to_model_so_edits_build_on_it():
-    fake = FakeLLMClient(["好的"])
+    fake = ScriptedChatModel(["好的"])
     client = make_client(fake)
 
     client.post(
@@ -107,12 +103,12 @@ def test_current_itinerary_is_given_to_model_so_edits_build_on_it():
     )
 
     system_prompt = fake.calls[0][0]
-    assert system_prompt.role == "system"
+    assert system_prompt.type == "system"
     assert "宽窄巷子" in system_prompt.content
 
 
 def test_without_current_itinerary_system_prompt_has_no_itinerary_section():
-    fake = FakeLLMClient(["好的"])
+    fake = ScriptedChatModel(["好的"])
     client = make_client(fake)
 
     post_chat(client)
@@ -122,7 +118,7 @@ def test_without_current_itinerary_system_prompt_has_no_itinerary_section():
 
 def test_assumptions_are_pushed_with_the_itinerary_event():
     draft = {**ITINERARY, "assumptions": ["默认玩 3 天", "默认 2 人出行", "预算中等"]}
-    fake = FakeLLMClient([tool_call_response(draft), "我先按这些假设排了一版,对吗?"])
+    fake = ScriptedChatModel([tool_call_response(draft), "我先按这些假设排了一版,对吗?"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
@@ -131,7 +127,7 @@ def test_assumptions_are_pushed_with_the_itinerary_event():
 
 
 def test_pure_question_turn_produces_no_itinerary_event():
-    fake = FakeLLMClient(["去成都不需要签证,带身份证即可"])
+    fake = ScriptedChatModel(["去成都不需要签证,带身份证即可"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client, "去成都需要签证吗?").text)
@@ -140,7 +136,7 @@ def test_pure_question_turn_produces_no_itinerary_event():
 
 
 def test_system_prompt_asks_for_draft_with_assumptions_and_confirmation():
-    fake = FakeLLMClient(["好"])
+    fake = ScriptedChatModel(["好"])
     client = make_client(fake)
 
     post_chat(client)

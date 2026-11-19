@@ -3,14 +3,14 @@
 模型怎么回应由提示词引导,这里只确认引导到位;真实模型的表现靠手动验证。
 """
 
-from app.llm import FakeLLMClient
+from fakes import ScriptedChatModel
 
 from test_chat_api import make_client, teardown_function  # noqa: F401
 from test_itinerary_api import post_chat
 
 
 def system_prompt() -> str:
-    fake = FakeLLMClient(["好"])
+    fake = ScriptedChatModel(["好"])
     post_chat(make_client(fake), "我想去东京玩三天")
     return fake.calls[0][0].content
 

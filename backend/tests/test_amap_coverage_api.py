@@ -7,7 +7,7 @@
 import httpx
 import pytest
 
-from app.llm import FakeLLMClient
+from fakes import ScriptedChatModel
 from app.main import app, get_map_provider
 from app.maps import AmapProvider
 from app.weather import AmapWeatherProvider
@@ -67,8 +67,8 @@ def build(stub: AmapStub) -> tuple[AmapProvider, AmapWeatherProvider]:
     return amap, AmapWeatherProvider(amap)
 
 
-def chat(responses: list, amap: AmapProvider, weather) -> tuple[list, FakeLLMClient]:
-    fake = FakeLLMClient(responses)
+def chat(responses: list, amap: AmapProvider, weather) -> tuple[list, ScriptedChatModel]:
+    fake = ScriptedChatModel(responses)
     client = make_client(fake)
     app.dependency_overrides[get_map_provider] = lambda: amap
     setup_weather(weather)

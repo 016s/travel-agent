@@ -1,6 +1,6 @@
 """source=map 的条目,路程(交通方式 + 耗时)必须来自地图查询,不能是模型估的。"""
 
-from app.llm import FakeLLMClient
+from fakes import ScriptedChatModel
 from app.main import app
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
@@ -32,7 +32,7 @@ def submitted_items(events) -> list[dict]:
 
 def run(responses: list, current: dict | None = None):
     provider, _ = amap()
-    fake = FakeLLMClient(responses)
+    fake = ScriptedChatModel(responses)
     client = make_client(fake)
     setup_map(provider)
     body = {"messages": [{"role": "user", "content": "排行程"}]}
@@ -102,7 +102,7 @@ def test_the_panel_value_is_not_trusted_for_a_different_place():
 def run_without_maps(responses: list):
     from app.main import get_map_provider
 
-    fake = FakeLLMClient(responses)
+    fake = ScriptedChatModel(responses)
     client = make_client(fake)
     app.dependency_overrides[get_map_provider] = lambda: None  # 没有配置高德 Key
     return parse_sse(post_chat(client).text), fake
@@ -127,7 +127,7 @@ def test_without_a_map_provider_the_model_is_told_map_data_is_unavailable():
 
 
 def test_with_a_map_provider_the_prompt_does_not_claim_maps_are_unavailable():
-    fake = FakeLLMClient(["好"])
+    fake = ScriptedChatModel(["好"])
     client = make_client(fake)
 
     post_chat(client)

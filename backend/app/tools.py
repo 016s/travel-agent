@@ -1,0 +1,202 @@
+"""agent 的工具执行逻辑:三个外部查询工具(天气、景点、路线)和 update_itinerary。
+
+LangGraph 的 tools 节点调用这里的函数。工具失败一律降级成回传给模型的文字,不抛出,
+这样一次查询失败不会中断整轮对话。
+"""
+
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel, ValidationError
+
+from .itinerary import (
+    DayWeather,
+    Itinerary,
+    weather_by_date,
+    with_verified_travel,
+    without_map_claims,
+    with_weather,
+)
+from .maps import (
+    GET_ROUTE_TOOL,
+    MODE_LABEL,
+    NO_COVERAGE_TEXT,
+    SEARCH_PLACES_TOOL,
+    MapError,
+    MapProvider,
+    NoCoverageError,
+    format_places,
+    format_route,
+)
+from .weather import (
+    GET_WEATHER_TOOL,
+    WeatherDateInPast,
+    WeatherError,
+    WeatherProvider,
+    format_forecast,
+    parse_date,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ItineraryUpdate(BaseModel):
+    itinerary: Itinerary
+
+
+class ToolActivity(BaseModel):
+    """工具调用的进度提示,供前端显示"正在查询天气"之类的状态。"""
+
+    name: str
+    status: Literal["running", "done", "error"]
+    label: str
+
+
+@dataclass
+class TurnFacts:
+    """本轮对话里工具查到的事实。提交行程时由服务端据此填写或校验,不信任模型转抄。"""
+
+    weather: dict[str, DayWeather] = field(default_factory=dict)  # 日期 -> 天气
+    route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
+
+
+@dataclass
+class ExternalTool:
+    """一个查询外部服务的工具:label 是前端看到的活动提示,fetch 返回回传给模型的文本。"""
+
+    name: str
+    label: str
+    subject: str  # 失败时告诉用户缺少什么数据,例如 "成都的天气"
+    fetch: Callable[[], Awaitable[str]]
+
+
+def external_tool(
+    name: str,
+    args: dict[str, Any],
+    weather: WeatherProvider | None,
+    maps: MapProvider | None,
+    facts: TurnFacts,
+) -> ExternalTool | None:
+    """按工具名找到对应的外部查询;没有这个工具或对应服务没配置时返回 None。"""
+    city = str(args.get("city") or "").strip()
+    if name == GET_WEATHER_TOOL.name and weather is not None:
+        return ExternalTool(
+            name=name,
+            label=f"正在查询{city}天气",
+            subject=f"{city}的天气",
+            fetch=lambda: _fetch_weather(weather, city, args, facts),
+        )
+    if name == SEARCH_PLACES_TOOL.name and maps is not None:
+        keyword = str(args.get("keyword") or "").strip()
+        return ExternalTool(
+            name=name,
+            label=f"正在查询{city}的{keyword}",
+            subject=f"{city}的地图",
+            fetch=lambda: _fetch_places(maps, city, keyword),
+        )
+    if name == GET_ROUTE_TOOL.name and maps is not None:
+        return ExternalTool(
+            name=name,
+            label=f"正在查询{city}的路线",
+            subject=f"{city}的地图",
+            fetch=lambda: _fetch_route(maps, city, args, facts),
+        )
+    return None
+
+
+async def _fetch_weather(
+    weather: WeatherProvider, city: str, args: dict, facts: TurnFacts
+) -> str:
+    days = int(args.get("days") or 3)
+    today = date.today()
+    start = parse_date(args.get("start_date"), today)
+    if start + timedelta(days=max(days, 1) - 1) < today:
+        # 整段日期都过去了,多半是年份写错(模型常用去年)。明确告诉它今天是几号,让它改正后重查
+        raise WeatherDateInPast(
+            f"起始日期 {start.isoformat()} 已经过去(今天是 {today.isoformat()}),"
+            "请检查年份是不是写错了,用正确的日期重新查询"
+        )
+    forecast = await weather.forecast(city, args.get("start_date"), days)
+    # 记下本轮查到的预报,之后提交行程时由服务端按日期填入
+    for f in forecast.days:
+        facts.weather[f.date] = DayWeather(
+            summary=f.summary,
+            temp_min=f.temp_min,
+            temp_max=f.temp_max,
+            precipitation_probability=f.precipitation_probability,
+        )
+    return format_forecast(city, forecast)
+
+
+async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:
+    try:
+        return format_places(city, await maps.search_places(city, keyword))
+    except NoCoverageError:
+        return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def _fetch_route(maps: MapProvider, city: str, args: dict, facts: TurnFacts) -> str:
+    origin, destination = str(args.get("origin") or ""), str(args.get("destination") or "")
+    mode = args.get("mode") or "transit"
+    if mode not in MODE_LABEL:
+        raise ValueError(f"不支持的出行方式 {mode}")
+    try:
+        route = await maps.route(city, origin, destination, mode)
+        facts.route_minutes.add(route.minutes)
+        return format_route(origin, destination, route)
+    except NoCoverageError:
+        return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def run_external(tool: ExternalTool, emit: Callable[[ToolActivity], None]) -> str:
+    """执行查询,通过 emit 报告进度(running 然后 done 或 error),返回回传给模型的文本。失败时降级,不抛出。"""
+
+    def activity(status: Literal["running", "done", "error"]) -> ToolActivity:
+        return ToolActivity(name=tool.name, status=status, label=tool.label)
+
+    emit(activity("running"))
+    missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。"
+    try:
+        text = await tool.fetch()
+    except WeatherDateInPast as e:
+        logger.warning("工具 %s 失败:%s", tool.name, e)
+        emit(activity("error"))
+        return f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期重查
+    except (WeatherError, MapError, ValueError) as e:
+        logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
+        emit(activity("error"))
+        return f"错误:{e}。{missing}"
+    except Exception:
+        logger.exception("外部工具异常")
+        emit(activity("error"))
+        return f"错误:服务暂时不可用。{missing}"
+    emit(activity("done"))
+    return text
+
+
+def submit_itinerary(
+    args: dict[str, Any],
+    facts: TurnFacts,
+    current: Itinerary | None,
+    maps_available: bool = True,
+) -> tuple[ItineraryUpdate | None, str]:
+    """处理 update_itinerary:返回 (行程更新事件, 回传给模型的工具结果文本)。
+
+    每天的天气由服务端填:本轮查到的预报优先;其次是面板上已有的同日期天气
+    (仅当目的地没变);都没有就留空。模型自己写的天气一律丢弃。
+    """
+    try:
+        itinerary = Itinerary.model_validate(args)
+    except ValidationError as e:
+        return None, f"错误:行程参数不合法,请修正后重试。{e}"
+    carried = (
+        weather_by_date(current) if current and current.destination == itinerary.destination else {}
+    )
+    itinerary = with_weather(itinerary, {**carried, **facts.weather})
+    itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
+    if not maps_available:
+        itinerary = without_map_claims(itinerary)
+    return ItineraryUpdate(itinerary=itinerary), "行程已更新"

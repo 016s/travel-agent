@@ -9,7 +9,7 @@ import json
 import logging
 from datetime import date, timedelta
 
-from app.llm import FakeLLMClient
+from fakes import ScriptedChatModel
 from app.weather import DayForecast, FallbackWeatherProvider, Forecast, WeatherError
 from app.weather_mcp import McpWeatherProvider
 
@@ -186,7 +186,7 @@ def test_the_server_writes_tianqitong_weather_into_the_itinerary_days():
             {**ITINERARY["days"][0], "day": 2, "date": iso(1)},
         ],
     }
-    fake = FakeLLMClient([weather_call(query(0, 2)), tool_call_response(itinerary, "u1"), "好"])
+    fake = ScriptedChatModel([weather_call(query(0, 2)), tool_call_response(itinerary, "u1"), "好"])
     client = make_client(fake)
     setup_weather(mcp_provider(FakeMcp()))
 

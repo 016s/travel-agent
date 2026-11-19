@@ -2,8 +2,10 @@ import json
 
 from fastapi.testclient import TestClient
 
-from app.llm import FakeLLMClient, LLMError, TextDelta
-from app.main import app, get_llm_client
+from app.llm import LLMError
+from app.main import app, get_chat_model
+
+from fakes import ScriptedChatModel
 
 
 def parse_sse(body: str) -> list[tuple[str, dict]]:
@@ -15,7 +17,7 @@ def parse_sse(body: str) -> list[tuple[str, dict]]:
 
 
 def make_client(fake) -> TestClient:
-    app.dependency_overrides[get_llm_client] = lambda: fake
+    app.dependency_overrides[get_chat_model] = lambda: fake
     return TestClient(app)
 
 
@@ -24,7 +26,7 @@ def teardown_function():
 
 
 def test_chat_streams_text_deltas_then_done():
-    fake = FakeLLMClient(["你好,我是旅游助手"])
+    fake = ScriptedChatModel(["你好,我是旅游助手"])
     client = make_client(fake)
 
     response = client.post(
@@ -40,7 +42,7 @@ def test_chat_streams_text_deltas_then_done():
 
 
 def test_chat_sends_system_prompt_and_full_history_to_model():
-    fake = FakeLLMClient(["好的"])
+    fake = ScriptedChatModel(["好的"])
     client = make_client(fake)
 
     client.post(
@@ -55,22 +57,21 @@ def test_chat_sends_system_prompt_and_full_history_to_model():
     )
 
     sent = fake.calls[0]
-    assert sent[0].role == "system"
-    assert [(m.role, m.content) for m in sent[1:]] == [
-        ("user", "我想去成都"),
-        ("assistant", "好的,几天?"),
-        ("user", "三天"),
+    assert sent[0].type == "system"
+    assert [(m.type, m.content) for m in sent[1:]] == [
+        ("human", "我想去成都"),
+        ("ai", "好的,几天?"),
+        ("human", "三天"),
     ]
 
 
-class FailingLLMClient:
-    async def stream(self, messages, tools=None):
-        yield TextDelta(text="前半句")
-        raise LLMError("上游中断")
+def failing_model() -> ScriptedChatModel:
+    """先流出一段文字,然后上游中断。"""
+    return ScriptedChatModel([["前半句", LLMError("上游中断")]])
 
 
 def test_chat_reports_model_failure_as_error_event():
-    client = make_client(FailingLLMClient())
+    client = make_client(failing_model())
 
     response = client.post(
         "/api/chat", json={"messages": [{"role": "user", "content": "你好"}]}
@@ -85,14 +86,9 @@ def test_chat_reports_model_failure_as_error_event():
     assert all(name != "done" for name, _ in events)
 
 
-class ChunkedLLMClient:
-    async def stream(self, messages, tools=None):
-        for piece in ["你", "好", "呀"]:
-            yield TextDelta(text=piece)
-
 
 def test_chat_streams_each_delta_in_order():
-    client = make_client(ChunkedLLMClient())
+    client = make_client(ScriptedChatModel([["你", "好", "呀"]]))
 
     response = client.post(
         "/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}
@@ -107,21 +103,16 @@ def test_chat_streams_each_delta_in_order():
 
 
 def test_chat_rejects_empty_messages():
-    client = make_client(FakeLLMClient(["x"]))
+    client = make_client(ScriptedChatModel(["x"]))
 
     response = client.post("/api/chat", json={"messages": []})
 
     assert response.status_code == 422
 
 
-class CrashingLLMClient:
-    async def stream(self, messages, tools=None):
-        raise RuntimeError("secret internal detail")
-        yield  # pragma: no cover
-
 
 def test_chat_unexpected_failure_becomes_error_event_without_leaking_details():
-    client = make_client(CrashingLLMClient())
+    client = make_client(ScriptedChatModel([RuntimeError("secret internal detail")]))
 
     response = client.post(
         "/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}

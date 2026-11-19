@@ -1,45 +1,50 @@
-"""agent 循环:把对话交给模型;模型调用 update_itinerary 时产生行程更新事件,
-并把工具结果回传给模型,直到模型给出最终文字回复。"""
+"""agent 图(LangGraph):把对话交给模型;模型调用工具时执行工具、把结果回传给模型,
+直到模型给出最终文字回复。
 
-import logging
-from datetime import date, timedelta
-from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
-from typing import Literal
+    START -> model --有工具调用--> tools -> model -> ... -> END
+                 \\--没有--> END
 
-from pydantic import BaseModel, ValidationError
+- model 节点:拼系统提示、按轮次决定提供哪些工具、调用聊天模型。
+- tools 节点:按调用顺序逐个执行(高德有限流,活动提示的顺序也要稳定),结果写成 ToolMessage。
+- 查询(天气、景点、路线)最多 MAX_LOOKUP_ROUNDS 轮;之后只允许提交行程并回复。
 
-from .itinerary import (
-    UPDATE_ITINERARY_TOOL,
-    DayWeather,
-    Itinerary,
-    weather_by_date,
-    with_verified_travel,
-    without_map_claims,
-    with_weather,
+对外只有 run_agent:驱动图并把输出翻译成 TextDelta / ToolActivity / ItineraryUpdate 事件,
+由 main.py 转成 SSE。文字来自 stream_mode="messages",工具进度和行程更新来自 "custom",
+两种输出在同一条流里按产生顺序交错。
+"""
+
+import operator
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import date
+from typing import Annotated, Any, TypedDict
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    AnyMessage,
+    BaseMessage,
+    SystemMessage,
+    ToolMessage,
 )
-from .llm import LLMClient, LLMResponse, Message, TextDelta, ToolCall
-from .maps import (
-    GET_ROUTE_TOOL,
-    MODE_LABEL,
-    NO_COVERAGE_TEXT,
-    SEARCH_PLACES_TOOL,
-    MapError,
-    MapProvider,
-    NoCoverageError,
-    format_places,
-    format_route,
-)
-from .weather import (
-    GET_WEATHER_TOOL,
-    WeatherDateInPast,
-    WeatherError,
-    WeatherProvider,
-    format_forecast,
-    parse_date,
-)
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+from langgraph.runtime import Runtime
+from pydantic import BaseModel
 
-logger = logging.getLogger(__name__)
+from .itinerary import UPDATE_ITINERARY_TOOL, DayWeather, Itinerary
+from .llm.types import ToolSpec
+from .maps import GET_ROUTE_TOOL, SEARCH_PLACES_TOOL, MapProvider
+from .tools import (
+    ItineraryUpdate,
+    ToolActivity,
+    TurnFacts,
+    external_tool,
+    run_external,
+    submit_itinerary,
+)
+from .weather import GET_WEATHER_TOOL, WeatherProvider
 
 SYSTEM_PROMPT = (
     "你是一个国内旅游规划助手,请用中文回答用户的问题。你只规划中国境内的行程(含港澳台)。"
@@ -77,168 +82,35 @@ LOOKUPS_EXHAUSTED_NOTICE = (
     "查询次数已用完,不要再查询。请基于已经查到的信息,立即调用 update_itinerary 提交完整行程,"
     "然后回复用户;没有查到的数据(天气、路程耗时)如实说明缺失。"
 )
+LOOKUPS_EXHAUSTED_RESULT = "错误:查询次数已用完,请直接提交行程。"
 
 
-class ItineraryUpdate(BaseModel):
-    itinerary: Itinerary
+class TextDelta(BaseModel):
+    """模型回复的一段文字。"""
 
-
-class ToolActivity(BaseModel):
-    """工具调用的进度提示,供前端显示"正在查询天气"之类的状态。"""
-
-    name: str
-    status: Literal["running", "done", "error"]
-    label: str
+    text: str
 
 
 AgentEvent = TextDelta | ItineraryUpdate | ToolActivity
 
 
+class AgentState(TypedDict, total=False):
+    # 对话消息(不含系统提示:系统提示每次调用模型时现拼)。add_messages 按 id 追加
+    messages: Annotated[list[AnyMessage], add_messages]
+    itinerary: Itinerary | None  # 请求带来的、面板上当前的行程;本轮提交的新行程不写回这里
+    rounds: int  # 已经调用过模型的次数
+    # 本轮查到的事实,多次查询的结果合并起来
+    weather: Annotated[dict[str, DayWeather], operator.or_]
+    route_minutes: Annotated[set[int], operator.or_]
+
+
 @dataclass
-class TurnFacts:
-    """本轮对话里工具查到的事实。提交行程时由服务端据此填写或校验,不信任模型转抄。"""
+class AgentContext:
+    """一次运行的依赖。它们不能序列化、也不属于对话状态,所以放运行时上下文而不是 state。"""
 
-    weather: dict[str, DayWeather] = field(default_factory=dict)  # 日期 -> 天气
-    route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
-
-
-@dataclass
-class ExternalTool:
-    """一个查询外部服务的工具:label 是前端看到的活动提示,fetch 返回回传给模型的文本。"""
-
-    name: str
-    label: str
-    subject: str  # 失败时告诉用户缺少什么数据,例如 "成都的天气"
-    fetch: Callable[[], Awaitable[str]]
-
-
-def _external_tool(
-    call: ToolCall,
-    weather: WeatherProvider | None,
-    maps: MapProvider | None,
-    facts: TurnFacts,
-) -> ExternalTool | None:
-    args = call.arguments
-    city = str(args.get("city") or "").strip()
-    if call.name == GET_WEATHER_TOOL.name and weather is not None:
-        return ExternalTool(
-            name=call.name,
-            label=f"正在查询{city}天气",
-            subject=f"{city}的天气",
-            fetch=lambda: _fetch_weather(weather, city, args, facts),
-        )
-    if call.name == SEARCH_PLACES_TOOL.name and maps is not None:
-        keyword = str(args.get("keyword") or "").strip()
-        return ExternalTool(
-            name=call.name,
-            label=f"正在查询{city}的{keyword}",
-            subject=f"{city}的地图",
-            fetch=lambda: _fetch_places(maps, city, keyword),
-        )
-    if call.name == GET_ROUTE_TOOL.name and maps is not None:
-        return ExternalTool(
-            name=call.name,
-            label=f"正在查询{city}的路线",
-            subject=f"{city}的地图",
-            fetch=lambda: _fetch_route(maps, city, args, facts),
-        )
-    return None
-
-
-async def _fetch_weather(
-    weather: WeatherProvider, city: str, args: dict, facts: TurnFacts
-) -> str:
-    days = int(args.get("days") or 3)
-    today = date.today()
-    start = parse_date(args.get("start_date"), today)
-    if start + timedelta(days=max(days, 1) - 1) < today:
-        # 整段日期都过去了,多半是年份写错(模型常用去年)。明确告诉它今天是几号,让它改正后重查
-        raise WeatherDateInPast(
-            f"起始日期 {start.isoformat()} 已经过去(今天是 {today.isoformat()}),"
-            "请检查年份是不是写错了,用正确的日期重新查询"
-        )
-    forecast = await weather.forecast(city, args.get("start_date"), days)
-    # 记下本轮查到的预报,之后提交行程时由服务端按日期填入
-    for f in forecast.days:
-        facts.weather[f.date] = DayWeather(
-            summary=f.summary,
-            temp_min=f.temp_min,
-            temp_max=f.temp_max,
-            precipitation_probability=f.precipitation_probability,
-        )
-    return format_forecast(city, forecast)
-
-
-async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:
-    try:
-        return format_places(city, await maps.search_places(city, keyword))
-    except NoCoverageError:
-        return NO_COVERAGE_TEXT.format(city=city)
-
-
-async def _fetch_route(maps: MapProvider, city: str, args: dict, facts: TurnFacts) -> str:
-    origin, destination = str(args.get("origin") or ""), str(args.get("destination") or "")
-    mode = args.get("mode") or "transit"
-    if mode not in MODE_LABEL:
-        raise ValueError(f"不支持的出行方式 {mode}")
-    try:
-        route = await maps.route(city, origin, destination, mode)
-        facts.route_minutes.add(route.minutes)
-        return format_route(origin, destination, route)
-    except NoCoverageError:
-        return NO_COVERAGE_TEXT.format(city=city)
-
-
-async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]:
-    """依次产出 ToolActivity,最后一个元素是回传给模型的结果文本。失败时降级,不抛出。"""
-    def activity(status: Literal["running", "done", "error"]) -> ToolActivity:
-        return ToolActivity(name=tool.name, status=status, label=tool.label)
-
-    yield activity("running")
-    missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。"
-    try:
-        text = await tool.fetch()
-    except WeatherDateInPast as e:
-        logger.warning("工具 %s 失败:%s", tool.name, e)
-        yield activity("error")
-        yield f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期重查
-        return
-    except (WeatherError, MapError, ValueError) as e:
-        logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
-        yield activity("error")
-        yield f"错误:{e}。{missing}"
-        return
-    except Exception:
-        logger.exception("外部工具异常")
-        yield activity("error")
-        yield f"错误:服务暂时不可用。{missing}"
-        return
-    yield activity("done")
-    yield text
-
-
-def _run_tool(
-    call: ToolCall, facts: TurnFacts, current: Itinerary | None, maps_available: bool = True
-) -> tuple[ItineraryUpdate | None, str]:
-    """返回 (行程更新事件, 回传给模型的工具结果文本)。
-
-    每天的天气由服务端填:本轮查到的预报优先;其次是面板上已有的同日期天气
-    (仅当目的地没变);都没有就留空。模型自己写的天气一律丢弃。
-    """
-    if call.name != UPDATE_ITINERARY_TOOL.name:
-        return None, f"错误:未知工具 {call.name}"
-    try:
-        itinerary = Itinerary.model_validate(call.arguments)
-    except ValidationError as e:
-        return None, f"错误:行程参数不合法,请修正后重试。{e}"
-    carried = (
-        weather_by_date(current) if current and current.destination == itinerary.destination else {}
-    )
-    itinerary = with_weather(itinerary, {**carried, **facts.weather})
-    itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
-    if not maps_available:
-        itinerary = without_map_claims(itinerary)
-    return ItineraryUpdate(itinerary=itinerary), "行程已更新"
+    model: BaseChatModel
+    weather: WeatherProvider | None = None
+    maps: MapProvider | None = None
 
 
 _WEEKDAYS = "一二三四五六日"
@@ -267,52 +139,113 @@ def _system_prompt(
     )
 
 
+def _offered_tools(ctx: AgentContext, lookups_allowed: bool) -> list[ToolSpec]:
+    """提供给模型的工具:提交行程总是可用;查询工具取决于服务有没有配置,且受查询轮数限制。"""
+    if not lookups_allowed:
+        return [UPDATE_ITINERARY_TOOL]
+    return [
+        UPDATE_ITINERARY_TOOL,
+        *([GET_WEATHER_TOOL] if ctx.weather else []),
+        *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if ctx.maps else []),
+    ]
+
+
+async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+    ctx = runtime.context
+    rounds = state.get("rounds", 0)
+    notice: list[BaseMessage] = []
+    if rounds == MAX_LOOKUP_ROUNDS:
+        # 查询轮数用完的那一刻写进对话,之后每轮都带着它
+        notice = [SystemMessage(LOOKUPS_EXHAUSTED_NOTICE)]
+    system = SystemMessage(
+        _system_prompt(state.get("itinerary"), ctx.maps is not None, ctx.weather is not None)
+    )
+    tools = _offered_tools(ctx, lookups_allowed=rounds < MAX_LOOKUP_ROUNDS)
+    response = await ctx.model.bind_tools([t.model_dump() for t in tools]).ainvoke(
+        [system, *state["messages"], *notice]
+    )
+    return {"messages": [*notice, response], "rounds": rounds + 1}
+
+
+async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+    ctx = runtime.context
+    emit = runtime.stream_writer
+    last = state["messages"][-1]
+    assert isinstance(last, AIMessage)
+    # 发出这些工具调用的那一轮是否还允许查询
+    lookups_allowed = state["rounds"] - 1 < MAX_LOOKUP_ROUNDS
+    current = state.get("itinerary")
+    facts = TurnFacts(
+        weather=dict(state.get("weather") or {}),
+        route_minutes=set(state.get("route_minutes") or ()),
+    )
+    results: list[ToolMessage] = []
+    # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
+    for call in last.tool_calls:
+        name, args = call["name"], call["args"]
+        if name != UPDATE_ITINERARY_TOOL.name and not lookups_allowed:
+            content = LOOKUPS_EXHAUSTED_RESULT
+        elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts)) is not None:
+            content = await run_external(external, emit)
+        elif name == UPDATE_ITINERARY_TOOL.name:
+            update, content = submit_itinerary(args, facts, current, ctx.maps is not None)
+            if update is not None:
+                emit(update)
+        else:
+            content = f"错误:未知工具 {name}"
+        results.append(ToolMessage(content, tool_call_id=call["id"], name=name))
+    return {"messages": results, "weather": facts.weather, "route_minutes": facts.route_minutes}
+
+
+def _after_model(state: AgentState) -> str:
+    last = state["messages"][-1]
+    return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
+
+
+def _after_tools(state: AgentState) -> str:
+    # 轮数用完就结束:最后一轮的工具调用已经执行过,不再调用模型
+    return "model" if state["rounds"] < MAX_TOOL_ROUNDS else END
+
+
+def build_graph():
+    graph = StateGraph(AgentState, context_schema=AgentContext)
+    graph.add_node("model", call_model)
+    graph.add_node("tools", run_tools)
+    graph.add_edge(START, "model")
+    graph.add_conditional_edges("model", _after_model, ["tools", END])
+    graph.add_conditional_edges("tools", _after_tools, ["model", END])
+    return graph.compile()
+
+
+# 编译后的图无状态(没有 checkpointer),可以在所有请求之间共享
+GRAPH = build_graph()
+# 每一轮 = model + tools 两步,留出余量
+RECURSION_LIMIT = 2 * MAX_TOOL_ROUNDS + 5
+
+
 async def run_agent(
-    llm: LLMClient,
-    history: list[Message],
+    model: BaseChatModel,
+    history: list[BaseMessage],
     current: Itinerary | None = None,
     weather: WeatherProvider | None = None,
     maps: MapProvider | None = None,
 ) -> AsyncIterator[AgentEvent]:
-    messages = [Message(role="system", content=_system_prompt(current, maps is not None, weather is not None)), *history]
-    tools = [
-        UPDATE_ITINERARY_TOOL,
-        *([GET_WEATHER_TOOL] if weather else []),
-        *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if maps else []),
-    ]
-    facts = TurnFacts()
-    for round_index in range(MAX_TOOL_ROUNDS):
-        lookups_allowed = round_index < MAX_LOOKUP_ROUNDS
-        if round_index == MAX_LOOKUP_ROUNDS:
-            messages.append(Message(role="system", content=LOOKUPS_EXHAUSTED_NOTICE))
-        response: LLMResponse | None = None
-        async for event in llm.stream(messages, tools if lookups_allowed else [UPDATE_ITINERARY_TOOL]):
-            if isinstance(event, TextDelta):
-                yield event
-            else:
-                response = event
-        if response is None or not response.tool_calls:
-            return
-        messages.append(
-            Message(role="assistant", content=response.content, tool_calls=response.tool_calls)
-        )
-        for call in response.tool_calls:
-            if not lookups_allowed and call.name != UPDATE_ITINERARY_TOOL.name:
-                messages.append(
-                    Message(role="tool", content="错误:查询次数已用完,请直接提交行程。", tool_call_id=call.id)
-                )
-                continue
-            external = _external_tool(call, weather, maps, facts)
-            if external is not None:
-                result = ""
-                async for item in _run_external(external):
-                    if isinstance(item, ToolActivity):
-                        yield item
-                    else:
-                        result = item
-                messages.append(Message(role="tool", content=result, tool_call_id=call.id))
-                continue
-            update, result = _run_tool(call, facts, current, maps is not None)
-            if update is not None:
-                yield update
-            messages.append(Message(role="tool", content=result, tool_call_id=call.id))
+    stream = GRAPH.astream(
+        {"messages": history, "itinerary": current},
+        context=AgentContext(model, weather, maps),
+        config={"recursion_limit": RECURSION_LIMIT},
+        stream_mode=["messages", "custom"],
+    )
+    async for mode, item in stream:
+        if mode == "custom":
+            yield item  # ToolActivity / ItineraryUpdate
+            continue
+        chunk, metadata = item
+        # messages 模式也会带出 tools 节点写入的 ToolMessage、只含工具调用的空分片:只要模型的文字
+        if (
+            isinstance(chunk, AIMessageChunk)
+            and metadata.get("langgraph_node") == "model"
+            and isinstance(chunk.content, str)
+            and chunk.content
+        ):
+            yield TextDelta(text=chunk.content)

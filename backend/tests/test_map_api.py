@@ -1,6 +1,6 @@
 import httpx
 
-from app.llm import FakeLLMClient, LLMResponse, ToolCall
+from fakes import ScriptedChatModel, tool_reply
 from app.main import app, get_map_provider
 from app.maps import AmapProvider
 
@@ -57,8 +57,8 @@ def setup_map(provider) -> None:
     app.dependency_overrides[get_map_provider] = lambda: provider
 
 
-def call(name: str, arguments: dict, call_id: str = "m1") -> LLMResponse:
-    return LLMResponse(tool_calls=[ToolCall(id=call_id, name=name, arguments=arguments)], finish_reason="tool_calls")
+def call(name: str, arguments: dict, call_id: str = "m1"):
+    return tool_reply((call_id, name, arguments))
 
 
 def tool_events(events):
@@ -67,7 +67,7 @@ def tool_events(events):
 
 def test_search_places_returns_map_poi_data_to_model_and_shows_activity():
     provider, seen = amap()
-    fake = FakeLLMClient([call("search_places", {"city": "成都", "keyword": "景点"}), "推荐宽窄巷子"])
+    fake = ScriptedChatModel([call("search_places", {"city": "成都", "keyword": "景点"}), "推荐宽窄巷子"])
     client = make_client(fake)
     setup_map(provider)
 
@@ -86,7 +86,7 @@ def test_search_places_returns_map_poi_data_to_model_and_shows_activity():
 def test_route_returns_travel_time_and_mode():
     provider, seen = amap()
     args = {"city": "成都", "origin": "宽窄巷子", "destination": "武侯祠", "mode": "transit"}
-    fake = FakeLLMClient([call("get_route", args), "坐地铁约 21 分钟"])
+    fake = ScriptedChatModel([call("get_route", args), "坐地铁约 21 分钟"])
     client = make_client(fake)
     setup_map(provider)
 
@@ -104,7 +104,7 @@ def test_destination_outside_mainland_china_reports_no_coverage_to_model():
         return httpx.Response(200, json=NO_GEOCODE)
 
     provider, _ = amap(handler)
-    fake = FakeLLMClient([call("search_places", {"city": "东京", "keyword": "景点"}), "按我的了解安排东京"])
+    fake = ScriptedChatModel([call("search_places", {"city": "东京", "keyword": "景点"}), "按我的了解安排东京"])
     client = make_client(fake)
     setup_map(provider)
 
@@ -120,7 +120,7 @@ def test_destination_outside_mainland_china_reports_no_coverage_to_model():
 def test_itinerary_item_can_be_flagged_as_having_no_live_map_data():
     item = {**ITINERARY["days"][0]["items"][0], "place": "浅草寺", "no_map_data": True}
     itinerary = {**ITINERARY, "destination": "东京", "days": [{**ITINERARY["days"][0], "items": [item]}]}
-    fake = FakeLLMClient([tool_call_response(itinerary), "好了"])
+    fake = ScriptedChatModel([tool_call_response(itinerary), "好了"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
@@ -130,7 +130,7 @@ def test_itinerary_item_can_be_flagged_as_having_no_live_map_data():
 
 def test_map_failure_does_not_break_chat_and_tells_model_data_is_missing():
     provider, _ = amap(lambda request: httpx.Response(500))
-    fake = FakeLLMClient([call("search_places", {"city": "成都", "keyword": "景点"}), "暂时查不到地图数据"])
+    fake = ScriptedChatModel([call("search_places", {"city": "成都", "keyword": "景点"}), "暂时查不到地图数据"])
     client = make_client(fake)
     setup_map(provider)
 
@@ -149,7 +149,7 @@ def test_amap_api_error_status_is_treated_as_failure_without_leaking_the_key():
         return httpx.Response(200, json={"status": "0", "info": "INVALID_USER_KEY", "infocode": "10001"})
 
     provider, _ = amap(handler)
-    fake = FakeLLMClient([call("search_places", {"city": "成都", "keyword": "景点"}), "好"])
+    fake = ScriptedChatModel([call("search_places", {"city": "成都", "keyword": "景点"}), "好"])
     client = make_client(fake)
     setup_map(provider)
 
@@ -161,7 +161,7 @@ def test_amap_api_error_status_is_treated_as_failure_without_leaking_the_key():
 
 
 def test_map_tools_are_offered_only_when_a_provider_is_configured():
-    fake = FakeLLMClient(["好", "好"])
+    fake = ScriptedChatModel(["好", "好"])
     client = make_client(fake)
 
     app.dependency_overrides[get_map_provider] = lambda: None

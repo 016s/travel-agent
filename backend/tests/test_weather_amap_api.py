@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import httpx
 
-from app.llm import FakeLLMClient
+from fakes import ScriptedChatModel
 from app.maps import AmapProvider
 from app.weather import AmapWeatherProvider
 
@@ -74,7 +74,7 @@ def amap_weather(handler=None) -> AmapWeatherProvider:
 
 
 def run(provider, args: dict, follow_up: list | None = None):
-    fake = FakeLLMClient([weather_call(args), *(follow_up or []), "好"])
+    fake = ScriptedChatModel([weather_call(args), *(follow_up or []), "好"])
     client = make_client(fake)
     setup_weather(provider)
     events = parse_sse(post_chat(client).text)
@@ -102,7 +102,7 @@ def test_amap_forecast_is_written_into_the_itinerary_by_the_server():
         "start_date": day(0),
         "days": [{**ITINERARY["days"][0], "date": day(0)}],
     }
-    fake = FakeLLMClient(
+    fake = ScriptedChatModel(
         [weather_call({"city": "成都", "start_date": day(0), "days": 1}), tool_call_response(itinerary, "u1"), "好"]
     )
     client = make_client(fake)

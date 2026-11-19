@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.llm import FakeLLMClient
-from app.main import app, get_llm_client, get_store
+from fakes import ScriptedChatModel
+from app.main import app, get_chat_model, get_store
 from app.store import ConversationStore
 
 from test_chat_api import parse_sse
@@ -18,7 +18,7 @@ def client(tmp_path):
 
 
 def chat(client, conv_id, fake, text="想去成都玩几天", itinerary=None, history=()):
-    app.dependency_overrides[get_llm_client] = lambda: fake
+    app.dependency_overrides[get_chat_model] = lambda: fake
     body = {
         "conversation_id": conv_id,
         "messages": [*history, {"role": "user", "content": text}],
@@ -48,7 +48,7 @@ def test_create_list_get_delete_conversations(client):
 
 def test_chat_persists_messages_and_itinerary_to_conversation(client):
     conv = client.post("/api/conversations").json()
-    fake = FakeLLMClient([tool_call_response(ITINERARY), "已安排好"])
+    fake = ScriptedChatModel([tool_call_response(ITINERARY), "已安排好"])
 
     events = parse_sse(chat(client, conv["id"], fake).text)
     assert events[-1] == ("done", {})
@@ -64,13 +64,13 @@ def test_chat_persists_messages_and_itinerary_to_conversation(client):
 
 def test_follow_up_chat_keeps_itinerary_when_model_does_not_update_it(client):
     conv = client.post("/api/conversations").json()
-    chat(client, conv["id"], FakeLLMClient([tool_call_response(ITINERARY), "好"]))
+    chat(client, conv["id"], ScriptedChatModel([tool_call_response(ITINERARY), "好"]))
     detail = client.get(f"/api/conversations/{conv['id']}").json()
 
     chat(
         client,
         conv["id"],
-        FakeLLMClient(["成都签证不需要"]),
+        ScriptedChatModel(["成都签证不需要"]),
         text="要签证吗",
         itinerary=detail["itinerary"],
         history=detail["messages"],
@@ -87,17 +87,17 @@ def test_follow_up_chat_keeps_itinerary_when_model_does_not_update_it(client):
 
 
 def test_chat_with_unknown_conversation_is_404(client):
-    response = chat(client, "nope", FakeLLMClient(["x"]))
+    response = chat(client, "nope", ScriptedChatModel(["x"]))
 
     assert response.status_code == 404
 
 
 def test_failed_stream_still_saves_user_message_and_partial_reply(client):
-    from test_chat_api import FailingLLMClient
+    from test_chat_api import failing_model
 
     conv = client.post("/api/conversations").json()
 
-    events = parse_sse(chat(client, conv["id"], FailingLLMClient()).text)
+    events = parse_sse(chat(client, conv["id"], failing_model()).text)
 
     assert events[-1][0] == "error"
     detail = client.get(f"/api/conversations/{conv['id']}").json()
@@ -108,7 +108,7 @@ def test_failed_stream_still_saves_user_message_and_partial_reply(client):
 
 
 def chat_new(client, fake, text="想去成都玩几天"):
-    app.dependency_overrides[get_llm_client] = lambda: fake
+    app.dependency_overrides[get_chat_model] = lambda: fake
     return client.post(
         "/api/chat",
         json={"create_conversation": True, "messages": [{"role": "user", "content": text}]},
@@ -116,7 +116,7 @@ def chat_new(client, fake, text="想去成都玩几天"):
 
 
 def test_chat_can_create_the_conversation_and_announce_its_id_first(client):
-    events = parse_sse(chat_new(client, FakeLLMClient(["你好"])).text)
+    events = parse_sse(chat_new(client, ScriptedChatModel(["你好"])).text)
 
     name, data = events[0]
     assert name == "conversation"
@@ -129,9 +129,9 @@ def test_chat_can_create_the_conversation_and_announce_its_id_first(client):
 
 
 def test_failed_first_chat_keeps_the_user_message_instead_of_an_empty_conversation(client):
-    from test_chat_api import FailingLLMClient
+    from test_chat_api import failing_model
 
-    events = parse_sse(chat_new(client, FailingLLMClient()).text)
+    events = parse_sse(chat_new(client, failing_model()).text)
 
     conv_id = events[0][1]["id"]
     messages = client.get(f"/api/conversations/{conv_id}").json()["messages"]
@@ -152,6 +152,6 @@ class BrokenStore:
 def test_chat_still_works_when_creating_the_conversation_fails(client):
     app.dependency_overrides[get_store] = lambda: BrokenStore()
 
-    events = parse_sse(chat_new(client, FakeLLMClient(["你好"])).text)
+    events = parse_sse(chat_new(client, ScriptedChatModel(["你好"])).text)
 
     assert events == [("delta", {"text": "你好"}), ("done", {})]
