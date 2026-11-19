@@ -2,13 +2,25 @@
 并把工具结果回传给模型,直到模型给出最终文字回复。"""
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
 from .itinerary import UPDATE_ITINERARY_TOOL, Itinerary
 from .llm import LLMClient, LLMResponse, Message, TextDelta, ToolCall
+from .maps import (
+    GET_ROUTE_TOOL,
+    MODE_LABEL,
+    NO_COVERAGE_TEXT,
+    SEARCH_PLACES_TOOL,
+    MapError,
+    MapProvider,
+    NoCoverageError,
+    format_places,
+    format_route,
+)
 from .weather import GET_WEATHER_TOOL, WeatherError, WeatherProvider, format_forecast
 
 logger = logging.getLogger(__name__)
@@ -21,6 +33,10 @@ SYSTEM_PROMPT = (
     "生成一版草稿,并把每条假设写进 assumptions 字段;随后在回复中简短列出这些假设并追问用户确认或更正。"
     "有具体日期时,先调用 get_weather 查询目的地天气,再把每天的预报写进行程对应天的 weather 字段"
     "(来源只能是天气服务,不要自己编造);查询失败时,在回复里说明缺少天气数据,该天 weather 留空。"
+    "目的地在中国大陆时,用 search_places 搜索景点、用 get_route 查询相邻地点之间的交通方式和耗时,"
+    "把结果填进条目的 place、transport、travel_minutes,source 填 map;"
+    "工具返回无覆盖(境外)时,用你自己的知识规划,source 填 model 并把条目的 no_map_data 设为 true;"
+    "地图查询失败时,在回复里说明缺少地图数据,不要编造路程耗时。"
     "用户更正假设时,调用工具提交更新后的行程,同步修改 assumptions(已被用户确认或更正的假设可以移除)。"
 )
 
@@ -42,32 +58,89 @@ class ToolActivity(BaseModel):
 AgentEvent = TextDelta | ItineraryUpdate | ToolActivity
 
 
-async def _run_weather(
-    call: ToolCall, weather: WeatherProvider
-) -> AsyncIterator[ToolActivity | str]:
-    """依次产出 ToolActivity,最后一个元素是回传给模型的结果文本。"""
+@dataclass
+class ExternalTool:
+    """一个查询外部服务的工具:label 是前端看到的活动提示,fetch 返回回传给模型的文本。"""
+
+    name: str
+    label: str
+    subject: str  # 失败时告诉用户缺少什么数据,例如 "成都的天气"
+    fetch: Callable[[], Awaitable[str]]
+
+
+def _external_tool(
+    call: ToolCall, weather: WeatherProvider | None, maps: MapProvider | None
+) -> ExternalTool | None:
     args = call.arguments
     city = str(args.get("city") or "").strip()
-    label = f"正在查询{city}天气"
-    yield ToolActivity(name=call.name, status="running", label=label)
-    missing = f"请继续回复用户,并明确说明缺少{city}的天气数据,行程中不要编造天气。"
-    if not city:
-        yield ToolActivity(name=call.name, status="error", label=label)
-        yield "错误:缺少 city 参数"
-        return
+    if call.name == GET_WEATHER_TOOL.name and weather is not None:
+        return ExternalTool(
+            name=call.name,
+            label=f"正在查询{city}天气",
+            subject=f"{city}的天气",
+            fetch=lambda: _fetch_weather(weather, city, args),
+        )
+    if call.name == SEARCH_PLACES_TOOL.name and maps is not None:
+        keyword = str(args.get("keyword") or "").strip()
+        return ExternalTool(
+            name=call.name,
+            label=f"正在查询{city}的{keyword}",
+            subject=f"{city}的地图",
+            fetch=lambda: _fetch_places(maps, city, keyword),
+        )
+    if call.name == GET_ROUTE_TOOL.name and maps is not None:
+        return ExternalTool(
+            name=call.name,
+            label=f"正在查询{city}的路线",
+            subject=f"{city}的地图",
+            fetch=lambda: _fetch_route(maps, city, args),
+        )
+    return None
+
+
+async def _fetch_weather(weather: WeatherProvider, city: str, args: dict) -> str:
+    forecasts = await weather.forecast(city, args.get("start_date"), int(args.get("days") or 3))
+    return format_forecast(city, forecasts)
+
+
+async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:
     try:
-        forecasts = await weather.forecast(city, args.get("start_date"), int(args.get("days") or 3))
-    except (WeatherError, ValueError) as e:
-        yield ToolActivity(name=call.name, status="error", label=label)
+        return format_places(city, await maps.search_places(city, keyword))
+    except NoCoverageError:
+        return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def _fetch_route(maps: MapProvider, city: str, args: dict) -> str:
+    origin, destination = str(args.get("origin") or ""), str(args.get("destination") or "")
+    mode = args.get("mode") or "transit"
+    if mode not in MODE_LABEL:
+        raise ValueError(f"不支持的出行方式 {mode}")
+    try:
+        return format_route(origin, destination, await maps.route(city, origin, destination, mode))
+    except NoCoverageError:
+        return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]:
+    """依次产出 ToolActivity,最后一个元素是回传给模型的结果文本。失败时降级,不抛出。"""
+    def activity(status: Literal["running", "done", "error"]) -> ToolActivity:
+        return ToolActivity(name=tool.name, status=status, label=tool.label)
+
+    yield activity("running")
+    missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。"
+    try:
+        text = await tool.fetch()
+    except (WeatherError, MapError, ValueError) as e:
+        yield activity("error")
         yield f"错误:{e}。{missing}"
         return
     except Exception:
-        logger.exception("天气工具异常")
-        yield ToolActivity(name=call.name, status="error", label=label)
-        yield f"错误:天气服务暂时不可用。{missing}"
+        logger.exception("外部工具异常")
+        yield activity("error")
+        yield f"错误:服务暂时不可用。{missing}"
         return
-    yield ToolActivity(name=call.name, status="done", label=label)
-    yield format_forecast(city, forecasts)
+    yield activity("done")
+    yield text
 
 
 def _run_tool(call: ToolCall) -> tuple[ItineraryUpdate | None, str]:
@@ -96,9 +169,14 @@ async def run_agent(
     history: list[Message],
     current: Itinerary | None = None,
     weather: WeatherProvider | None = None,
+    maps: MapProvider | None = None,
 ) -> AsyncIterator[AgentEvent]:
     messages = [Message(role="system", content=_system_prompt(current)), *history]
-    tools = [UPDATE_ITINERARY_TOOL, *([GET_WEATHER_TOOL] if weather else [])]
+    tools = [
+        UPDATE_ITINERARY_TOOL,
+        *([GET_WEATHER_TOOL] if weather else []),
+        *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if maps else []),
+    ]
     for _ in range(MAX_TOOL_ROUNDS):
         response: LLMResponse | None = None
         async for event in llm.stream(messages, tools):
@@ -112,9 +190,10 @@ async def run_agent(
             Message(role="assistant", content=response.content, tool_calls=response.tool_calls)
         )
         for call in response.tool_calls:
-            if call.name == GET_WEATHER_TOOL.name and weather is not None:
+            external = _external_tool(call, weather, maps)
+            if external is not None:
                 result = ""
-                async for item in _run_weather(call, weather):
+                async for item in _run_external(external):
                     if isinstance(item, ToolActivity):
                         yield item
                     else:

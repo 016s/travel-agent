@@ -9,6 +9,8 @@ export type ItineraryItem = {
   transport?: string
   travel_minutes?: number
   source: Source
+  /** 境外等没有实时地图数据的条目,内容来自模型知识 */
+  no_map_data?: boolean
 }
 
 /** 当天的天气预报,只来自天气服务 */
@@ -76,6 +78,7 @@ function parseItem(raw: unknown): ItineraryItem {
     transport: optStr(o.transport, 'transport'),
     travel_minutes: optNum(o.travel_minutes, 'travel_minutes'),
     source: oneOf(o.source, SOURCES, 'source'),
+    no_map_data: o.no_map_data === true,
   }
 }
 

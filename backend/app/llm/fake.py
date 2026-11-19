@@ -12,9 +12,11 @@ class FakeLLMClient:
             for r in responses
         ]
         self.calls: list[list[Message]] = []
+        self.tools_offered: list[list[str]] = []  # 每次调用时提供给模型的工具名
 
-    def _next(self, messages: list[Message]) -> LLMResponse:
+    def _next(self, messages: list[Message], tools: list[ToolSpec] | None = None) -> LLMResponse:
         self.calls.append(list(messages))
+        self.tools_offered.append([t.name for t in tools or []])
         if not self._responses:
             raise AssertionError("FakeLLMClient 的预设回复已用完")
         return self._responses.pop(0)
@@ -22,12 +24,12 @@ class FakeLLMClient:
     async def complete(
         self, messages: list[Message], tools: list[ToolSpec] | None = None
     ) -> LLMResponse:
-        return self._next(messages)
+        return self._next(messages, tools)
 
     async def stream(
         self, messages: list[Message], tools: list[ToolSpec] | None = None
     ) -> AsyncIterator[StreamEvent]:
-        response = self._next(messages)
+        response = self._next(messages, tools)
         if response.content:
             yield TextDelta(text=response.content)
         yield response

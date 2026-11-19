@@ -88,3 +88,20 @@ test('天气字段畸形时抛错', () => {
     parseItinerary({ destination: '成都', days: [{ day: 1, weather: { temp_max: 22 }, items: [] }] }),
   ).toThrow()
 })
+
+test('解析条目的无实时地图数据标记,缺省为 false', () => {
+  const it = parseItinerary({
+    destination: '东京',
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '浅草寺', source: 'model', no_map_data: true },
+          { period: 'evening', place: '涩谷', source: 'model' },
+        ],
+      },
+    ],
+  })
+  expect(it.days[0].items[0].no_map_data).toBe(true)
+  expect(it.days[0].items[1].no_map_data).toBe(false)
+})

@@ -105,8 +105,11 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
                             </p>
                           )}
                         </div>
-                        <span className={`source source-${item.source}`}>
-                          {SOURCE_LABEL[item.source]}
+                        <span className="item-tags">
+                          <span className={`source source-${item.source}`}>
+                            {SOURCE_LABEL[item.source]}
+                          </span>
+                          {item.no_map_data && <span className="source source-nomap">无实时地图数据</span>}
                         </span>
                       </li>
                     )),

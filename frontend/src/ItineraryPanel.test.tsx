@@ -90,3 +90,24 @@ test('每天显示天气预报并标注来源为天气服务,没有天气的天�
   expect(weather).toHaveTextContent('天气服务')
   expect(within(screen.getByRole('region', { name: '第 2 天' })).queryByLabelText('天气预报')).toBeNull()
 })
+
+test('没有实时地图数据的条目显示标注,有地图数据的条目不显示', () => {
+  const overseas: Itinerary = {
+    ...itinerary,
+    destination: '东京',
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '浅草寺', description: '', source: 'model', no_map_data: true },
+          { period: 'afternoon', place: '武侯祠', description: '', source: 'map', no_map_data: false },
+        ],
+      },
+    ],
+  }
+  render(<ItineraryPanel itinerary={overseas} />)
+
+  const items = within(screen.getByRole('region', { name: '第 1 天' })).getAllByRole('listitem')
+  expect(items[0]).toHaveTextContent('无实时地图数据')
+  expect(items[1]).not.toHaveTextContent('无实时地图数据')
+})

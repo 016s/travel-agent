@@ -24,6 +24,7 @@ ITINERARY = {
                     "transport": "地铁",
                     "travel_minutes": 20,
                     "source": "model",
+                    "no_map_data": False,
                 }
             ],
         }
