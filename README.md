@@ -6,7 +6,7 @@
 
 1. 克隆仓库,安装前置要求里的 conda 与 Node.js。
 2. 创建后端环境:`cd backend && conda env create -f environment.yml`。
-3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek 与高德 Key,脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。
+3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek 与高德 Key,脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。某一项没有输入时会重新追问,连续 3 次仍为空就跳过这一项(不会写入空值),结束时列出跳过的项,之后重新运行即可补上;已配置的 Key 直接按回车就保留。
 4. 启动后端:`cd backend && conda activate travel-agent && uvicorn app.main:app --reload --port 8000`。
 5. 启动前端(另开终端):`cd frontend && npm install && npm run dev`,打开 <http://localhost:5173>。
 6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报,国内景点和路程耗时来自高德。

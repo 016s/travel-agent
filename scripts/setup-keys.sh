@@ -198,10 +198,29 @@ finish() {
 # the whole file before the first prompt, so an edit mid-run can't break it.
 # ──────────────────────────────────────────────────────────────────────────
 
+# ask_required KEY "提示" 读取一个必填的 Key(隐藏输入)。
+# 空输入(含只有空格)会重新追问,一共问 3 次;拿到非空值返回 0(已存入 $KEY,去掉了首尾空白),
+# 3 次都空返回 1,由调用方跳过这一项。绝不把空值交给 write_env。
+ask_required() {
+  local key="$1" prompt="$2" attempt value
+  for attempt in 1 2 3; do
+    printf -v "$key" '%s' ""
+    ask_secret "$key" "$prompt" || true   # 输入流提前结束时 ask_secret 返回失败,按空处理
+    value="${!key//[[:space:]]/}"
+    if [[ -n "$value" ]]; then
+      printf -v "$key" '%s' "$value"
+      return 0
+    fi
+    (( attempt < 3 )) && warn "没有输入内容,请重新粘贴(还可以再试 $((3 - attempt)) 次)"
+  done
+  return 1
+}
+
 run_wizard() {
 
-# 写到 backend/.env,与从哪个目录运行无关
-ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/backend/.env"
+# 默认写到 backend/.env,与从哪个目录运行无关。
+# WIZARD_ENV_FILE 用来改写目标文件(自动化测试用它指向临时文件,绝不能碰真实的 .env)。
+ENV_FILE="${WIZARD_ENV_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/backend/.env}"
 
 TOTAL_STAGES=2
 
@@ -213,8 +232,12 @@ open_url "https://platform.deepseek.com/api_keys"
 step "登录后进入「API keys」页面,点「创建 API key」,起个名字。"
 step "复制弹出的 Key(只显示一次,关掉就看不到了)。"
 note "没有余额时调用会返回 429/额度不足,需要先在平台充值。"
-ask_secret LLM_API_KEY "粘贴 DeepSeek API Key:"
-write_env LLM_API_KEY "$LLM_API_KEY"
+if ask_required LLM_API_KEY "粘贴 DeepSeek API Key:"; then
+  write_env LLM_API_KEY "$LLM_API_KEY"
+else
+  warn "没有输入 DeepSeek Key,已跳过(没有写入任何内容)"
+  SKIPPED+=("DeepSeek API Key:重新运行 bash scripts/setup-keys.sh 补上")
+fi
 note "LLM_BASE_URL / LLM_MODEL 留空即默认 DeepSeek(deepseek-chat),无需填写。"
 pause "按 Enter 继续"
 
@@ -226,8 +249,12 @@ step "「应用管理 → 我的应用」,创建一个新应用(名称随意)。
 step "在该应用下点「添加 Key」,「服务平台」选择「Web 服务」,提交。"
 step "复制生成的 Key。"
 note "如果界面和上面描述不一致,以高德控制台当前页面为准:要的是「Web 服务」类型的 Key。"
-ask_secret AMAP_API_KEY "粘贴高德 Web 服务 Key:"
-write_env AMAP_API_KEY "$AMAP_API_KEY"
+if ask_required AMAP_API_KEY "粘贴高德 Web 服务 Key:"; then
+  write_env AMAP_API_KEY "$AMAP_API_KEY"
+else
+  warn "没有输入高德 Key,已跳过(没有写入任何内容)"
+  SKIPPED+=("高德 Web 服务 Key:重新运行 bash scripts/setup-keys.sh 补上")
+fi
 
 finish
 }
