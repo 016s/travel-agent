@@ -14,9 +14,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .itinerary import Itinerary
-from .agent import ItineraryUpdate, run_agent
+from .agent import ItineraryUpdate, ToolActivity, run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
 from .store import ConversationStore
+from .weather import OpenMeteoProvider, WeatherProvider
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,16 @@ def get_llm_client() -> LLMClient:
     except ValueError as e:
         raise HTTPException(status_code=503, detail=f"模型未配置:{e}") from e
     return OpenAICompatClient(config)
+
+
+_weather: WeatherProvider | None = None
+
+
+def get_weather_provider() -> WeatherProvider:
+    global _weather
+    if _weather is None:
+        _weather = OpenMeteoProvider()
+    return _weather
 
 
 class ChatMessage(BaseModel):
@@ -123,6 +134,7 @@ async def chat(
     req: ChatRequest,
     llm: LLMClient = Depends(get_llm_client),
     store: ConversationStore = Depends(get_store),
+    weather: WeatherProvider = Depends(get_weather_provider),
 ) -> StreamingResponse:
     if req.conversation_id and store.get(req.conversation_id) is None:
         raise HTTPException(status_code=404, detail="行程不存在")
@@ -144,10 +156,12 @@ async def chat(
         itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
         try:
             try:
-                async for event in run_agent(llm, history, req.itinerary):
+                async for event in run_agent(llm, history, req.itinerary, weather):
                     if isinstance(event, ItineraryUpdate):
                         itinerary = event.itinerary.model_dump(mode="json")
                         yield sse("itinerary", itinerary)
+                    elif isinstance(event, ToolActivity):
+                        yield sse("tool", event.model_dump())
                     else:
                         reply += event.text
                         yield sse("delta", {"text": event.text})

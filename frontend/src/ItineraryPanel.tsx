@@ -75,6 +75,18 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
               <h4>
                 第 {day.day} 天{day.date && <small>{day.date}</small>}
               </h4>
+              {day.weather && (
+                <p className="day-weather" aria-label="天气预报">
+                  <span>{day.weather.summary}</span>
+                  {day.weather.temp_min != null && day.weather.temp_max != null && (
+                    <span>{`${day.weather.temp_min}~${day.weather.temp_max}℃`}</span>
+                  )}
+                  {day.weather.precipitation_probability != null && (
+                    <span>{`降水概率 ${day.weather.precipitation_probability}%`}</span>
+                  )}
+                  <span className="source source-weather">{SOURCE_LABEL.weather}</span>
+                </p>
+              )}
               <ul>
                 {PERIODS.flatMap((period) =>
                   day.items

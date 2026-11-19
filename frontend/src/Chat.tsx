@@ -46,6 +46,7 @@ export default function Chat({
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
   const streamRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -126,6 +127,9 @@ export default function Chat({
             } catch {
               setError('收到的行程数据格式异常,已保留原行程')
             }
+          } else if (event === 'tool') {
+            const { status, label } = data as { status: string; label: string }
+            setToolActivity(status === 'running' ? label : null)
           } else if (event === 'error') {
             finished = true
             setError((data as { message: string }).message)
@@ -141,6 +145,7 @@ export default function Chat({
     } catch (err) {
       setError(errorMessage(err, '发生未知错误'))
     } finally {
+      setToolActivity(null)
       setSending(false)
       if (targetId) onSaved?.()
     }
@@ -186,7 +191,12 @@ export default function Chat({
               </li>
             ))}
           </ul>
-          {waiting && (
+          {toolActivity && (
+            <p className="tool-activity" role="status">
+              {toolActivity}
+            </p>
+          )}
+          {waiting && !toolActivity && (
             <div className="typing" role="status">
               <span className="sr-only">助理正在回复</span>
               <i aria-hidden="true" />

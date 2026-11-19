@@ -267,3 +267,34 @@ test('用户更正假设后,面板上的假设同步更新', async () => {
   await vi.waitFor(() => expect(screen.queryByText('默认玩 3 天')).not.toBeInTheDocument())
   expect(screen.getByText('默认 2 人出行')).toBeInTheDocument()
 })
+
+test('收到 tool 事件时显示工具活动提示,完成后消失', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(
+        encoder.encode('event: tool\ndata: {"name":"get_weather","status":"running","label":"正在查询成都天气"}\n\n'),
+      )
+      await gate
+      controller.enqueue(
+        encoder.encode(
+          'event: tool\ndata: {"name":"get_weather","status":"done","label":"正在查询成都天气"}\n\n' +
+            'event: delta\ndata: {"text":"好了"}\n\nevent: done\ndata: {}\n\n',
+        ),
+      )
+      controller.close()
+    },
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, { status: 200 })))
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '去成都')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByText('正在查询成都天气')).toBeInTheDocument()
+  release()
+  expect(await screen.findByText('好了')).toBeInTheDocument()
+  expect(screen.queryByText('正在查询成都天气')).not.toBeInTheDocument()
+})

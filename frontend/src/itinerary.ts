@@ -11,7 +11,15 @@ export type ItineraryItem = {
   source: Source
 }
 
-export type ItineraryDay = { day: number; date?: string; items: ItineraryItem[] }
+/** 当天的天气预报,只来自天气服务 */
+export type DayWeather = {
+  summary: string
+  temp_min?: number
+  temp_max?: number
+  precipitation_probability?: number
+}
+
+export type ItineraryDay = { day: number; date?: string; weather?: DayWeather; items: ItineraryItem[] }
 
 export type Itinerary = {
   destination: string
@@ -71,6 +79,17 @@ function parseItem(raw: unknown): ItineraryItem {
   }
 }
 
+function parseWeather(raw: unknown): DayWeather | undefined {
+  if (raw == null) return undefined
+  const o = obj(raw, '天气')
+  return {
+    summary: str(o.summary, 'weather.summary'),
+    temp_min: optNum(o.temp_min, 'temp_min'),
+    temp_max: optNum(o.temp_max, 'temp_max'),
+    precipitation_probability: optNum(o.precipitation_probability, 'precipitation_probability'),
+  }
+}
+
 /** 校验并转换后端推送的行程 JSON;数据畸形时抛错。 */
 export function parseItinerary(raw: unknown): Itinerary {
   const o = obj(raw, '行程')
@@ -86,7 +105,12 @@ export function parseItinerary(raw: unknown): Itinerary {
       if (!Array.isArray(day.items)) throw new Error('items 不是数组')
       const n = optNum(day.day, 'day')
       if (n === undefined) throw new Error('day 缺失')
-      return { day: n, date: optStr(day.date, 'date'), items: day.items.map(parseItem) }
+      return {
+        day: n,
+        date: optStr(day.date, 'date'),
+        weather: parseWeather(day.weather),
+        items: day.items.map(parseItem),
+      }
     }),
   }
 }

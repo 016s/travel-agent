@@ -61,3 +61,30 @@ test('拒绝非字符串列表的假设', () => {
   expect(() => parseItinerary({ ...valid, assumptions: [1, 2] })).toThrow()
   expect(() => parseItinerary({ ...valid, assumptions: '默认 3 天' })).toThrow()
 })
+
+test('解析每天的天气预报,来源为天气服务', () => {
+  const it = parseItinerary({
+    destination: '成都',
+    days: [
+      {
+        day: 1,
+        weather: { summary: '小雨', temp_min: 17, temp_max: 22, precipitation_probability: 80 },
+        items: [],
+      },
+      { day: 2, items: [] },
+    ],
+  })
+  expect(it.days[0].weather).toEqual({
+    summary: '小雨',
+    temp_min: 17,
+    temp_max: 22,
+    precipitation_probability: 80,
+  })
+  expect(it.days[1].weather).toBeUndefined()
+})
+
+test('天气字段畸形时抛错', () => {
+  expect(() =>
+    parseItinerary({ destination: '成都', days: [{ day: 1, weather: { temp_max: 22 }, items: [] }] }),
+  ).toThrow()
+})

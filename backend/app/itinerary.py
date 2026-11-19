@@ -20,9 +20,18 @@ class ItineraryItem(BaseModel):
     source: Source
 
 
+class DayWeather(BaseModel):
+    summary: str
+    temp_min: float | None = None
+    temp_max: float | None = None
+    precipitation_probability: int | None = Field(default=None, ge=0, le=100)
+    source: Literal["weather"] = "weather"  # 天气只来自天气服务
+
+
 class ItineraryDay(BaseModel):
     day: int = Field(ge=1)
     date: str | None = None
+    weather: DayWeather | None = None  # 来自 get_weather 工具的当天预报;查不到时留空,不要编造
     items: list[ItineraryItem] = Field(default_factory=list)
 
 

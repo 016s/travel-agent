@@ -15,6 +15,7 @@ ITINERARY = {
         {
             "day": 1,
             "date": "2026-05-01",
+            "weather": None,
             "items": [
                 {
                     "period": "morning",
