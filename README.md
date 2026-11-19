@@ -2,6 +2,18 @@
 
 三栏布局(历史行程 / 对话 / 行程草稿)的旅游规划网页应用,支持黑夜与白天两种主题。后端 FastAPI,前端 React + Vite + TypeScript。
 
+## 快速上手(从克隆到跑通)
+
+1. 克隆仓库,安装前置要求里的 conda 与 Node.js。
+2. 创建后端环境:`cd backend && conda env create -f environment.yml`。
+3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek 与高德 Key,脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。
+4. 启动后端:`cd backend && conda activate travel-agent && uvicorn app.main:app --reload --port 8000`。
+5. 启动前端(另开终端):`cd frontend && npm install && npm run dev`,打开 <http://localhost:5173>。
+6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报,国内景点和路程耗时来自高德。
+7. (可选)验证真实服务是否通了,见下文「冒烟测试」。
+
+没有配置高德 Key 时应用仍可使用,只是不再提供地图工具,行程按模型知识规划。
+
 ## 前置要求
 
 - [conda](https://docs.conda.io/)(Miniconda 即可),后端使用名为 `travel-agent` 的 Python 3.12 环境
@@ -16,7 +28,7 @@ cd backend
 conda env create -f environment.yml    # 创建 travel-agent 环境并安装全部依赖
 ```
 
-在 `backend/` 下新建 `.env` 文件(已被 git 忽略,切勿提交),填入真实值,变量说明见文末「环境变量」。
+Key 写在 `backend/.env`(已被 git 忽略,切勿提交)。推荐用 `bash scripts/setup-keys.sh` 引导生成,也可以手动新建该文件,变量说明见文末「环境变量」。
 
 启动:
 
@@ -36,6 +48,16 @@ uvicorn app.main:app --reload --port 8000
 cd backend
 conda activate travel-agent
 pytest
+```
+
+### 冒烟测试
+
+默认的 `pytest` 只跑带模拟数据的测试,不会访问真实服务。要验证真实调用,在 `backend/` 下手动运行(缺少 Key 时脚本会提示并跳过):
+
+```bash
+python -m smoke.deepseek     # 需要 LLM_API_KEY
+python -m smoke.open_meteo   # 不需要 Key
+python -m smoke.amap         # 需要 AMAP_API_KEY
 ```
 
 后端依赖只在 `backend/environment.yml` 中维护。新增或修改依赖后,执行 `conda env update -f environment.yml --prune`。pytest 配置在 `backend/pytest.ini`。
