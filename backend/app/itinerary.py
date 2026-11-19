@@ -79,6 +79,21 @@ def with_weather(itinerary: "Itinerary", weather: dict[str, DayWeather]) -> "Iti
     return itinerary.model_copy(update={"days": days})
 
 
+def without_map_claims(itinerary: "Itinerary") -> "Itinerary":
+    """没有地图工具时:所有条目都只能来自模型知识,并标注无实时地图数据。"""
+    days = [
+        day.model_copy(
+            update={
+                "items": [
+                    item.model_copy(update={"source": "model", "no_map_data": True}) for item in day.items
+                ]
+            }
+        )
+        for day in itinerary.days
+    ]
+    return itinerary.model_copy(update={"days": days})
+
+
 def with_verified_travel(
     itinerary: "Itinerary", route_minutes: set[int], current: "Itinerary | None"
 ) -> "Itinerary":

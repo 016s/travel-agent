@@ -15,6 +15,7 @@ from .itinerary import (
     Itinerary,
     weather_by_date,
     with_verified_travel,
+    without_map_claims,
     with_weather,
 )
 from .llm import LLMClient, LLMResponse, Message, TextDelta, ToolCall
@@ -54,6 +55,10 @@ SYSTEM_PROMPT = (
 # 全花在查询上,用户既看不到行程也得不到总结。多出来的 2 轮:提交行程 + 文字回复。
 MAX_LOOKUP_ROUNDS = 6
 MAX_TOOL_ROUNDS = MAX_LOOKUP_ROUNDS + 2
+MAPS_UNAVAILABLE_NOTICE = (
+    "地图工具当前不可用(没有配置):所有条目都按你自己的知识规划,source 填 model,"
+    "no_map_data 设为 true,并在回复里告诉用户这份行程没有实时地图数据。"
+)
 LOOKUPS_EXHAUSTED_NOTICE = (
     "查询次数已用完,不要再查询。请基于已经查到的信息,立即调用 update_itinerary 提交完整行程,"
     "然后回复用户;没有查到的数据(天气、路程耗时)如实说明缺失。"
@@ -185,7 +190,7 @@ async def _run_external(tool: ExternalTool) -> AsyncIterator[ToolActivity | str]
 
 
 def _run_tool(
-    call: ToolCall, facts: TurnFacts, current: Itinerary | None
+    call: ToolCall, facts: TurnFacts, current: Itinerary | None, maps_available: bool = True
 ) -> tuple[ItineraryUpdate | None, str]:
     """返回 (行程更新事件, 回传给模型的工具结果文本)。
 
@@ -203,6 +208,8 @@ def _run_tool(
     )
     itinerary = with_weather(itinerary, {**carried, **facts.weather})
     itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
+    if not maps_available:
+        itinerary = without_map_claims(itinerary)
     return ItineraryUpdate(itinerary=itinerary), "行程已更新"
 
 
@@ -215,8 +222,10 @@ def _today_line() -> str:
     return f"今天是 {today.isoformat()}(星期{_WEEKDAYS[today.weekday()]});用户没说年份时按最近的将来日期理解。"
 
 
-def _system_prompt(current: Itinerary | None) -> str:
+def _system_prompt(current: Itinerary | None, maps_available: bool = True) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
+    if not maps_available:
+        base += f"\n{MAPS_UNAVAILABLE_NOTICE}"
     if current is None:
         return base
     return (
@@ -233,7 +242,7 @@ async def run_agent(
     weather: WeatherProvider | None = None,
     maps: MapProvider | None = None,
 ) -> AsyncIterator[AgentEvent]:
-    messages = [Message(role="system", content=_system_prompt(current)), *history]
+    messages = [Message(role="system", content=_system_prompt(current, maps is not None)), *history]
     tools = [
         UPDATE_ITINERARY_TOOL,
         *([GET_WEATHER_TOOL] if weather else []),
@@ -271,7 +280,7 @@ async def run_agent(
                         result = item
                 messages.append(Message(role="tool", content=result, tool_call_id=call.id))
                 continue
-            update, result = _run_tool(call, facts, current)
+            update, result = _run_tool(call, facts, current, maps is not None)
             if update is not None:
                 yield update
             messages.append(Message(role="tool", content=result, tool_call_id=call.id))

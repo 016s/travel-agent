@@ -97,3 +97,48 @@ def test_the_panel_value_is_not_trusted_for_a_different_place():
     events = run([tool_call_response(revised), "改好了"], current)
 
     assert submitted_items(events)[1]["travel_minutes"] is None
+
+
+def run_without_maps(responses: list):
+    from app.main import get_map_provider
+
+    fake = FakeLLMClient(responses)
+    client = make_client(fake)
+    app.dependency_overrides[get_map_provider] = lambda: None  # 没有配置高德 Key
+    return parse_sse(post_chat(client).text), fake
+
+
+def test_without_a_map_provider_every_item_is_flagged_as_having_no_live_map_data():
+    claimed = itinerary_with([item("宽窄巷子", "map", None), item("武侯祠", "map", 21)])
+    claimed["days"][0]["items"][1]["no_map_data"] = False
+
+    events, _ = run_without_maps([tool_call_response(claimed), "好"])
+
+    for it in submitted_items(events):
+        assert it["source"] == "model"  # 没有地图工具,不可能是地图数据
+        assert it["no_map_data"] is True
+
+
+def test_without_a_map_provider_the_model_is_told_map_data_is_unavailable():
+    _, fake = run_without_maps(["好"])
+
+    prompt = fake.calls[0][0].content
+    assert "地图工具当前不可用" in prompt and "no_map_data" in prompt
+
+
+def test_with_a_map_provider_the_prompt_does_not_claim_maps_are_unavailable():
+    fake = FakeLLMClient(["好"])
+    client = make_client(fake)
+
+    post_chat(client)
+
+    assert "地图工具当前不可用" not in fake.calls[0][0].content
+
+
+def test_with_a_map_provider_flags_are_left_to_the_tool_results():
+    submitted = itinerary_with([item("宽窄巷子", "map", None)])
+
+    events = run([tool_call_response(submitted), "好"])
+
+    assert submitted_items(events)[0]["source"] == "map"
+    assert submitted_items(events)[0]["no_map_data"] is False
