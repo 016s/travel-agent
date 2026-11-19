@@ -68,6 +68,23 @@ python -m smoke.amap         # 需要 AMAP_API_KEY
 
 后端依赖只在 `backend/environment.yml` 中维护。新增或修改依赖后,执行 `conda env update -f environment.yml --prune`。pytest 配置在 `backend/pytest.ini`。
 
+### 后端架构
+
+对话由一个 [LangGraph](https://langchain-ai.github.io/langgraph/) 状态图驱动(`backend/app/agent.py`):`model` 节点调用聊天模型,模型要调用工具就进入 `tools` 节点,执行完把结果回传给模型,直到模型给出最终回复。查询类工具(天气、景点、路线)最多用 6 轮,之后只允许提交行程。
+
+```mermaid
+graph TD;
+    start([start]) --> model(model);
+    model -.有工具调用.-> tools(tools);
+    model -.没有.-> stop([end]);
+    tools -.-> model;
+    tools -.轮数用完.-> stop;
+```
+
+- 模型:`app/llm/chat_model.py` 的 `OpenAICompatChatModel`,靠 `LLM_BASE_URL` 等配置切换 OpenAI 兼容的厂商。
+- 工具的执行逻辑在 `app/tools.py`;提交行程时,每天的天气和路程耗时由服务端按本轮查到的数据填写或校验,不信任模型转抄。
+- 会话历史仍由前端每轮完整发送、由 `ConversationStore` 保存,没有用 LangGraph 的 checkpointer。取舍见 [ADR-0002](docs/adr/0002-langgraph-agent-runtime.md)。
+
 ## 前端
 
 ```bash
