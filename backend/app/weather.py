@@ -27,6 +27,7 @@ class DayForecast:
 
 @dataclass
 class Forecast:
+    place: str  # 地理编码实际解析到的地点,如 "成都,四川,中国"
     days: list[DayForecast]
     # 请求了但超出预报窗口、因此没有数据的日期
     unavailable: list[str]
@@ -70,7 +71,10 @@ def describe_weather_code(code: int | None) -> str:
 
 def format_forecast(city: str, forecast: Forecast) -> str:
     """给模型看的预报文本,每天一行。"""
-    lines = [f"{city}天气预报(数据来源:Open-Meteo):"]
+    lines = [
+        f"{city}天气预报(数据来源:Open-Meteo)。实际查询的地点是「{forecast.place}」,"
+        "如果这不是用户想去的地方(同名城市),请向用户确认后换更具体的名称重查:"
+    ]
     for f in forecast.days:
         temp = ""
         if f.temp_min is not None and f.temp_max is not None:
@@ -124,6 +128,7 @@ class OpenMeteoProvider:
         results = geo.get("results") or []
         if not results:
             raise WeatherError(f"找不到城市「{city}」")
+        found = results[0]
         data = await self._get_json(
             self.FORECAST_URL,
             {
@@ -148,6 +153,9 @@ class OpenMeteoProvider:
                 )
                 for i, d in enumerate(daily["time"])
             ]
-            return Forecast(days=days_forecast, unavailable=unavailable)
+            place = ",".join(
+                p for p in (found.get("name"), found.get("admin1"), found.get("country")) if p
+            )
+            return Forecast(place=place or city, days=days_forecast, unavailable=unavailable)
         except (KeyError, IndexError, TypeError) as e:
             raise WeatherError("天气服务返回了无法解析的数据") from e

@@ -326,3 +326,34 @@ def test_range_partly_beyond_the_window_is_truncated_and_the_gap_is_stated():
     assert request.url.params["end_date"] == in_days(15)
     tool_message = fake.calls[1][-1].content
     assert in_days(16) in tool_message and OUT_OF_RANGE in tool_message
+
+
+def test_result_states_which_place_was_resolved_so_a_wrong_namesake_can_be_noticed():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "geocoding" in request.url.host:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "name": "Springfield",
+                            "latitude": 39.8,
+                            "longitude": -89.6,
+                            "admin1": "Illinois",
+                            "country": "United States",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(200, json=FORECAST)
+
+    provider, _ = mock_weather(handler)
+    fake = FakeLLMClient([weather_call({"city": "Springfield", "start_date": in_days(1), "days": 1}), "好"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    post_chat(client)
+
+    result = fake.calls[1][-1].content
+    assert "Illinois" in result and "United States" in result
+    assert "不是用户想去的地方" in result  # 提示模型核对,查错时请用户确认
