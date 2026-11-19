@@ -216,15 +216,36 @@ ask_required() {
   return 1
 }
 
+# ask_required_url KEY "提示" 与 ask_required 一样,但值必须以 http:// 或 https:// 开头,
+# 不是的话提示并重新追问(同样最多 3 次),避免把随手粘贴的别的东西写进 .env。
+ask_required_url() {
+  local key="$1" prompt="$2" attempt value
+  for attempt in 1 2 3; do
+    printf -v "$key" '%s' ""
+    ask_secret "$key" "$prompt" || true
+    value="${!key//[[:space:]]/}"
+    if [[ "$value" == http://* || "$value" == https://* ]]; then
+      printf -v "$key" '%s' "$value"
+      return 0
+    fi
+    if [[ -n "$value" ]]; then
+      (( attempt < 3 )) && warn "这不是以 http:// 或 https:// 开头的地址(还可以再试 $((3 - attempt)) 次)"
+    else
+      (( attempt < 3 )) && warn "没有输入内容,请重新粘贴(还可以再试 $((3 - attempt)) 次)"
+    fi
+  done
+  return 1
+}
+
 run_wizard() {
 
 # 默认写到 backend/.env,与从哪个目录运行无关。
 # WIZARD_ENV_FILE 用来改写目标文件(自动化测试用它指向临时文件,绝不能碰真实的 .env)。
 ENV_FILE="${WIZARD_ENV_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/backend/.env}"
 
-TOTAL_STAGES=2
+TOTAL_STAGES=3
 
-banner "Voyage:配置 DeepSeek 与高德 Key"
+banner "Voyage:配置 DeepSeek、高德与天气通"
 
 stage "DeepSeek:模型 API Key"
 say "聊天用的模型。Key 只会写进 backend/.env(已被 git 忽略)。"
@@ -254,6 +275,21 @@ if ask_required AMAP_API_KEY "粘贴高德 Web 服务 Key:"; then
 else
   warn "没有输入高德 Key,已跳过(没有写入任何内容)"
   SKIPPED+=("高德 Web 服务 Key:重新运行 bash scripts/setup-keys.sh 补上")
+fi
+
+stage "天气通:MCP 服务地址"
+say "天气预报的主要来源(中国境内,最多未来 15 天)。不配也能用:天气会退到高德天气,只剩今天起 4 天。"
+say "这个地址里带着访问凭证,和 Key 一样只会写进 backend/.env,输入时不会回显。"
+open_url "https://market.aliyun.com/search?k=天气通"
+step "登录阿里云,在云市场搜索「天气通」,开通 MCP 服务(有免费试用额度)。"
+step "进入服务详情里的 MCP 接入信息,找到 streamableHttpUrl。"
+step "复制它的 url 值:引号里的整串,不要带引号和逗号(页面上可能折成两行,实际是一整行)。"
+note "页面如果和上面描述不一致,以阿里云当前页面为准;要的是 streamableHttp 的地址,不是 sse 的。"
+if ask_required_url WEATHER_MCP_URL "粘贴天气通 MCP 地址:"; then
+  write_env WEATHER_MCP_URL "$WEATHER_MCP_URL"
+else
+  warn "没有输入有效的天气通地址,已跳过(没有写入任何内容)"
+  SKIPPED+=("天气通 MCP 地址:重新运行 bash scripts/setup-keys.sh 补上;在此之前天气只能用高德天气(今天起 4 天)")
 fi
 
 finish

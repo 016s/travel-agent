@@ -11,7 +11,7 @@ def require_env(name: str) -> str:
     """返回环境变量值;没配置就打印提示并以 0 退出(跳过,不算失败)。"""
     value = os.environ.get(name, "").strip()
     if not value:
-        print(f"跳过:未配置 {name}。运行 scripts/setup-keys.sh 或在 backend/.env 中填写后再试。")
+        print(f"跳过:未配置 {name}。运行 bash scripts/setup-keys.sh 或在 backend/.env 中填写后再试。")
         sys.exit(0)
     return value
 
