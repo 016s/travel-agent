@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -294,7 +294,12 @@ test('收到 tool 事件时显示工具活动提示,完成后消失', async () =
   await userEvent.click(screen.getByRole('button', { name: '发送' }))
 
   expect(await screen.findByText('正在查询成都天气')).toBeInTheDocument()
+  // 提示文字后面跟着三个动态的点,表示还在查询
+  const status = screen.getByRole('status')
+  expect(within(status).getByText('正在查询成都天气')).toBeInTheDocument()
+  expect(within(status).getByTestId('tool-dots').children).toHaveLength(3)
   release()
   expect(await screen.findByText('好了')).toBeInTheDocument()
   expect(screen.queryByText('正在查询成都天气')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('tool-dots')).not.toBeInTheDocument()
 })

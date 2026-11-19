@@ -193,7 +193,12 @@ export default function Chat({
           </ul>
           {toolActivity && (
             <p className="tool-activity" role="status">
-              {toolActivity}
+              <span>{toolActivity}</span>
+              <span className="dots" data-testid="tool-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
             </p>
           )}
           {waiting && !toolActivity && (
