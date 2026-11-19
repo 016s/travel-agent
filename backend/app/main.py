@@ -7,6 +7,7 @@ from typing import Literal
 import logging
 from pathlib import Path
 
+import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -81,6 +82,22 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None  # 给出时,对话结束后把消息和行程存入该会话
     # 没有 conversation_id 时,由后端新建会话并用 conversation 事件告知 id
     create_conversation: bool = False
+
+
+def describe_model_error(exc: Exception) -> str:
+    """把模型调用的异常转成用户看得懂、可操作的提示。不含 URL、密钥等上游细节。"""
+    if isinstance(exc, httpx.TimeoutException):
+        return "模型响应超时,请稍后重试"
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status in (401, 403):
+            return "模型服务认证失败,请检查后端配置的 API Key"
+        if status == 429:
+            return "请求太频繁或额度不足,请稍后重试"
+        return "模型服务暂时不可用,请稍后重试"
+    if isinstance(exc, httpx.TransportError):
+        return "无法连接模型服务,请检查网络后重试"
+    return "模型调用失败,请稍后重试"
 
 
 def sse(event: str, data: dict) -> str:
@@ -182,10 +199,10 @@ async def chat(
             except LLMError as e:
                 yield sse("error", {"message": str(e) or "模型返回了无法解析的内容"})
                 return
-            except Exception:
+            except Exception as e:
                 # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
                 logger.exception("聊天流中途失败")
-                yield sse("error", {"message": "模型调用失败,请稍后重试"})
+                yield sse("error", {"message": describe_model_error(e)})
                 return
         finally:
             # 无论正常结束、出错还是客户端中途断开,都保存已经产生的对话
