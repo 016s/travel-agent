@@ -1209,3 +1209,7 @@ button {
     transition: none !important;
   }
 }
+
+.day-weather-missing {
+  color: var(--fg-3);
+}

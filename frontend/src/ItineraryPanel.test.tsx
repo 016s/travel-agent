@@ -69,7 +69,7 @@ test('没有假设时不显示假设区域', () => {
   expect(screen.queryByRole('region', { name: '待确认的假设' })).not.toBeInTheDocument()
 })
 
-test('每天显示天气预报并标注来源为天气服务,没有天气的天不显示', () => {
+test('每天显示天气预报并标注来源为天气服务', () => {
   const withWeather: Itinerary = {
     ...itinerary,
     days: [
@@ -88,7 +88,16 @@ test('每天显示天气预报并标注来源为天气服务,没有天气的天�
   expect(weather).toHaveTextContent('17~22℃')
   expect(weather).toHaveTextContent('降水概率 80%')
   expect(weather).toHaveTextContent('天气服务')
-  expect(within(screen.getByRole('region', { name: '第 2 天' })).queryByLabelText('天气预报')).toBeNull()
+  expect(weather).not.toHaveTextContent('暂无天气数据')
+})
+
+test('没有天气的天显示暂无天气数据,而不是留空', () => {
+  render(<ItineraryPanel itinerary={itinerary} />)
+
+  const day2 = screen.getByRole('region', { name: '第 2 天' })
+  const weather = within(day2).getByLabelText('天气预报')
+  expect(weather).toHaveTextContent('暂无天气数据')
+  expect(weather).not.toHaveTextContent('天气服务')
 })
 
 test('没有实时地图数据的条目显示标注,有地图数据的条目不显示', () => {

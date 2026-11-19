@@ -75,7 +75,7 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
               <h4>
                 第 {day.day} 天{day.date && <small>{day.date}</small>}
               </h4>
-              {day.weather && (
+              {day.weather ? (
                 <p className="day-weather" aria-label="天气预报">
                   <span>{day.weather.summary}</span>
                   {day.weather.temp_min != null && day.weather.temp_max != null && (
@@ -85,6 +85,10 @@ export default function ItineraryPanel({ itinerary }: { itinerary: Itinerary | n
                     <span>{`降水概率 ${day.weather.precipitation_probability}%`}</span>
                   )}
                   <span className="source source-weather">{SOURCE_LABEL.weather}</span>
+                </p>
+              ) : (
+                <p className="day-weather day-weather-missing" aria-label="天气预报">
+                  <span>暂无天气数据</span>
                 </p>
               )}
               <ul>
