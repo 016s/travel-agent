@@ -79,7 +79,9 @@ def test_chat_reports_model_failure_as_error_event():
     events = parse_sse(response.text)
     assert events[0] == ("delta", {"text": "前半句"})
     assert events[-1][0] == "error"
-    assert "上游中断" in events[-1][1]["message"]
+    # 上游的错误文本不直接给用户,只给固定的提示
+    assert "上游中断" not in events[-1][1]["message"]
+    assert "模型" in events[-1][1]["message"]
     assert all(name != "done" for name, _ in events)
 
 

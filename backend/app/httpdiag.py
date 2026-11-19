@@ -4,6 +4,9 @@
 httpx 的异常消息会带上完整 URL。
 """
 
+import re
+from collections.abc import Iterable
+
 import httpx
 
 
@@ -11,3 +14,19 @@ def describe_http_error(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code}"
     return type(exc).__name__
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"sk-[\w*.\-]{6,}"),  # OpenAI 兼容服务商的 key,包括被部分打码的
+    re.compile(r"Bearer\s+\S+", re.IGNORECASE),
+)
+
+
+def redact(text: str, secrets: Iterable[str | None] = (), limit: int = 300) -> str:
+    """写日志前去掉密钥并截断:服务商的错误正文可能回显 key,也可能很长。"""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub("***", text)
+    return text if len(text) <= limit else text[:limit] + "…"

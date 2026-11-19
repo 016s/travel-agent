@@ -1,3 +1,5 @@
+import logging
+
 import httpx
 import pytest
 
@@ -75,3 +77,49 @@ def test_error_event_keeps_text_already_streamed_and_has_no_done():
 
     assert [name for name, _ in events] == ["delta", "error"]
     assert "超时" in events[1][1]["message"]
+
+
+PROVIDER_DETAILS = [
+    f"模型返回错误: Incorrect API key provided: {SECRET}",
+    f"流式响应中途出错: Incorrect API key provided: {SECRET}",
+    f"工具 update_itinerary 的参数不是合法 JSON(可能被截断): '{{\"destination\": \"{SECRET}'",
+]
+
+
+@pytest.mark.parametrize("detail", PROVIDER_DETAILS)
+def test_provider_text_inside_an_llm_error_is_never_shown_to_the_user(detail):
+    client = make_client(RaisingLLMClient(LLMError(detail)))
+
+    events = chat(client)
+
+    assert [name for name, _ in events] == ["error"]
+    message = events[0][1]["message"]
+    assert SECRET not in message
+    assert "Incorrect API key" not in message and "参数" not in message
+    assert "模型" in message and "重试" in message  # 仍然是用户看得懂、能操作的提示
+
+
+def test_the_underlying_detail_is_logged_with_secrets_redacted(caplog, monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", SECRET)
+    client = make_client(RaisingLLMClient(LLMError(PROVIDER_DETAILS[0] + " (sk-abcdef123456 / Bearer tok_987654)")))
+
+    with caplog.at_level(logging.WARNING):
+        chat(client)
+
+    assert "Incorrect API key provided" in caplog.text  # 排查需要的细节还在
+    assert SECRET not in caplog.text
+    assert "sk-abcdef123456" not in caplog.text and "tok_987654" not in caplog.text
+
+
+def test_an_error_object_in_the_provider_stream_reaches_the_user_only_as_a_friendly_message():
+    from app.llm import LLMConfig, OpenAICompatClient
+
+    body = f'data: {{"error": {{"message": "Incorrect API key provided: {SECRET}"}}}}\n\n'
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=body))
+    llm = OpenAICompatClient(LLMConfig(base_url="https://api.example.com", api_key=SECRET, model="m"), transport=transport)
+
+    events = chat(make_client(llm))
+
+    assert [name for name, _ in events] == ["error"]
+    assert SECRET not in events[0][1]["message"]
+    assert "Incorrect API key" not in events[0][1]["message"]

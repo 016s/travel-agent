@@ -18,6 +18,7 @@ from .itinerary import Itinerary
 from .agent import ItineraryUpdate, ToolActivity, run_agent
 from .llm import LLMClient, LLMConfig, LLMError, Message, OpenAICompatClient
 from .maps import AmapProvider, MapProvider
+from .httpdiag import redact
 from .store import ConversationStore
 from .weather import (
     AmapWeatherProvider,
@@ -99,6 +100,8 @@ class ChatRequest(BaseModel):
 
 def describe_model_error(exc: Exception) -> str:
     """把模型调用的异常转成用户看得懂、可操作的提示。不含 URL、密钥等上游细节。"""
+    if isinstance(exc, LLMError):
+        return "模型返回了错误或无法解析的内容,请稍后重试"
     if isinstance(exc, httpx.TimeoutException):
         return "模型响应超时,请稍后重试"
     if isinstance(exc, httpx.HTTPStatusError):
@@ -210,7 +213,11 @@ async def chat(
                         reply += event.text
                         yield sse("delta", {"text": event.text})
             except LLMError as e:
-                yield sse("error", {"message": str(e) or "模型返回了无法解析的内容"})
+                # 消息里是服务商的错误正文或模型的原始输出,可能回显 key:只记日志(脱敏),
+                # 给用户固定的提示
+                secrets = (os.environ.get("LLM_API_KEY"), os.environ.get("AMAP_API_KEY"))
+                logger.warning("模型返回错误或无法解析的内容:%s", redact(str(e), secrets))
+                yield sse("error", {"message": describe_model_error(e)})
                 return
             except Exception as e:
                 # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
