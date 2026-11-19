@@ -177,6 +177,20 @@ async def run_external(tool: ExternalTool, emit: Callable[[ToolActivity], None])
     return text
 
 
+def _keep_basic_facts(itinerary: Itinerary, current: Itinerary) -> Itinerary:
+    """同一趟行程里,模型这次漏写的基础信息(出发日期、人数、预算档位)沿用面板上已有的值。
+
+    长对话里模型容易"忘记"已经确定的信息,提交时留空,整体替换后面板上的就丢了。
+    模型明确写了新值就以新值为准;只补空缺,不覆盖。
+    """
+    fill = {
+        name: getattr(current, name)
+        for name in ("start_date", "travelers", "budget_level")
+        if getattr(itinerary, name) is None and getattr(current, name) is not None
+    }
+    return itinerary.model_copy(update=fill) if fill else itinerary
+
+
 def submit_itinerary(
     args: dict[str, Any],
     facts: TurnFacts,
@@ -192,9 +206,10 @@ def submit_itinerary(
         itinerary = Itinerary.model_validate(args)
     except ValidationError as e:
         return None, f"错误:行程参数不合法,请修正后重试。{e}"
-    carried = (
-        weather_by_date(current) if current and current.destination == itinerary.destination else {}
-    )
+    same_trip = current is not None and current.destination == itinerary.destination
+    if same_trip:
+        itinerary = _keep_basic_facts(itinerary, current)
+    carried = weather_by_date(current) if same_trip else {}
     itinerary = with_weather(itinerary, {**carried, **facts.weather})
     itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
     if not maps_available:

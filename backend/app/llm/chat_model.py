@@ -28,7 +28,57 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import PrivateAttr
 
 from .config import LLMConfig
-from .types import LLMError
+from .types import ContextLengthError, LLMError
+
+
+# 厂商报"超出上下文长度"的常见措辞(OpenAI 兼容服务大多沿用)。DeepSeek 的确切报错文字还没有
+# 实测过,所以多放几种;识别不出来时退回通用的"服务暂时不可用"提示,不会更糟。
+_CONTEXT_MARKERS = (
+    "context_length_exceeded",
+    "context length",
+    "context window",
+    "maximum context",
+    "too many tokens",
+    "token limit",
+    "tokens exceed",
+    "exceeds the limit",
+)
+
+
+def _is_context_overflow(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in _CONTEXT_MARKERS)
+
+
+def _error_text(body: Any) -> str:
+    """从厂商的错误响应体里取出能用来判断的文字(error.code 和 error.message)。"""
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        return f"{error.get('code') or ''} {error.get('message') or ''}"
+    return str(error or "")
+
+
+async def _check_status(resp: httpx.Response) -> None:
+    """状态码不是 2xx 时抛错。400/413 且响应体说的是上下文超限,抛 ContextLengthError;
+    其余原样抛 HTTPStatusError(调用方按状态码给提示)。流式响应要先把响应体读出来。"""
+    if not resp.is_error:
+        return
+    if resp.status_code in (400, 413):
+        await resp.aread()
+        try:
+            text = _error_text(resp.json())
+        except ValueError:
+            text = resp.text
+        if _is_context_overflow(text):
+            raise ContextLengthError("对话超出了模型的上下文长度")
+    resp.raise_for_status()
+
+
+def _raise_body_error(prefix: str, error: Any) -> None:
+    message = error.get("message") if isinstance(error, dict) else error
+    if _is_context_overflow(_error_text({"error": error})):
+        raise ContextLengthError("对话超出了模型的上下文长度")
+    raise LLMError(f"{prefix}: {message}")
 
 
 def _load_args(raw: str | None, tool_name: str) -> dict[str, Any]:
@@ -136,11 +186,10 @@ class OpenAICompatChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         resp = await self._http.post("/chat/completions", json=self._body(messages, False, kwargs))
-        resp.raise_for_status()
+        await _check_status(resp)
         payload = resp.json()
         if error := payload.get("error"):
-            message = error.get("message") if isinstance(error, dict) else error
-            raise LLMError(f"模型返回错误: {message}")
+            _raise_body_error("模型返回错误", error)
         choice = payload["choices"][0]
         msg = choice.get("message") or {}
         calls = [
@@ -176,7 +225,7 @@ class OpenAICompatChatModel(BaseChatModel):
         async with self._http.stream(
             "POST", "/chat/completions", json=self._body(messages, True, kwargs)
         ) as resp:
-            resp.raise_for_status()
+            await _check_status(resp)
             async for line in resp.aiter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -187,8 +236,7 @@ class OpenAICompatChatModel(BaseChatModel):
                     continue
                 payload = json.loads(data)
                 if error := payload.get("error"):
-                    message = error.get("message") if isinstance(error, dict) else error
-                    raise LLMError(f"流式响应中途出错: {message}")
+                    _raise_body_error("流式响应中途出错", error)
                 choices = payload.get("choices") or []
                 if not choices:
                     continue

@@ -83,6 +83,14 @@ LOOKUPS_EXHAUSTED_NOTICE = (
     "然后回复用户;没有查到的数据(天气、路程耗时)如实说明缺失。"
 )
 LOOKUPS_EXHAUSTED_RESULT = "错误:查询次数已用完,请直接提交行程。"
+HISTORY_TRIMMED_NOTICE = (
+    "更早的对话因为太长已经省略,你只看得到最近的部分。已确定的信息以上面的当前行程为准;"
+    "不要凭印象补充或编造被省略的内容(日期、人数、预算、偏好等),拿不准就向用户确认。"
+)
+# 送给模型的对话历史最多这么多字(只算消息正文)。按字数粗略估算,不依赖具体的分词器:
+# 中文一个字不到 1.5 个 token,5 万字约 7 万 token 以内,加上系统提示、行程和工具定义
+# (7 天行程约 1 万 token)也能放进 128K 的上下文。完整历史仍保存在会话里,只是不全部给模型。
+MAX_HISTORY_CHARS = 50_000
 
 
 class TextDelta(BaseModel):
@@ -99,6 +107,7 @@ class AgentState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     itinerary: Itinerary | None  # 请求带来的、面板上当前的行程;本轮提交的新行程不写回这里
     rounds: int  # 已经调用过模型的次数
+    history_trimmed: bool  # 更早的历史是否被省略了(提示模型别凭印象补全)
     # 本轮查到的事实,多次查询的结果合并起来
     weather: Annotated[dict[str, DayWeather], operator.or_]
     route_minutes: Annotated[set[int], operator.or_]
@@ -122,14 +131,41 @@ def _today_line() -> str:
     return f"今天是 {today.isoformat()}(星期{_WEEKDAYS[today.weekday()]});用户没说年份时按最近的将来日期理解。"
 
 
+def trim_history(
+    history: list[BaseMessage], max_chars: int = MAX_HISTORY_CHARS
+) -> tuple[list[BaseMessage], bool]:
+    """只留最近的消息,总字数不超过 max_chars;返回 (留下的消息, 是否省略了更早的)。
+
+    最新的一条总是保留(哪怕它自己就超过预算);留下的第一条一定是用户消息,
+    不从助手回复中间开始。
+    """
+    kept: list[BaseMessage] = []
+    used = 0
+    for message in reversed(history):
+        size = len(message.content) if isinstance(message.content, str) else 0
+        if kept and used + size > max_chars:
+            break
+        kept.append(message)
+        used += size
+    kept.reverse()
+    while len(kept) > 1 and kept[0].type != "human":
+        kept.pop(0)
+    return kept, len(kept) < len(history)
+
+
 def _system_prompt(
-    current: Itinerary | None, maps_available: bool = True, weather_available: bool = True
+    current: Itinerary | None,
+    maps_available: bool = True,
+    weather_available: bool = True,
+    history_trimmed: bool = False,
 ) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
     if not maps_available:
         base += f"\n{MAPS_UNAVAILABLE_NOTICE}"
     if not weather_available:
         base += f"\n{WEATHER_UNAVAILABLE_NOTICE}"
+    if history_trimmed:
+        base += f"\n{HISTORY_TRIMMED_NOTICE}"
     if current is None:
         return base
     return (
@@ -158,7 +194,12 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
         # 查询轮数用完的那一刻写进对话,之后每轮都带着它
         notice = [SystemMessage(LOOKUPS_EXHAUSTED_NOTICE)]
     system = SystemMessage(
-        _system_prompt(state.get("itinerary"), ctx.maps is not None, ctx.weather is not None)
+        _system_prompt(
+            state.get("itinerary"),
+            ctx.maps is not None,
+            ctx.weather is not None,
+            state.get("history_trimmed", False),
+        )
     )
     tools = _offered_tools(ctx, lookups_allowed=rounds < MAX_LOOKUP_ROUNDS)
     response = await ctx.model.bind_tools([t.model_dump() for t in tools]).ainvoke(
@@ -230,8 +271,9 @@ async def run_agent(
     weather: WeatherProvider | None = None,
     maps: MapProvider | None = None,
 ) -> AsyncIterator[AgentEvent]:
+    kept, trimmed = trim_history(history)
     stream = GRAPH.astream(
-        {"messages": history, "itinerary": current},
+        {"messages": kept, "itinerary": current, "history_trimmed": trimmed},
         context=AgentContext(model, weather, maps),
         config={"recursion_limit": RECURSION_LIMIT},
         stream_mode=["messages", "custom"],

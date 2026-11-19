@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from .itinerary import Itinerary
 from .agent import ItineraryUpdate, ToolActivity, run_agent
-from .llm import LLMConfig, LLMError, OpenAICompatChatModel
+from .llm import ContextLengthError, LLMConfig, LLMError, OpenAICompatChatModel
 from .maps import AmapProvider, MapProvider
 from .httpdiag import redact
 from .store import ConversationStore
@@ -109,6 +109,9 @@ class ChatRequest(BaseModel):
 
 def describe_model_error(exc: Exception) -> str:
     """把模型调用的异常转成用户看得懂、可操作的提示。不含 URL、密钥等上游细节。"""
+    if isinstance(exc, ContextLengthError):
+        # 重试没有用(同样的历史还会再失败),所以不说"稍后重试",而是告诉用户怎么继续
+        return "这段对话太长,超出了模型能处理的长度。你的行程已经保留,请从当前行程开启一个新对话继续"
     if isinstance(exc, LLMError):
         return "模型返回了错误或无法解析的内容,请稍后重试"
     if isinstance(exc, httpx.TimeoutException):
@@ -123,6 +126,14 @@ def describe_model_error(exc: Exception) -> str:
     if isinstance(exc, httpx.TransportError):
         return "无法连接模型服务,请检查网络后重试"
     return "模型调用失败,请稍后重试"
+
+
+def error_event(exc: Exception) -> str:
+    """错误事件。对话超出上下文时带 code,前端据此给出"从当前行程开启新对话"的入口。"""
+    data: dict[str, str] = {"message": describe_model_error(exc)}
+    if isinstance(exc, ContextLengthError):
+        data["code"] = "context_too_long"
+    return sse("error", data)
 
 
 def sse(event: str, data: dict) -> str:
@@ -228,12 +239,12 @@ async def chat(
                 # 给用户固定的提示
                 secrets = (os.environ.get("LLM_API_KEY"), os.environ.get("AMAP_API_KEY"))
                 logger.warning("模型返回错误或无法解析的内容:%s", redact(str(e), secrets))
-                yield sse("error", {"message": describe_model_error(e)})
+                yield error_event(e)
                 return
             except Exception as e:
                 # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
                 logger.exception("聊天流中途失败")
-                yield sse("error", {"message": describe_model_error(e)})
+                yield error_event(e)
                 return
         finally:
             # 无论正常结束、出错还是客户端中途断开,都保存已经产生的对话

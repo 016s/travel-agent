@@ -9,7 +9,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.llm import LLMConfig, LLMError
+from app.llm import ContextLengthError, LLMConfig, LLMError
 from app.llm.chat_model import OpenAICompatChatModel
 
 USER = [HumanMessage("hi")]
@@ -319,3 +319,51 @@ async def test_timeout_propagates_unchanged_on_both_paths():
 
 def test_the_api_key_does_not_appear_in_repr():
     assert "sk-x" not in repr(OpenAICompatChatModel(CONFIG))
+
+
+OVERFLOW_BODIES = [
+    {"error": {"message": "This model's maximum context length is 131072 tokens. However, you requested 140000 tokens", "type": "invalid_request_error"}},
+    {"error": {"code": "context_length_exceeded", "message": "too long"}},
+]
+
+
+@pytest.mark.parametrize("body", OVERFLOW_BODIES)
+@pytest.mark.parametrize("status", [400, 413])
+async def test_a_context_overflow_response_raises_context_length_error_on_both_paths(status, body):
+    model = model_returning(httpx.Response(status, json=body))
+
+    with pytest.raises(ContextLengthError) as blocking:
+        await model.ainvoke(USER)
+    with pytest.raises(ContextLengthError) as streaming:
+        await model.ainvoke(USER, stream=True)
+
+    # 上游的原文(可能带 key、URL)不进异常消息
+    assert "131072" not in str(blocking.value) and "131072" not in str(streaming.value)
+
+
+async def test_a_400_that_is_not_about_context_stays_an_http_status_error():
+    model = model_returning(httpx.Response(400, json={"error": {"message": "Invalid parameter: temperature"}}))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await model.ainvoke(USER)
+    with pytest.raises(httpx.HTTPStatusError):
+        await model.ainvoke(USER, stream=True)
+
+
+async def test_a_400_with_a_non_json_body_stays_an_http_status_error():
+    model = model_returning(httpx.Response(400, text="Bad Request"))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await model.ainvoke(USER)
+    with pytest.raises(httpx.HTTPStatusError):
+        await model.ainvoke(USER, stream=True)
+
+
+async def test_a_context_overflow_reported_inside_a_200_body_or_stream_is_also_detected():
+    in_body = model_returning(httpx.Response(200, json={"error": {"message": "maximum context length exceeded"}}))
+    in_stream = model_returning(sse(delta(content="部分"), {"error": {"message": "maximum context length exceeded"}}))
+
+    with pytest.raises(ContextLengthError):
+        await in_body.ainvoke(USER)
+    with pytest.raises(ContextLengthError):
+        await collect(in_stream)

@@ -9,6 +9,10 @@ class LLMError(Exception):
     """模型返回了无法解析的内容,或流中途报错。"""
 
 
+class ContextLengthError(LLMError):
+    """对话超出了模型的上下文长度。重试没有用:同样的历史还会再失败。消息不含上游原文。"""
+
+
 class ToolSpec(BaseModel):
     """提供给模型的工具:名字、说明和参数的 JSON Schema。bind_tools 时转成 OpenAI 函数格式。"""
 
