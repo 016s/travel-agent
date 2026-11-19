@@ -10,7 +10,7 @@ import httpx
 
 from .httpdiag import describe_http_error
 from .llm import ToolSpec
-from .maps import AmapProvider, MapError
+from .maps import AmapProvider, MapError, NoCoverageError
 
 logger = logging.getLogger(__name__)
 
@@ -204,14 +204,12 @@ class AmapWeatherProvider:
         start = _parse_date(start_date)
         requested = [(start + timedelta(days=i)).isoformat() for i in range(days)]
         try:
-            geo = await self._amap.get("/v3/geocode/geo", {"address": city})
-            geocodes = geo.get("geocodes") or []
-            adcode = geocodes[0].get("adcode") if geocodes else None
-            if not isinstance(adcode, str) or not adcode:
-                raise WeatherNotCovered(f"「{city}」不在高德天气覆盖范围内(仅中国大陆)")
+            located = await self._amap.locate_city(city)
             data = await self._amap.get(
-                "/v3/weather/weatherInfo", {"city": adcode, "extensions": "all"}
+                "/v3/weather/weatherInfo", {"city": located.adcode, "extensions": "all"}
             )
+        except NoCoverageError:
+            raise WeatherNotCovered(f"「{city}」不在高德天气覆盖范围内(仅中国大陆)") from None
         except MapError:
             raise WeatherError("高德天气暂时不可用") from None
         try:
@@ -235,7 +233,7 @@ class AmapWeatherProvider:
             raise WeatherError(limit)
         have = {f.date for f in found}
         return Forecast(
-            place=geocodes[0].get("formatted_address") or city,
+            place=located.address,
             days=found,
             unavailable=[d for d in requested if d not in have],
             source="高德天气",

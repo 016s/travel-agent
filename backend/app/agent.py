@@ -2,6 +2,7 @@
 并把工具结果回传给模型,直到模型给出最终文字回复。"""
 
 import logging
+from datetime import date
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -46,7 +47,14 @@ SYSTEM_PROMPT = (
     "用户更正假设时,调用工具提交更新后的行程,同步修改 assumptions(已被用户确认或更正的假设可以移除)。"
 )
 
-MAX_TOOL_ROUNDS = 5
+# 查询(天气、景点、路线)最多用这么多轮;之后只允许提交行程并回复,否则模型可能把轮数
+# 全花在查询上,用户既看不到行程也得不到总结。多出来的 2 轮:提交行程 + 文字回复。
+MAX_LOOKUP_ROUNDS = 6
+MAX_TOOL_ROUNDS = MAX_LOOKUP_ROUNDS + 2
+LOOKUPS_EXHAUSTED_NOTICE = (
+    "查询次数已用完,不要再查询。请基于已经查到的信息,立即调用 update_itinerary 提交完整行程,"
+    "然后回复用户;没有查到的数据(天气、路程耗时)如实说明缺失。"
+)
 
 
 class ItineraryUpdate(BaseModel):
@@ -183,11 +191,21 @@ def _run_tool(
     return ItineraryUpdate(itinerary=with_weather(itinerary, {**carried, **fetched})), "行程已更新"
 
 
+_WEEKDAYS = "一二三四五六日"
+
+
+def _today_line() -> str:
+    """模型不知道当前日期,用户说"11月20号""下周三"时没法确定年份和具体日子。"""
+    today = date.today()
+    return f"今天是 {today.isoformat()}(星期{_WEEKDAYS[today.weekday()]});用户没说年份时按最近的将来日期理解。"
+
+
 def _system_prompt(current: Itinerary | None) -> str:
+    base = f"{_today_line()}\n{SYSTEM_PROMPT}"
     if current is None:
-        return SYSTEM_PROMPT
+        return base
     return (
-        f"{SYSTEM_PROMPT}\n\n"
+        f"{base}\n\n"
         "当前行程(用户面板上正在显示的内容,修改时在此基础上调整,未被要求改动的部分保持不变):\n"
         f"{current.model_dump_json(exclude_none=True)}"
     )
@@ -207,9 +225,12 @@ async def run_agent(
         *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if maps else []),
     ]
     fetched: dict[str, DayWeather] = {}  # 本轮 get_weather 查到的预报,日期 -> 天气
-    for _ in range(MAX_TOOL_ROUNDS):
+    for round_index in range(MAX_TOOL_ROUNDS):
+        lookups_allowed = round_index < MAX_LOOKUP_ROUNDS
+        if round_index == MAX_LOOKUP_ROUNDS:
+            messages.append(Message(role="system", content=LOOKUPS_EXHAUSTED_NOTICE))
         response: LLMResponse | None = None
-        async for event in llm.stream(messages, tools):
+        async for event in llm.stream(messages, tools if lookups_allowed else [UPDATE_ITINERARY_TOOL]):
             if isinstance(event, TextDelta):
                 yield event
             else:
@@ -220,6 +241,11 @@ async def run_agent(
             Message(role="assistant", content=response.content, tool_calls=response.tool_calls)
         )
         for call in response.tool_calls:
+            if not lookups_allowed and call.name != UPDATE_ITINERARY_TOOL.name:
+                messages.append(
+                    Message(role="tool", content="错误:查询次数已用完,请直接提交行程。", tool_call_id=call.id)
+                )
+                continue
             external = _external_tool(call, weather, maps, fetched)
             if external is not None:
                 result = ""

@@ -44,7 +44,9 @@ def amap_handler(*, mainland: bool = True, status: int = 200):
                 json={
                     "status": "1",
                     "count": "1",
-                    "geocodes": [{"adcode": "510100", "formatted_address": "四川省成都市"}],
+                    "geocodes": [
+                        {"adcode": "510100", "formatted_address": "四川省成都市", "level": "市", "location": "104.066,30.572"}
+                    ],
                 },
             )
         assert path.endswith("/weather/weatherInfo")

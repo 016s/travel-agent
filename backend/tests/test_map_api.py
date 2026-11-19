@@ -7,7 +7,18 @@ from app.maps import AmapProvider
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 from test_itinerary_api import ITINERARY, post_chat, tool_call_response
 
-CITY_GEOCODE = {"status": "1", "count": "1", "geocodes": [{"location": "104.066,30.572", "country": "中国"}]}
+CITY_GEOCODE = {
+    "status": "1",
+    "count": "1",
+    "geocodes": [
+        {
+            "formatted_address": "四川省成都市",
+            "level": "市",
+            "adcode": "510100",
+            "location": "104.066,30.572",
+        }
+    ],
+}
 NO_GEOCODE = {"status": "1", "count": "0", "geocodes": []}
 POIS = {
     "status": "1",
