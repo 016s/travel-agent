@@ -228,3 +228,95 @@ def test_requests_to_amap_are_spaced_out_to_stay_under_the_per_second_quota():
     assert len(stamps) == 4  # 每个城市:定位 + 搜索
     gaps = [b - a for a, b in zip(stamps, stamps[1:])]
     assert min(gaps) >= 0.08
+
+
+def poi(name: str, adcode: str) -> dict:
+    return {"name": name, "address": "某街", "location": "1,1", "type": "风景名胜", "adcode": adcode}
+
+
+class PlaceStub(AmapStub):
+    """景点搜索返回指定的 POI(带 adcode)。"""
+
+    def __init__(self, geocodes: dict[str, list[dict]], pois: list[dict]) -> None:
+        super().__init__(geocodes)
+        self.pois = pois
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/place/text"):
+            self.requests.append(request)
+            return httpx.Response(200, json={"status": "1", "pois": self.pois})
+        if request.url.path.endswith("/direction/transit/integrated"):
+            self.requests.append(request)
+            return httpx.Response(
+                200, json={"status": "1", "route": {"transits": [{"distance": "5200", "duration": "1260"}]}}
+            )
+        return super().__call__(request)
+
+
+TAIPEI = geo("台湾省台北市", "市", "710100")
+
+
+def test_places_found_outside_the_searched_region_are_not_passed_off_as_map_data():
+    # 高德没有台湾的兴趣点数据,搜台北会回退成北京的结果
+    stub = PlaceStub({"台北": [TAIPEI]}, [poi("故宫博物院", "110101"), poi("雍和宫", "110101")])
+    amap, weather = build(stub)
+
+    events, fake = chat([search("台北"), "好"], amap, weather)
+
+    result = fake.calls[1][-1].content
+    assert "故宫博物院" not in result and "雍和宫" not in result
+    assert "无实时地图数据" in result and "no_map_data" in result
+    assert tool_events(events)[-1]["status"] == "done"
+
+
+def test_only_places_inside_the_searched_region_are_kept():
+    stub = PlaceStub(
+        {"成都": [geo("四川省成都市", "市")]},
+        [poi("宽窄巷子", "510105"), poi("故宫博物院", "110101"), poi("武侯祠", "510107")],
+    )
+    amap, weather = build(stub)
+
+    _, fake = chat([search("成都"), "好"], amap, weather)
+
+    result = fake.calls[1][-1].content
+    assert "宽窄巷子" in result and "武侯祠" in result
+    assert "故宫博物院" not in result
+
+
+def test_a_district_search_keeps_places_in_the_whole_parent_city():
+    stub = PlaceStub(
+        {"都江堰": [geo("四川省成都市都江堰市", "区县", "510181")]},
+        [poi("都江堰景区", "510181"), poi("宽窄巷子", "510105")],
+    )
+    amap, weather = build(stub)
+
+    _, fake = chat([search("都江堰"), "好"], amap, weather)
+
+    assert "都江堰景区" in fake.calls[1][-1].content
+
+
+def test_hong_kong_places_are_kept():
+    stub = PlaceStub({"香港": [geo("香港特别行政区", "省", "810000")]}, [poi("维多利亚港", "810005")])
+    amap, weather = build(stub)
+
+    _, fake = chat([search("香港"), "好"], amap, weather)
+
+    assert "维多利亚港" in fake.calls[1][-1].content
+
+
+def test_route_endpoints_found_outside_the_region_are_rejected():
+    stub = PlaceStub(
+        {
+            "台北": [TAIPEI],
+            "故宫": [geo("北京市东城区故宫博物院", "兴趣点", "110101")],
+            "圆山": [geo("台北市圆山", "兴趣点", "710101")],
+        },
+        [],
+    )
+    amap, weather = build(stub)
+
+    events, fake = chat([call("get_route", {"city": "台北", "origin": "故宫", "destination": "圆山"}), "好"], amap, weather)
+
+    assert tool_events(events)[-1]["status"] == "error"
+    assert "找不到地点" in fake.calls[1][-1].content
+    assert stub.count("/direction/transit/integrated") == 0

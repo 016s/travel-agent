@@ -120,6 +120,16 @@ class CityLocation:
     location: str  # "经度,纬度"
     adcode: str
     address: str  # 实际解析到的地点,如 "四川省成都市"
+    level: str = "市"
+
+    @property
+    def region_prefix(self) -> str:
+        """区域内地点的 adcode 都以它开头:省/直辖市取前 2 位,市和区县取前 4 位(区县可查整个市)。"""
+        return self.adcode[:2] if self.level == "省" else self.adcode[:4]
+
+    def contains(self, adcode: object) -> bool:
+        """地点的 adcode 是否在这个区域内。没有 adcode 时无法判断,按在区域内处理。"""
+        return not isinstance(adcode, str) or not adcode or adcode.startswith(self.region_prefix)
 
 
 class AmapProvider:
@@ -193,27 +203,35 @@ class AmapProvider:
             location=first["location"],
             adcode=adcode,
             address=first.get("formatted_address") or city,
+            level=first["level"],
         )
         self._cities[city] = located
         return located
 
-    async def _locate_place(self, city: str, name: str) -> str:
-        """返回城市内某个地点(景点、地标)的坐标。"""
-        if (city, name) in self._places:
-            return self._places[(city, name)]
-        data = await self.get("/v3/geocode/geo", {"address": name, "city": city})
+    async def _locate_place(self, city: CityLocation, name: str) -> str:
+        """返回城市内某个地点(景点、地标)的坐标;解析到别的区域的同名地点视为找不到。"""
+        key = (city.adcode, name)
+        if key in self._places:
+            return self._places[key]
+        data = await self.get("/v3/geocode/geo", {"address": name, "city": city.adcode})
         geocodes = data.get("geocodes") or []
-        if not geocodes:
+        if not geocodes or not city.contains(geocodes[0].get("adcode")):
             raise MapError(f"找不到地点「{name}」")
-        self._places[(city, name)] = geocodes[0]["location"]
+        self._places[key] = geocodes[0]["location"]
         return geocodes[0]["location"]
 
     async def search_places(self, city: str, keyword: str) -> list[Place]:
-        await self.locate_city(city)
+        located = await self.locate_city(city)
         data = await self.get(
             "/v5/place/text",
             {"keywords": keyword, "region": city, "city_limit": "true", "page_size": 8},
         )
+        pois = data.get("pois") or []
+        # 高德没有台湾等地区的兴趣点数据,会悄悄回退成别处的结果(搜台北返回北京的故宫),
+        # 只保留真正在所查区域内的;全都不在,说明这个区域没有地图数据
+        inside = [p for p in pois if located.contains(p.get("adcode"))]
+        if pois and not inside:
+            raise NoCoverageError(city)
         return [
             Place(
                 name=p.get("name", ""),
@@ -221,13 +239,13 @@ class AmapProvider:
                 category=str(p.get("type", "")).split(";")[0],
                 location=p.get("location", ""),
             )
-            for p in data.get("pois") or []
+            for p in inside
         ]
 
     async def route(self, city: str, origin: str, destination: str, mode: Mode) -> Route:
-        await self.locate_city(city)  # 先确认城市在覆盖范围内
-        o = await self._locate_place(city, origin)
-        d = await self._locate_place(city, destination)
+        located = await self.locate_city(city)  # 先确认城市在覆盖范围内
+        o = await self._locate_place(located, origin)
+        d = await self._locate_place(located, destination)
         params = {"origin": o, "destination": d}
         try:
             if mode == "transit":
