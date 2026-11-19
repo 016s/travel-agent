@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from pydantic import BaseModel
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
-DEFAULT_MODEL = "deepseek-chat"
+DEFAULT_MODEL = "deepseek-flash"
 
 
 class LLMConfig(BaseModel):

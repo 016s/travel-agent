@@ -82,7 +82,7 @@ async def test_defaults_to_deepseek_and_empty_env_falls_back():
 
     (req,) = captured
     assert str(req.url) == "https://api.deepseek.com/chat/completions"
-    assert json.loads(req.content)["model"] == "deepseek-chat"
+    assert json.loads(req.content)["model"] == "deepseek-flash"
 
 
 def test_missing_api_key_is_an_error():
