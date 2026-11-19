@@ -8,7 +8,8 @@ import httpx
 
 from .llm import ToolSpec
 
-MAX_FORECAST_DAYS = 16  # Open-Meteo 免费接口的预报上限
+MAX_FORECAST_DAYS = 16  # Open-Meteo 免费接口的预报上限:从今天起共 16 天(含今天)
+OUT_OF_RANGE_TEXT = f"该日期超出可查询的预报范围(未来 {MAX_FORECAST_DAYS} 天内)"
 
 
 class WeatherError(Exception):
@@ -24,8 +25,15 @@ class DayForecast:
     precipitation_probability: int | None
 
 
+@dataclass
+class Forecast:
+    days: list[DayForecast]
+    # 请求了但超出预报窗口、因此没有数据的日期
+    unavailable: list[str]
+
+
 class WeatherProvider(Protocol):
-    async def forecast(self, city: str, start_date: str | None, days: int) -> list[DayForecast]: ...
+    async def forecast(self, city: str, start_date: str | None, days: int) -> Forecast: ...
 
 
 GET_WEATHER_TOOL = ToolSpec(
@@ -60,10 +68,10 @@ def describe_weather_code(code: int | None) -> str:
     return _WMO.get(code, "未知") if code is not None else "未知"
 
 
-def format_forecast(city: str, forecasts: list[DayForecast]) -> str:
+def format_forecast(city: str, forecast: Forecast) -> str:
     """给模型看的预报文本,每天一行。"""
     lines = [f"{city}天气预报(数据来源:Open-Meteo):"]
-    for f in forecasts:
+    for f in forecast.days:
         temp = ""
         if f.temp_min is not None and f.temp_max is not None:
             temp = f",{f.temp_min:.0f}~{f.temp_max:.0f}℃"
@@ -73,6 +81,11 @@ def format_forecast(city: str, forecasts: list[DayForecast]) -> str:
             else ""
         )
         lines.append(f"{f.date}:{f.summary}{temp}{rain}")
+    if forecast.unavailable:
+        lines.append(
+            f"以下日期没有天气数据({OUT_OF_RANGE_TEXT}):{'、'.join(forecast.unavailable)}。"
+            "这些天的 weather 留空,并在回复里告诉用户晚些再查。"
+        )
     return "\n".join(lines)
 
 
@@ -91,19 +104,26 @@ class OpenMeteoProvider:
         except (httpx.HTTPError, ValueError) as e:
             raise WeatherError("天气服务暂时不可用") from e
 
-    async def forecast(self, city: str, start_date: str | None, days: int) -> list[DayForecast]:
+    async def forecast(self, city: str, start_date: str | None, days: int) -> Forecast:
         days = max(1, min(days, MAX_FORECAST_DAYS))
+        try:
+            start = date.fromisoformat(start_date) if start_date else date.today()
+        except ValueError as e:
+            raise WeatherError(f"日期格式不对:{start_date}") from e
+        last_available = date.today() + timedelta(days=MAX_FORECAST_DAYS - 1)
+        if start > last_available:
+            raise WeatherError(OUT_OF_RANGE_TEXT)  # 不再请求接口:它只会返回 400
+        requested_end = start + timedelta(days=days - 1)
+        end = min(requested_end, last_available)
+        unavailable = [
+            (end + timedelta(days=i)).isoformat() for i in range(1, (requested_end - end).days + 1)
+        ]
         geo = await self._get_json(
             self.GEOCODING_URL, {"name": city, "count": 1, "language": "zh", "format": "json"}
         )
         results = geo.get("results") or []
         if not results:
             raise WeatherError(f"找不到城市「{city}」")
-        try:
-            start = date.fromisoformat(start_date) if start_date else date.today()
-        except ValueError as e:
-            raise WeatherError(f"日期格式不对:{start_date}") from e
-        end = start + timedelta(days=days - 1)
         data = await self._get_json(
             self.FORECAST_URL,
             {
@@ -117,15 +137,17 @@ class OpenMeteoProvider:
         )
         try:
             daily = data["daily"]
-            return [
+            rain = daily.get("precipitation_probability_max") or [None] * len(daily["time"])
+            days_forecast = [
                 DayForecast(
                     date=d,
                     summary=describe_weather_code(daily["weather_code"][i]),
                     temp_min=daily["temperature_2m_min"][i],
                     temp_max=daily["temperature_2m_max"][i],
-                    precipitation_probability=daily.get("precipitation_probability_max", [None] * len(daily["time"]))[i],
+                    precipitation_probability=rain[i],
                 )
                 for i, d in enumerate(daily["time"])
             ]
+            return Forecast(days=days_forecast, unavailable=unavailable)
         except (KeyError, IndexError, TypeError) as e:
             raise WeatherError("天气服务返回了无法解析的数据") from e

@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import httpx
 
 from app.llm import FakeLLMClient, LLMResponse, ToolCall
@@ -144,3 +146,58 @@ def test_each_day_of_the_itinerary_can_carry_weather_from_weather_service():
         "precipitation_probability": 20,
         "source": "weather",
     }
+
+
+OUT_OF_RANGE = "该日期超出可查询的预报范围(未来 16 天内)"
+
+
+def in_days(n: int) -> str:
+    return (date.today() + timedelta(days=n)).isoformat()
+
+
+def forecast_requests(seen: list[httpx.Request]) -> list[httpx.Request]:
+    return [r for r in seen if "geocoding" not in r.url.host]
+
+
+def test_date_beyond_forecast_window_is_reported_without_calling_the_forecast_api():
+    provider, seen = mock_weather()
+    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": in_days(20), "days": 3}), "还查不到"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "error"
+    tool_message = fake.calls[1][-1].content
+    assert OUT_OF_RANGE in tool_message
+    assert "暂时不可用" not in tool_message
+    assert "缺少成都的天气数据" in tool_message
+    assert forecast_requests(seen) == []
+
+
+def test_last_day_of_the_window_is_still_queried():
+    provider, seen = mock_weather()
+    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": in_days(15), "days": 1}), "好"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "done"
+    assert forecast_requests(seen)[0].url.params["end_date"] == in_days(15)
+
+
+def test_range_partly_beyond_the_window_is_truncated_and_the_gap_is_stated():
+    provider, seen = mock_weather()
+    fake = FakeLLMClient([weather_call({"city": "成都", "start_date": in_days(14), "days": 4}), "只能查到前两天"])
+    client = make_client(fake)
+    setup_weather(provider)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert [e for e in events if e[0] == "tool"][-1][1]["status"] == "done"
+    request = forecast_requests(seen)[0]
+    assert request.url.params["start_date"] == in_days(14)
+    assert request.url.params["end_date"] == in_days(15)
+    tool_message = fake.calls[1][-1].content
+    assert in_days(16) in tool_message and OUT_OF_RANGE in tool_message
