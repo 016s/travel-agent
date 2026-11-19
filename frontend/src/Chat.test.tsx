@@ -309,3 +309,56 @@ test('空对话的提示里说明目前只规划国内行程', () => {
 
   expect(screen.getByText(/只规划国内行程/)).toBeInTheDocument()
 })
+
+const CONTEXT_TOO_LONG =
+  'event: error\ndata: {"message":"这段对话太长,超出了模型能处理的长度。你的行程已经保留,请从当前行程开启一个新对话继续","code":"context_too_long"}\n\n'
+
+test('对话超出模型上下文时,显示提示和"从当前行程开启新对话"入口,点击后交出当前行程', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([CONTEXT_TOO_LONG])))
+  const onStartFromItinerary = vi.fn()
+  const itinerary = { destination: '成都', assumptions: [], days: [] }
+
+  render(<Chat initialItinerary={itinerary} onStartFromItinerary={onStartFromItinerary} />)
+  await userEvent.type(screen.getByRole('textbox'), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('这段对话太长')
+  await userEvent.click(screen.getByRole('button', { name: '从当前行程开启新对话' }))
+  expect(onStartFromItinerary).toHaveBeenCalledWith(itinerary)
+})
+
+test('普通错误不显示"开启新对话"入口(重试有用时不该引导用户放弃当前对话)', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(sseResponse(['event: error\ndata: {"message":"上游中断"}\n\n'])),
+  )
+
+  render(<Chat onStartFromItinerary={vi.fn()} />)
+  await userEvent.type(screen.getByRole('textbox'), '你好')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('上游中断')
+  expect(screen.queryByRole('button', { name: '从当前行程开启新对话' })).not.toBeInTheDocument()
+})
+
+test('下一次发送会清掉上一次的错误和"开启新对话"入口', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(sseResponse([CONTEXT_TOO_LONG]))
+      .mockResolvedValueOnce(
+        sseResponse(['event: delta\ndata: {"text":"好"}\n\nevent: done\ndata: {}\n\n']),
+      ),
+  )
+
+  render(<Chat onStartFromItinerary={vi.fn()} />)
+  await userEvent.type(screen.getByRole('textbox'), '一')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByRole('button', { name: '从当前行程开启新对话' })
+  await userEvent.type(screen.getByRole('textbox'), '二')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByText('好')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '从当前行程开启新对话' })).not.toBeInTheDocument()
+})

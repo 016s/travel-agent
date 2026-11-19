@@ -17,6 +17,8 @@ type Props = {
   onConversationCreated?: (id: string) => void
   /** 一轮对话结束(成功或失败)后调用,后端已经保存了对话 */
   onSaved?: () => void
+  /** 对话太长、超出模型上下文时,用户选择带着当前行程开启新对话 */
+  onStartFromItinerary?: (itinerary: Itinerary | null) => void
 }
 
 function appendToLast(messages: ChatMessage[], delta: string): ChatMessage[] {
@@ -40,12 +42,15 @@ export default function Chat({
   initialItinerary = null,
   onConversationCreated,
   onSaved,
+  onStartFromItinerary,
 }: Props) {
   const [convId, setConvId] = useState<string | null>(conversationId)
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 对话超出模型上下文:重试没有用,要引导用户带着行程开新对话
+  const [contextTooLong, setContextTooLong] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
   const streamRef = useRef<HTMLDivElement>(null)
@@ -79,6 +84,7 @@ export default function Chat({
     setMessages(history)
     setInput('')
     setError(null)
+    setContextTooLong(false)
     setSending(true)
 
     // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
@@ -132,7 +138,9 @@ export default function Chat({
             setToolActivity(status === 'running' ? label : null)
           } else if (event === 'error') {
             finished = true
-            setError((data as { message: string }).message)
+            const { message, code } = data as { message: string; code?: string }
+            setError(message)
+            setContextTooLong(code === 'context_too_long')
           } else if (event === 'done') {
             finished = true
           }
@@ -211,6 +219,15 @@ export default function Chat({
           )}
         </div>
         {error && <p role="alert">{error}</p>}
+        {error && contextTooLong && onStartFromItinerary && (
+          <button
+            type="button"
+            className="chat-recover"
+            onClick={() => onStartFromItinerary(itinerary)}
+          >
+            从当前行程开启新对话
+          </button>
+        )}
         <form className="composer" ref={formRef} onSubmit={send}>
           <textarea
             ref={inputRef}

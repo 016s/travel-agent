@@ -379,3 +379,37 @@ test('localStorage 不可用时主题仍能切换', async () => {
 
   expect(document.documentElement.dataset.theme).toBe('light')
 })
+
+test('对话太长时点"从当前行程开启新对话":清空对话但保留行程,首次发送新建会话并带上行程', async () => {
+  let chats = 0
+  const { calls } = mockBackend([CHENGDU, XIAN], () => {
+    chats += 1
+    if (chats === 1) {
+      return new Response(
+        'event: error\ndata: {"message":"这段对话太长,超出了模型能处理的长度。你的行程已经保留,请从当前行程开启一个新对话继续","code":"context_too_long"}\n\n',
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+      )
+    }
+    return sseDone('收到', 'new1')
+  })
+  render(<App />)
+  const history = await screen.findByRole('navigation', { name: '历史行程' })
+  await userEvent.click(await within(history).findByRole('button', { name: /^想去成都玩三天/ }))
+  await screen.findByText('已为你安排成都行程')
+  await userEvent.type(screen.getByRole('textbox'), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  await userEvent.click(await screen.findByRole('button', { name: '从当前行程开启新对话' }))
+
+  expect(screen.queryByText('已为你安排成都行程')).not.toBeInTheDocument() // 旧对话清空了
+  expect(screen.getByRole('heading', { name: '成都行程' })).toBeInTheDocument() // 行程还在
+  await userEvent.type(screen.getByRole('textbox'), '第二天轻松点')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('收到')
+
+  const second = calls.filter((c) => c.path === '/api/chat')[1]
+  expect(second.body.messages).toEqual([{ role: 'user', content: '第二天轻松点' }])
+  expect(second.body.conversation_id).toBeUndefined()
+  expect(second.body.create_conversation).toBe(true)
+  expect(second.body.itinerary.destination).toBe('成都')
+})

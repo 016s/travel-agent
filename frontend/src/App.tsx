@@ -10,6 +10,7 @@ import {
 } from './conversations'
 import type { Conversation, ConversationSummary } from './conversations'
 import History from './History'
+import type { Itinerary } from './itinerary'
 import ThemeToggle from './ThemeToggle'
 
 const SIDEBAR_KEY = 'travel-agent:sidebar-open'
@@ -51,8 +52,9 @@ function saveActiveId(id: string | null): void {
   }
 }
 
-/** 当前打开的会话。key 只在"打开/新建"时变化,让 Chat 整体重置;聊天中途创建会话不会重置它。 */
-type Session = { key: number; conversation: Conversation | null }
+/** 当前打开的会话。key 只在"打开/新建"时变化,让 Chat 整体重置;聊天中途创建会话不会重置它。
+ * seedItinerary:对话太长时"从当前行程开启新对话",新会话带着的行程(没有已保存的会话)。 */
+type Session = { key: number; conversation: Conversation | null; seedItinerary?: Itinerary | null }
 
 export default function App() {
   // null = 列表还没加载完,侧栏显示"加载中",避免先闪一下"还没有历史行程"
@@ -127,6 +129,13 @@ export default function App() {
     setSession((s) => ({ key: s.key + 1, conversation: null }))
   }
 
+  /** 对话太长:丢掉旧对话,只带着当前行程开一个新会话(首次发送时由后端新建并保存)。 */
+  function startFromItinerary(itinerary: Itinerary | null) {
+    setError(null)
+    setActiveId(null)
+    setSession((s) => ({ key: s.key + 1, conversation: null, seedItinerary: itinerary }))
+  }
+
   async function remove(id: string) {
     try {
       await deleteConversation(id)
@@ -193,11 +202,12 @@ export default function App() {
           key={session.key}
           conversationId={session.conversation?.id ?? null}
           initialMessages={session.conversation?.messages}
-          initialItinerary={session.conversation?.itinerary ?? null}
+          initialItinerary={session.conversation?.itinerary ?? session.seedItinerary ?? null}
           onConversationCreated={(id) => {
             if (currentKey.current === session.key) setActiveId(id)
           }}
           onSaved={refresh}
+          onStartFromItinerary={startFromItinerary}
         />
       </div>
     </main>
