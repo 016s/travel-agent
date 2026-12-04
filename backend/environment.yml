@@ -8,8 +8,10 @@ dependencies:
       # 运行依赖
       - fastapi>=0.163.1
       - httpx>=0.28.1
-      # agent 编排:LangGraph 的状态图;langchain-core 提供消息、聊天模型和工具的基类
+      # agent 编排:LangGraph 的状态图;langchain-core 提供消息、聊天模型和工具的基类;
+      # langchain-deepseek 提供 ChatDeepSeek(只接 DeepSeek,内部继承 langchain-openai 的实现)
       - langchain-core>=1.8.3
+      - langchain-deepseek>=1.2.1
       - langgraph>=1.2.23
       - mcp>=2.3.0
       - python-dotenv>=1.0.0

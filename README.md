@@ -81,7 +81,7 @@ graph TD;
     tools -.轮数用完.-> stop;
 ```
 
-- 模型:`app/llm/chat_model.py` 的 `OpenAICompatChatModel`,靠 `LLM_BASE_URL` 等配置切换 OpenAI 兼容的厂商。
+- 模型:`app/llm/model.py` 的 `build_chat_model`,用 LangChain 的 `ChatDeepSeek`(只接 DeepSeek);传输、工具调用分片、错误类型交给 `langchain-deepseek`。取舍见 [ADR-0004](docs/adr/0004-chatdeepseek-model-layer.md)。
 - 工具的执行逻辑在 `app/tools.py`;提交行程时,每天的天气和路程耗时由服务端按本轮查到的数据填写或校验,不信任模型转抄。
 - 会话历史仍由前端每轮完整发送、由 `ConversationStore` 保存,没有用 LangGraph 的 checkpointer。取舍见 [ADR-0002](docs/adr/0002-langgraph-agent-runtime.md)。
 

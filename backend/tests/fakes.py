@@ -66,21 +66,30 @@ class ScriptedChatModel(BaseChatModel):
                 continue
             if part.content:
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part.content))
-            yield ChatGenerationChunk(
-                message=AIMessageChunk(
-                    content="",
-                    tool_call_chunks=[
-                        tool_call_chunk(
-                            name=c["name"],
-                            args=json.dumps(c["args"], ensure_ascii=False),
-                            id=c["id"],
-                            index=i,
-                        )
-                        for i, c in enumerate(part.tool_calls)
-                    ],
-                    chunk_position="last",
+            if part.invalid_tool_calls:
+                # 参数不合法(通常是被截断)的调用:真实模型把它们放在 invalid_tool_calls 里
+                yield ChatGenerationChunk(
+                    message=AIMessageChunk(
+                        content="", invalid_tool_calls=part.invalid_tool_calls, chunk_position="last"
+                    )
                 )
-            )
+            if part.tool_calls:
+                yield ChatGenerationChunk(
+                    message=AIMessageChunk(
+                        content="",
+                        tool_call_chunks=[
+                            tool_call_chunk(
+                                name=c["name"],
+                                args=json.dumps(c["args"], ensure_ascii=False),
+                                id=c["id"],
+                                index=i,
+                            )
+                            for i, c in enumerate(part.tool_calls)
+                        ],
+                        chunk_position="last",
+                        response_metadata=part.response_metadata,
+                    )
+                )
 
 
 def tool_reply(*calls: tuple[str, str, dict], content: str = "") -> AIMessage:

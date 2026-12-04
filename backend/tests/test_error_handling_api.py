@@ -1,15 +1,19 @@
 import logging
 
 import httpx
+import openai
 import pytest
 
-from app.llm import LLMConfig, LLMError, OpenAICompatChatModel
+from app.llm import LLMError
 
 from fakes import ScriptedChatModel
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 
 SECRET = "sk-super-secret-key"
+REQUEST = httpx.Request(
+    "POST", "https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {SECRET}"}
+)
 
 
 def raising_model(exc: Exception) -> ScriptedChatModel:
@@ -17,11 +21,14 @@ def raising_model(exc: Exception) -> ScriptedChatModel:
     return ScriptedChatModel([exc, "恢复了"])
 
 
-def status_error(code: int) -> httpx.HTTPStatusError:
-    request = httpx.Request(
-        "POST", "https://api.example.com/chat/completions", headers={"Authorization": f"Bearer {SECRET}"}
-    )
-    return httpx.HTTPStatusError(f"{code} for {request.url}", request=request, response=httpx.Response(code, request=request))
+def status_error(cls, code: int, detail: str = "upstream said no"):
+    """SDK 的状态码异常:openai.APIStatusError 的子类,带 status_code 和响应体。"""
+    message = f"Error code: {code} - {detail}"
+    return cls(message, response=httpx.Response(code, request=REQUEST), body={"error": {"message": detail}})
+
+
+def overflow_error(detail: str):
+    return status_error(openai.BadRequestError, 400, detail)
 
 
 def chat(client, text="你好"):
@@ -31,11 +38,12 @@ def chat(client, text="你好"):
 @pytest.mark.parametrize(
     "exc, expected",
     [
-        (httpx.ReadTimeout(f"timed out Bearer {SECRET}"), "超时"),
-        (httpx.ConnectError(f"connection refused {SECRET}"), "无法连接"),
-        (status_error(401), "API Key"),
-        (status_error(429), "请求太频繁"),
-        (status_error(500), "暂时不可用"),
+        (openai.APITimeoutError(request=REQUEST), "超时"),
+        (openai.APIConnectionError(message=f"connection refused {SECRET}", request=REQUEST), "无法连接"),
+        (status_error(openai.AuthenticationError, 401), "API Key"),
+        (status_error(openai.PermissionDeniedError, 403), "API Key"),
+        (status_error(openai.RateLimitError, 429), "请求太频繁"),
+        (status_error(openai.InternalServerError, 500), "暂时不可用"),
     ],
 )
 def test_model_failures_become_readable_error_events_without_secrets(exc, expected):
@@ -47,11 +55,24 @@ def test_model_failures_become_readable_error_events_without_secrets(exc, expect
     message = events[0][1]["message"]
     assert expected in message
     assert SECRET not in message
-    assert "api.example.com" not in message
+    assert "api.deepseek.com" not in message
+    assert "code" not in events[0][1]  # 只有上下文超限才带 code
+
+
+def test_a_real_context_overflow_gets_the_context_too_long_code():
+    exc = overflow_error("This model's maximum context length is 131072 tokens. However, you requested 140000 tokens")
+    client = make_client(raising_model(exc))
+
+    events = chat(client)
+
+    assert [name for name, _ in events] == ["error"]
+    assert events[0][1]["code"] == "context_too_long"
+    # 上游原文(可能带 key、URL)不进给用户的消息
+    assert "131072" not in events[0][1]["message"]
 
 
 def test_conversation_can_continue_after_a_model_error():
-    client = make_client(raising_model(httpx.ReadTimeout("timed out")))
+    client = make_client(raising_model(openai.APITimeoutError(request=REQUEST)))
 
     first = chat(client)
     second = chat(client)
@@ -61,7 +82,7 @@ def test_conversation_can_continue_after_a_model_error():
 
 
 def test_error_event_keeps_text_already_streamed_and_has_no_done():
-    events = chat(make_client(ScriptedChatModel([["前半句", httpx.ReadTimeout("timed out")]])))
+    events = chat(make_client(ScriptedChatModel([["前半句", openai.APITimeoutError(request=REQUEST)]])))
 
     assert [name for name, _ in events] == ["delta", "error"]
     assert "超时" in events[1][1]["message"]
@@ -69,8 +90,7 @@ def test_error_event_keeps_text_already_streamed_and_has_no_done():
 
 PROVIDER_DETAILS = [
     f"模型返回错误: Incorrect API key provided: {SECRET}",
-    f"流式响应中途出错: Incorrect API key provided: {SECRET}",
-    f"工具 update_itinerary 的参数不是合法 JSON(可能被截断): '{{\"destination\": \"{SECRET}'",
+    f"工具 update_itinerary 的参数不完整或不是合法 JSON: '{{\"destination\": \"{SECRET}'",
 ]
 
 
@@ -97,15 +117,3 @@ def test_the_underlying_detail_is_logged_with_secrets_redacted(caplog, monkeypat
     assert "Incorrect API key provided" in caplog.text  # 排查需要的细节还在
     assert SECRET not in caplog.text
     assert "sk-abcdef123456" not in caplog.text and "tok_987654" not in caplog.text
-
-
-def test_an_error_object_in_the_provider_stream_reaches_the_user_only_as_a_friendly_message():
-    body = f'data: {{"error": {{"message": "Incorrect API key provided: {SECRET}"}}}}\n\n'
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=body))
-    llm = OpenAICompatChatModel(LLMConfig(base_url="https://api.example.com", api_key=SECRET, model="m"), transport=transport)
-
-    events = chat(make_client(llm))
-
-    assert [name for name, _ in events] == ["error"]
-    assert SECRET not in events[0][1]["message"]
-    assert "Incorrect API key" not in events[0][1]["message"]

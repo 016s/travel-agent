@@ -1,49 +1,76 @@
-"""OpenAICompatChatModel 的线路测试:请求怎么发、响应怎么解析、厂商怪癖、错误怎么传出。
+"""build_chat_model 的线路测试:请求怎么发、响应怎么解析、错误怎么识别。
 
+模型现在是 langchain-deepseek 的 ChatDeepSeek(内部即 langchain-openai 的实现),厂商怪癖由它处理;
+这里只钉住本项目依赖的约定:chat/completions、Bearer 认证、工具调用和工具结果的消息格式、流式分片。
 不访问任何服务,用 httpx.MockTransport 模拟厂商。
 """
 
 import json
 
 import httpx
+import openai
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.llm import ContextLengthError, LLMConfig, LLMError
-from app.llm.chat_model import OpenAICompatChatModel
+from app.llm import LLMConfig, build_chat_model, is_context_overflow
 
 USER = [HumanMessage("hi")]
 CONFIG = LLMConfig(base_url="https://example.com/v1", api_key="sk-x", model="m1")
-PLAIN_REPLY = {"choices": [{"message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}]}
+
+PLAIN_REPLY = {
+    "id": "1",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "m1",
+    "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}],
+}
+
+TOOL = {
+    "name": "search",
+    "description": "搜索景点",
+    "parameters": {"type": "object", "properties": {"q": {"type": "string"}}},
+}
+TOOL_AS_OPENAI = {"type": "function", "function": TOOL}
 
 
-def model_returning(response: httpx.Response) -> OpenAICompatChatModel:
-    return OpenAICompatChatModel(CONFIG, transport=httpx.MockTransport(lambda request: response))
+def model_for(handler):
+    """让 ChatDeepSeek 用假传输层发请求:不连真实服务。"""
+    return build_chat_model(CONFIG, http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
-def capturing_model(config: LLMConfig = CONFIG) -> tuple[OpenAICompatChatModel, list[httpx.Request]]:
+def model_returning(response: httpx.Response):
+    return model_for(lambda request: response)
+
+
+def capturing_model(config: LLMConfig = CONFIG):
     captured: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.append(request)
         return httpx.Response(200, json=PLAIN_REPLY)
 
-    return OpenAICompatChatModel(config, transport=httpx.MockTransport(handler)), captured
+    model = build_chat_model(config, http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    return model, captured
 
 
 def sse(*chunks: dict | str) -> httpx.Response:
     body = "".join(
-        f"data: {c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)}\n\n"
-        for c in chunks
+        f"data: {c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)}\n\n" for c in chunks
     )
     return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
 
 
-def delta(**fields) -> dict:
-    return {"choices": [{"delta": fields}]}
+def chunk(delta: dict, finish_reason: str | None = None) -> dict:
+    return {
+        "id": "1",
+        "object": "chat.completion.chunk",
+        "created": 0,
+        "model": "m1",
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+    }
 
 
-async def collect(model: OpenAICompatChatModel):
+async def collect(model) -> tuple[list[str], AIMessage]:
     """文字分片列表 + 汇总后的最终消息(astream 的分片相加就是完整回复)。"""
     chunks = [c async for c in model.astream(USER)]
     final = chunks[0]
@@ -92,16 +119,8 @@ def test_missing_api_key_is_an_error():
 
 async def test_tools_and_tool_messages_are_serialized():
     model, captured = capturing_model()
-    tool = {
-        "type": "function",
-        "function": {
-            "name": "search",
-            "description": "搜索景点",
-            "parameters": {"type": "object", "properties": {"q": {"type": "string"}}},
-        },
-    }
 
-    await model.bind_tools([tool]).ainvoke(
+    await model.bind_tools([TOOL]).ainvoke(
         [
             HumanMessage("找景点"),
             AIMessage("", tool_calls=[{"id": "c1", "name": "search", "args": {"q": "杭州"}}]),
@@ -110,7 +129,7 @@ async def test_tools_and_tool_messages_are_serialized():
     )
 
     body = json.loads(captured[0].content)
-    assert body["tools"] == [tool]
+    assert body["tools"] == [TOOL_AS_OPENAI]
     assert body["messages"][1] == {
         "role": "assistant",
         "content": None,
@@ -126,16 +145,11 @@ async def test_tools_and_tool_messages_are_serialized():
 
 
 async def test_plain_reply_is_parsed():
-    model = model_returning(
-        httpx.Response(
-            200,
-            json={"choices": [{"message": {"role": "assistant", "content": "你好"}, "finish_reason": "stop"}]},
-        )
-    )
+    model = model_returning(httpx.Response(200, json=PLAIN_REPLY))
 
     message = await model.ainvoke(USER)
 
-    assert (message.content, message.tool_calls) == ("你好", [])
+    assert (message.content, message.tool_calls) == ("hi", [])
     assert message.response_metadata["finish_reason"] == "stop"
 
 
@@ -144,8 +158,13 @@ async def test_tool_call_reply_is_parsed():
         httpx.Response(
             200,
             json={
+                "id": "1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "m1",
                 "choices": [
                     {
+                        "index": 0,
                         "message": {
                             "role": "assistant",
                             "content": None,
@@ -159,7 +178,7 @@ async def test_tool_call_reply_is_parsed():
                         },
                         "finish_reason": "tool_calls",
                     }
-                ]
+                ],
             },
         )
     )
@@ -174,9 +193,9 @@ async def test_tool_call_reply_is_parsed():
 async def test_stream_yields_text_deltas_then_final_response():
     model = model_returning(
         sse(
-            delta(content="你"),
-            delta(content="好"),
-            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            chunk({"content": "你"}),
+            chunk({"content": "好"}),
+            chunk({}, finish_reason="stop"),
             "[DONE]",
         )
     )
@@ -191,10 +210,10 @@ async def test_stream_yields_text_deltas_then_final_response():
 async def test_stream_merges_tool_call_fragments():
     model = model_returning(
         sse(
-            delta(tool_calls=[{"index": 0, "id": "c1", "function": {"name": "search", "arguments": '{"q":'}}]),
-            delta(tool_calls=[{"index": 0, "function": {"arguments": ' "西湖"}'}}]),
-            delta(tool_calls=[{"index": 1, "id": "c2", "function": {"name": "weather", "arguments": "{}"}}]),
-            {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+            chunk({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "search", "arguments": '{"q":'}}]}),
+            chunk({"tool_calls": [{"index": 0, "function": {"arguments": ' "西湖"}'}}]}),
+            chunk({"tool_calls": [{"index": 1, "id": "c2", "function": {"name": "weather", "arguments": "{}"}}]}),
+            chunk({}, finish_reason="tool_calls"),
             "[DONE]",
         )
     )
@@ -205,165 +224,65 @@ async def test_stream_merges_tool_call_fragments():
     assert calls_of(final) == [("c1", "search", {"q": "西湖"}), ("c2", "weather", {})]
     assert final.invalid_tool_calls == []
     assert final.response_metadata["finish_reason"] == "tool_calls"
-    # ainvoke(stream=True) 走同一条流,结果是完整的 AIMessage
-    message = await model.ainvoke(USER, stream=True)
-    assert type(message) is AIMessage and calls_of(message) == calls_of(final)
 
 
-async def test_malformed_tool_arguments_raise():
-    model = model_returning(
-        httpx.Response(
-            200,
-            json={
-                "choices": [
-                    {
-                        "message": {
-                            "tool_calls": [
-                                {"id": "c1", "function": {"name": "search", "arguments": '{"q": "杭'}}
-                            ]
-                        },
-                        "finish_reason": "length",
-                    }
-                ]
-            },
-        )
-    )
+async def test_truncated_tool_arguments_are_repaired_and_flagged_by_finish_reason():
+    """实测行为:被截断的参数会被 LangChain 悄悄补齐成"看起来合法"的调用,invalid_tool_calls 是空的。
 
-    with pytest.raises(LLMError, match="search"):
-        await model.ainvoke(USER)
-
-
-async def test_truncated_streamed_tool_arguments_raise():
-    # 截断的参数不能被 LangChain 悄悄"修好"成 invalid_tool_calls,必须报错
+    所以 agent 不能靠 invalid_tool_calls 判断截断,只能靠 finish_reason=length(见 agent.call_model)。
+    """
     model = model_returning(
         sse(
-            delta(tool_calls=[{"index": 0, "id": "c1", "function": {"name": "search", "arguments": '{"q": "杭'}}]),
-            "[DONE]",
-        )
-    )
-
-    with pytest.raises(LLMError, match="search"):
-        await collect(model)
-    with pytest.raises(LLMError, match="search"):
-        await model.ainvoke(USER, stream=True)
-
-
-async def test_error_payload_in_stream_raises():
-    model = model_returning(
-        sse(delta(content="部分"), {"error": {"message": "overloaded", "type": "server_error"}})
-    )
-
-    with pytest.raises(LLMError, match="overloaded"):
-        await collect(model)
-
-
-async def test_stream_tool_name_repeated_in_every_fragment_is_not_duplicated():
-    model = model_returning(
-        sse(
-            delta(tool_calls=[{"index": 0, "id": "c1", "function": {"name": "search", "arguments": '{"q":'}}]),
-            delta(tool_calls=[{"index": 0, "function": {"name": "search", "arguments": ' "西湖"}'}}]),
+            chunk({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "search", "arguments": '{"q": "杭'}}]}),
+            chunk({}, finish_reason="length"),
             "[DONE]",
         )
     )
 
     _, final = await collect(model)
 
-    assert calls_of(final) == [("c1", "search", {"q": "西湖"})]
+    assert calls_of(final) == [("c1", "search", {"q": "杭"})]  # 残值,不是模型原本想给的内容
+    assert final.invalid_tool_calls == []
+    assert final.response_metadata["finish_reason"] == "length"
 
 
-async def test_stream_parallel_tool_calls_without_index_are_kept_separate():
+async def test_error_status_raises_the_sdk_exception():
     model = model_returning(
-        sse(
-            delta(tool_calls=[{"id": "c1", "function": {"name": "search", "arguments": '{"q":'}}]),
-            delta(tool_calls=[{"function": {"arguments": ' "西湖"}'}}]),
-            delta(tool_calls=[{"id": "c2", "function": {"name": "weather", "arguments": "{}"}}]),
-            "[DONE]",
-        )
+        httpx.Response(401, json={"error": {"message": "Incorrect API key provided", "type": "invalid_request_error"}})
     )
 
-    _, final = await collect(model)
-
-    assert calls_of(final) == [("c1", "search", {"q": "西湖"}), ("c2", "weather", {})]
-
-
-async def test_error_body_with_http_200_raises_llm_error():
-    model = model_returning(httpx.Response(200, json={"error": {"message": "quota exceeded"}}))
-
-    with pytest.raises(LLMError, match="quota exceeded"):
+    with pytest.raises(openai.AuthenticationError):
         await model.ainvoke(USER)
-
-
-@pytest.mark.parametrize("status", [401, 429, 500])
-async def test_http_status_errors_propagate_unchanged_on_both_paths(status):
-    model = model_returning(httpx.Response(status, json={"error": {"message": "x"}}))
-
-    with pytest.raises(httpx.HTTPStatusError) as blocking:
-        await model.ainvoke(USER)
-    with pytest.raises(httpx.HTTPStatusError) as streaming:
-        await model.ainvoke(USER, stream=True)
-
-    assert blocking.value.response.status_code == streaming.value.response.status_code == status
-
-
-async def test_timeout_propagates_unchanged_on_both_paths():
-    def boom(request: httpx.Request):
-        raise httpx.ReadTimeout("timed out", request=request)
-
-    model = OpenAICompatChatModel(CONFIG, transport=httpx.MockTransport(boom))
-
-    with pytest.raises(httpx.ReadTimeout):
-        await model.ainvoke(USER)
-    with pytest.raises(httpx.ReadTimeout):
-        await model.ainvoke(USER, stream=True)
 
 
 def test_the_api_key_does_not_appear_in_repr():
-    assert "sk-x" not in repr(OpenAICompatChatModel(CONFIG))
+    # ChatDeepSeek 用 SecretStr 存密钥
+    assert "sk-x" not in repr(build_chat_model(CONFIG))
 
 
-OVERFLOW_BODIES = [
-    {"error": {"message": "This model's maximum context length is 131072 tokens. However, you requested 140000 tokens", "type": "invalid_request_error"}},
-    {"error": {"code": "context_length_exceeded", "message": "too long"}},
+OVERFLOW_MESSAGES = [
+    "This model's maximum context length is 131072 tokens. However, you requested 140000 tokens",
+    "Error code: 400 - context_length_exceeded: too long",
+    "tokens exceed the limit",
 ]
 
 
-@pytest.mark.parametrize("body", OVERFLOW_BODIES)
-@pytest.mark.parametrize("status", [400, 413])
-async def test_a_context_overflow_response_raises_context_length_error_on_both_paths(status, body):
-    model = model_returning(httpx.Response(status, json=body))
+@pytest.mark.parametrize("message", OVERFLOW_MESSAGES)
+def test_context_overflow_is_recognised_in_an_sdk_error(message):
+    request = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    exc = openai.BadRequestError(
+        message, response=httpx.Response(400, request=request), body={"error": {"message": message}}
+    )
 
-    with pytest.raises(ContextLengthError) as blocking:
-        await model.ainvoke(USER)
-    with pytest.raises(ContextLengthError) as streaming:
-        await model.ainvoke(USER, stream=True)
-
-    # 上游的原文(可能带 key、URL)不进异常消息
-    assert "131072" not in str(blocking.value) and "131072" not in str(streaming.value)
+    assert is_context_overflow(exc)
 
 
-async def test_a_400_that_is_not_about_context_stays_an_http_status_error():
-    model = model_returning(httpx.Response(400, json={"error": {"message": "Invalid parameter: temperature"}}))
+def test_an_ordinary_400_is_not_context_overflow():
+    request = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    exc = openai.BadRequestError(
+        "Invalid parameter: temperature",
+        response=httpx.Response(400, request=request),
+        body={"error": {"message": "Invalid parameter: temperature"}},
+    )
 
-    with pytest.raises(httpx.HTTPStatusError):
-        await model.ainvoke(USER)
-    with pytest.raises(httpx.HTTPStatusError):
-        await model.ainvoke(USER, stream=True)
-
-
-async def test_a_400_with_a_non_json_body_stays_an_http_status_error():
-    model = model_returning(httpx.Response(400, text="Bad Request"))
-
-    with pytest.raises(httpx.HTTPStatusError):
-        await model.ainvoke(USER)
-    with pytest.raises(httpx.HTTPStatusError):
-        await model.ainvoke(USER, stream=True)
-
-
-async def test_a_context_overflow_reported_inside_a_200_body_or_stream_is_also_detected():
-    in_body = model_returning(httpx.Response(200, json={"error": {"message": "maximum context length exceeded"}}))
-    in_stream = model_returning(sse(delta(content="部分"), {"error": {"message": "maximum context length exceeded"}}))
-
-    with pytest.raises(ContextLengthError):
-        await in_body.ainvoke(USER)
-    with pytest.raises(ContextLengthError):
-        await collect(in_stream)
+    assert not is_context_overflow(exc)

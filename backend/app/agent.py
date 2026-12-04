@@ -205,6 +205,14 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
     response = await ctx.model.bind_tools([t.model_dump() for t in tools]).ainvoke(
         [system, *state["messages"], *notice]
     )
+    # 工具调用的参数必须完整。LangChain 会把被截断的 JSON 悄悄补齐成"看起来合法"的参数
+    # (parse_partial_json),补出来的调用会带着残缺的数据执行,比报错更糟。区分不了补过的参数,
+    # 所以按信号判断:finish_reason=length 说明输出被截断,这时的工具调用一律不可信
+    truncated = response.response_metadata.get("finish_reason") == "length"
+    if response.invalid_tool_calls or (truncated and response.tool_calls):
+        broken = [*(c.get("name") or "?" for c in response.invalid_tool_calls)]
+        broken += [c["name"] for c in response.tool_calls] if truncated else []
+        raise LLMError(f"模型返回的工具调用参数不完整(输出可能被截断):{'、'.join(dict.fromkeys(broken))}")
     return {"messages": [*notice, response], "rounds": rounds + 1}
 
 

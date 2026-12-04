@@ -7,7 +7,7 @@ from typing import Literal
 import logging
 from pathlib import Path
 
-import httpx
+import openai
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,7 +18,13 @@ from pydantic import BaseModel, Field
 
 from .itinerary import Itinerary
 from .agent import ItineraryUpdate, ToolActivity, run_agent
-from .llm import ContextLengthError, LLMConfig, LLMError, OpenAICompatChatModel
+from .llm import (
+    ContextLengthError,
+    LLMConfig,
+    LLMError,
+    build_chat_model,
+    is_context_overflow,
+)
 from .maps import AmapProvider, MapProvider
 from .httpdiag import redact
 from .store import ConversationStore
@@ -49,12 +55,19 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+_model: BaseChatModel | None = None
+
+
 def get_chat_model() -> BaseChatModel:
-    try:
-        config = LLMConfig.from_env(os.environ)
-    except ValueError as e:
-        raise HTTPException(status_code=503, detail=f"模型未配置:{e}") from e
-    return OpenAICompatChatModel(config)
+    """模型在整个进程里只造一次:ChatDeepSeek 持有一个 HTTP 连接池,每个请求造一个会漏连接。"""
+    global _model
+    if _model is None:
+        try:
+            config = LLMConfig.from_env(os.environ)
+        except ValueError as e:
+            raise HTTPException(status_code=503, detail=f"模型未配置:{e}") from e
+        _model = build_chat_model(config)
+    return _model
 
 
 _weather: WeatherProvider | None = None
@@ -107,31 +120,36 @@ class ChatRequest(BaseModel):
     create_conversation: bool = False
 
 
+def is_context_exceeded(exc: Exception) -> bool:
+    """对话是否超出了模型的上下文长度。真实调用抛的是 SDK 异常,靠错误文字识别。"""
+    return isinstance(exc, ContextLengthError) or is_context_overflow(exc)
+
+
 def describe_model_error(exc: Exception) -> str:
     """把模型调用的异常转成用户看得懂、可操作的提示。不含 URL、密钥等上游细节。"""
-    if isinstance(exc, ContextLengthError):
+    if is_context_exceeded(exc):
         # 重试没有用(同样的历史还会再失败),所以不说"稍后重试",而是告诉用户怎么继续
         return "这段对话太长,超出了模型能处理的长度。你的行程已经保留,请从当前行程开启一个新对话继续"
     if isinstance(exc, LLMError):
         return "模型返回了错误或无法解析的内容,请稍后重试"
-    if isinstance(exc, httpx.TimeoutException):
+    # 异常类型按"具体到笼统"的顺序判断:APITimeoutError 是 APIConnectionError 的子类
+    if isinstance(exc, openai.APITimeoutError):
         return "模型响应超时,请稍后重试"
-    if isinstance(exc, httpx.HTTPStatusError):
-        status = exc.response.status_code
-        if status in (401, 403):
-            return "模型服务认证失败,请检查后端配置的 API Key"
-        if status == 429:
-            return "请求太频繁或额度不足,请稍后重试"
-        return "模型服务暂时不可用,请稍后重试"
-    if isinstance(exc, httpx.TransportError):
+    if isinstance(exc, openai.APIConnectionError):
         return "无法连接模型服务,请检查网络后重试"
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        return "模型服务认证失败,请检查后端配置的 API Key"
+    if isinstance(exc, openai.RateLimitError):
+        return "请求太频繁或额度不足,请稍后重试"
+    if isinstance(exc, openai.APIError):
+        return "模型服务暂时不可用,请稍后重试"
     return "模型调用失败,请稍后重试"
 
 
 def error_event(exc: Exception) -> str:
     """错误事件。对话超出上下文时带 code,前端据此给出"从当前行程开启新对话"的入口。"""
     data: dict[str, str] = {"message": describe_model_error(exc)}
-    if isinstance(exc, ContextLengthError):
+    if is_context_exceeded(exc):
         data["code"] = "context_too_long"
     return sse("error", data)
 

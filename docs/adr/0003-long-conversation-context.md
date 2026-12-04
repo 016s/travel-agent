@@ -6,6 +6,9 @@ status: accepted
 
 对应工单 #13。之前前端每轮发送完整历史,后端原样交给模型,没有截断,也没有对"超出上下文"的专门处理。
 
+> 模型层后来从手写实现换成了 `ChatDeepSeek`(见 [ADR-0004](0004-chatdeepseek-model-layer.md)):
+> 超限报错的识别位置变了(SDK 异常 + 关键词匹配),但 `code: "context_too_long"` 的对外契约和本文的截断策略不变。
+
 ## 模型的上下文上限
 
 - 来源:DeepSeek 官方文档(2026-11-19 通过搜索摘要读到,没能直接打开原文页面)。当前文档列的是 V4 系列,上下文 1M(list-models 示例 `context_window` 1048576,`max_output_tokens` 393216),输入加输出合计受上下文长度限制。默认模型名已改为 `deepseek-flash`(该 ID 来自同一份文档的 list-models 示例)。

@@ -3,6 +3,8 @@
 都从 /api/chat 进入,和其他测试一样不访问任何服务。
 """
 
+from langchain_core.messages import AIMessage
+
 from app.agent import MAX_LOOKUP_ROUNDS, MAX_TOOL_ROUNDS
 
 from fakes import DAY1, FakeWeather, ScriptedChatModel, tool_reply
@@ -91,3 +93,23 @@ def test_the_turn_ends_after_the_last_round_even_if_the_model_keeps_calling_tool
     assert len(fake.calls) == MAX_TOOL_ROUNDS  # 没有第 MAX_TOOL_ROUNDS + 1 次模型调用
     assert "error" not in [name for name, _ in events]
     assert events[-1] == ("done", {})
+
+
+def test_a_truncated_tool_call_is_a_clear_error_instead_of_an_empty_reply():
+    """输出被截断时工具参数是残的(LangChain 还会把它补成合法 JSON),不能拿去执行。
+
+    call_model 靠 finish_reason=length 识别,报一条用户看得懂的错误,而不是静默提交一份残缺行程。
+    """
+    truncated = AIMessage(
+        "",
+        tool_calls=[{"id": "u1", "name": "update_itinerary", "args": {"destination": "成"}, "type": "tool_call"}],
+        response_metadata={"finish_reason": "length"},
+    )
+    fake = ScriptedChatModel([truncated])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert [name for name, _ in events] == ["error"]  # 没有 itinerary:坏调用没有执行
+    assert "模型" in events[0][1]["message"] and "重试" in events[0][1]["message"]
+    assert len(fake.calls) == 1  # 没有带着坏调用再进一轮
