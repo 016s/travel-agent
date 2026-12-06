@@ -1,10 +1,11 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import Chat from './Chat'
 
 afterEach(() => {
+  localStorage.clear() // 草稿存在 localStorage 里,不能在测试之间串
   vi.unstubAllGlobals()
 })
 
@@ -695,4 +696,91 @@ test('助手回复期间同步按钮不可点', async () => {
 
   finish()
   await screen.findByRole('button', { name: '编辑 宽窄巷子' })
+})
+
+// ---------- 刷新不丢改动 / 模型失败不吞改动 ----------
+
+test('改了行程还没同步就刷新页面:改动还在,仍是未同步,仍可点同步', async () => {
+  const props = { conversationId: 'c1', initialMessages: savedHistory, initialItinerary: draft as never }
+  const first = render(<Chat {...props} />)
+  await editFirstPlace('人民公园')
+  first.unmount() // 刷新页面:组件整个重建,数据重新按服务端存的版本载入
+
+  render(<Chat {...props} />)
+  expect(screen.getByText('人民公园')).toBeInTheDocument()
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同步' })).toBeEnabled()
+})
+
+test('同步成功后再刷新:不会把已经同步过的改动当成未同步', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    sseResponse([
+      'event: delta\ndata: {"text":"收到"}\n\n',
+      'event: synced\ndata: {}\n\n',
+      'event: done\ndata: {}\n\n',
+    ]),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  const props = { conversationId: 'c1', initialMessages: savedHistory, initialItinerary: draft as never }
+  const first = render(<Chat {...props} />)
+  await editFirstPlace('人民公园')
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+  await screen.findByText(/已同步/)
+  await waitFor(() => expect(screen.queryByText('有未同步的改动')).toBeNull())
+  const synced = JSON.parse(fetchMock.mock.calls[0][1].body).itinerary
+  first.unmount()
+
+  // 刷新后服务端存的已经是同步过的版本
+  render(<Chat {...props} initialItinerary={synced} />)
+  expect(screen.getByText('人民公园')).toBeInTheDocument()
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+  expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
+})
+
+test('点同步但模型失败:改动没有被吞掉,仍是未同步,可以重试', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      sseResponse(['event: error\ndata: {"message":"模型调用失败,请稍后重试"}\n\n']),
+    )
+    .mockResolvedValueOnce(
+      sseResponse(['event: delta\ndata: {"text":"收到"}\n\nevent: synced\ndata: {}\n\nevent: done\ndata: {}\n\n']),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('模型调用失败')
+  expect(screen.getByText('人民公园')).toBeInTheDocument() // 面板上的改动还在
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同步' })).toBeEnabled()
+  expect(screen.queryByText(/已同步/)).toBeNull()
+
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+  expect(await screen.findByText(/已同步/)).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByText('有未同步的改动')).toBeNull())
+})
+
+test('带着改动发消息但模型失败:改动仍是未同步,下一次发送会再带上', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(sseResponse(['event: error\ndata: {"message":"模型调用失败,请稍后重试"}\n\n']))
+    .mockResolvedValueOnce(sseResponse(['event: delta\ndata: {"text":"好"}\n\nevent: done\ndata: {}\n\n']))
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('模型调用失败')
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '再试一次')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('好')
+  const body = JSON.parse(fetchMock.mock.calls[1][1].body)
+  expect(body.itinerary.days[0].items[0].place).toBe('人民公园')
 })

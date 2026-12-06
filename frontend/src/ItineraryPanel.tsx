@@ -313,8 +313,9 @@ export default function ItineraryPanel({
           {unsynced && <span className="unsynced">有未同步的改动</span>}
           <button
             type="button"
-            className="btn btn-tool"
-            title="让助手知道你在面板里的改动"
+            // 复用主按钮的两套颜色:有改动可点时醒目,没有改动时变灰,一眼看出能不能点
+            className="btn btn-tool btn-primary"
+            title={unsynced ? '让助手知道你在面板里的改动' : '没有未同步的改动'}
             disabled={!unsynced || !onSync}
             onClick={onSync}
           >

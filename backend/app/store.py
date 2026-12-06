@@ -105,6 +105,10 @@ class ConversationStore:
             Path(self._path).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as conn:
             conn.executescript(_SCHEMA)
+            # 后加的列:老数据库里没有,补上(新数据库也走这里)
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)")}
+            if "agent_itinerary" not in columns:
+                conn.execute("ALTER TABLE conversations ADD COLUMN agent_itinerary TEXT")
 
     @contextmanager
     def _session(self) -> Iterator[sqlite3.Connection]:
@@ -151,10 +155,12 @@ class ConversationStore:
         )
 
     def save(self, conv_id: str, messages: list[dict], itinerary: dict | None) -> bool:
-        """整体替换会话的消息和当前行程;会话不存在时返回 False。"""
+        """整体替换会话的消息和当前行程;会话不存在时返回 False。
+        不改"助手知道的行程"(见 mark_informed),只是在它还没记过时把旧的当前行程记下来。"""
         with self._session() as conn:
             cur = conn.execute(
-                "UPDATE conversations SET itinerary = ?, updated_at = ?,"
+                "UPDATE conversations SET agent_itinerary = COALESCE(agent_itinerary, itinerary),"
+                " itinerary = ?, updated_at = ?,"
                 " title = COALESCE(?, title) WHERE id = ?",
                 (
                     json.dumps(itinerary, ensure_ascii=False) if itinerary else None,
@@ -173,13 +179,33 @@ class ConversationStore:
             return True
 
     def save_itinerary(self, conv_id: str, itinerary: dict) -> bool:
-        """只保存当前行程(同步用):不动消息和标题。会话不存在时返回 False。"""
+        """只保存当前行程(同步用):不动消息和标题。会话不存在时返回 False。
+        落库不等于助手知道了:"助手知道的行程"要等模型成功回复后才更新(mark_informed)。"""
         with self._session() as conn:
             cur = conn.execute(
-                "UPDATE conversations SET itinerary = ?, updated_at = ? WHERE id = ?",
+                "UPDATE conversations SET agent_itinerary = COALESCE(agent_itinerary, itinerary),"
+                " itinerary = ?, updated_at = ? WHERE id = ?",
                 (json.dumps(itinerary, ensure_ascii=False), _now(), conv_id),
             )
             return cur.rowcount > 0
+
+    def agent_itinerary(self, conv_id: str) -> dict | None:
+        """助手最近一次确实知道的行程:对比用户改动的基准。没记过(老数据)时用当前行程。"""
+        with self._session() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(agent_itinerary, itinerary) AS known FROM conversations WHERE id = ?",
+                (conv_id,),
+            ).fetchone()
+        return json.loads(row["known"]) if row and row["known"] else None
+
+    def mark_informed(self, conv_id: str, itinerary: dict | None) -> None:
+        """模型成功回复之后调用:助手现在知道的就是这份行程。模型失败时不调用,
+        这样用户的改动下次还会被当成"没告诉过助手"。"""
+        with self._session() as conn:
+            conn.execute(
+                "UPDATE conversations SET agent_itinerary = ? WHERE id = ?",
+                (json.dumps(itinerary, ensure_ascii=False) if itinerary else None, conv_id),
+            )
 
     def list(self) -> list[Conversation]:
         """按最近更新倒序,只含摘要(不带消息和行程)。"""

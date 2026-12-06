@@ -31,6 +31,31 @@ function withNote(notes: Note[], note: Note): Note[] {
   )
 }
 
+/** 还没同步的改动存在浏览器里:刷新页面后按"改完还没同步"的样子恢复。每个会话一份 */
+const draftKey = (conversationId: string) => `travel-agent:draft:${conversationId}`
+
+function saveDraft(conversationId: string, draft: Itinerary | null): void {
+  try {
+    if (draft) localStorage.setItem(draftKey(conversationId), JSON.stringify(draft))
+    else localStorage.removeItem(draftKey(conversationId))
+  } catch {
+    // 存不了就只在本次页面内生效
+  }
+}
+
+/** 取出这个会话没同步的草稿;没有、读不出来、或和服务端存的一样(没有改动)时返回 null */
+function loadDraft(conversationId: string | null, saved: Itinerary | null): Itinerary | null {
+  if (!conversationId) return null
+  try {
+    const raw = localStorage.getItem(draftKey(conversationId))
+    if (!raw) return null
+    const draft = parseItinerary(JSON.parse(raw))
+    return JSON.stringify(draft) === JSON.stringify(saved) ? null : draft
+  } catch {
+    return null
+  }
+}
+
 function appendToLast(messages: ChatMessage[], delta: string): ChatMessage[] {
   const last = messages[messages.length - 1]
   return [...messages.slice(0, -1), { ...last, content: last.content + delta }]
@@ -63,7 +88,10 @@ export default function Chat({
   // 对话超出模型上下文:重试没有用,要引导用户带着行程开新对话
   const [contextTooLong, setContextTooLong] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
-  const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
+  // 刷新页面时先拿服务端存的行程,再看有没有没同步的草稿盖上去
+  const [itinerary, setItinerary] = useState<Itinerary | null>(
+    () => loadDraft(conversationId, initialItinerary) ?? initialItinerary,
+  )
   const [notes, setNotes] = useState<Note[]>(initialNotes)
   // 对话里的系统提示行:「已记住:……」「已同步:……」。只是界面提示,不属于对话内容,
   // 所以不放进 messages(messages 会发给后端、存进会话)。after 是它出现在第几条消息之后
@@ -73,6 +101,10 @@ export default function Chat({
   // 面板上的行程和它不是同一份,就是"有未同步的改动";撤销回到同一份时提示自然消失。
   const [syncedItinerary, setSyncedItinerary] = useState<Itinerary | null>(initialItinerary)
   const unsynced = itinerary !== syncedItinerary
+  // 有没有同步的改动就存草稿,同步好了(或撤销回原样)就清掉
+  useEffect(() => {
+    if (convId) saveDraft(convId, unsynced ? itinerary : null)
+  }, [convId, itinerary, unsynced])
   // 撤销栈:每次编辑前的行程,最多 50 步。助手推来新行程后清空(旧版本已经没有意义)
   const [undoStack, setUndoStack] = useState<Itinerary[]>([])
   const streamRef = useRef<HTMLDivElement>(null)
@@ -176,11 +208,14 @@ export default function Chat({
     setContextTooLong(false)
     setSending(true)
     const askedAt = history.length - 1 // 本轮请求带的最后一条消息;提示行出现在它后面
-    const previouslySynced = syncedItinerary
+    const sentItinerary = itinerary // 这一轮交给后端的面板行程;回复成功后才算助手知道了
 
     // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
     let started = false
     let finished = false
+    let completed = false // 收到 done(没有中断)
+    let failed = false // 收到 error
+    let pushed = false // 助手推来了新行程,它已经把面板上的行程当作基础改过了
     // 本轮请求要写入的会话;state 里的 convId 在这次异步发送中不会更新,所以用局部变量跟踪
     let targetId = convId
     try {
@@ -202,7 +237,6 @@ export default function Chat({
         throw new Error('无法连接后端,请稍后重试')
       }
       if (!res.ok || !res.body) throw new Error(await describeHttpError(res))
-      setSyncedItinerary(itinerary) // 请求已被接收,面板上的行程已经交给后端
 
       try {
         for await (const { event, data } of parseSse(res.body)) {
@@ -222,9 +256,10 @@ export default function Chat({
           } else if (event === 'itinerary') {
             // 行程数据畸形时保留原行程,只提示错误,不中断后续事件
             try {
-              const pushed = parseItinerary(data)
-              setItinerary(pushed)
-              setSyncedItinerary(pushed)
+              const fromAgent = parseItinerary(data)
+              pushed = true
+              setItinerary(fromAgent)
+              setSyncedItinerary(fromAgent)
               setUndoStack([])
             } catch {
               setError('收到的行程数据格式异常,已保留原行程')
@@ -240,12 +275,12 @@ export default function Chat({
             setToolActivity(status === 'running' ? label : null)
           } else if (event === 'error') {
             finished = true
+            failed = true
             const { message, code } = data as { message: string; code?: string }
             setError(message)
             setContextTooLong(code === 'context_too_long')
             if (code === 'sync_failed') {
               // 同步没成功,助手不知道面板上的改动;发消息的那一次就当没发出去
-              setSyncedItinerary(previouslySynced)
               if (!clickedSync) {
                 const unsent = history[history.length - 1].content
                 setMessages(history.slice(0, -1))
@@ -254,6 +289,7 @@ export default function Chat({
             }
           } else if (event === 'done') {
             finished = true
+            completed = true
           }
         }
       } catch (err) {
@@ -261,6 +297,9 @@ export default function Chat({
         throw new Error('回复中断,请重试')
       }
       if (!finished) throw new Error('回复中断,请重试')
+      // 助手成功回复了,才算知道了面板上的改动。模型失败、中途断开时不推进:改动仍是"未同步",
+      // 用户可以再点同步,下一条消息也会再带上
+      if (completed && !failed && !pushed) setSyncedItinerary(sentItinerary)
     } catch (err) {
       setError(errorMessage(err, '发生未知错误'))
     } finally {

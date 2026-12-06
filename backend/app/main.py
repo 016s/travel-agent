@@ -250,6 +250,13 @@ def _save_itinerary(store: ConversationStore, conversation_id: str, itinerary: d
         return False
 
 
+def _mark_informed(store: ConversationStore, conversation_id: str, itinerary: dict | None) -> None:
+    try:
+        store.mark_informed(conversation_id, itinerary)
+    except Exception:
+        logger.exception("记录助手已知的行程失败")  # 回复已经流出,只记日志;下次最多多告诉助手一次
+
+
 def _sync_failed_text(clicked: bool) -> str:
     if clicked:
         return "同步失败:无法保存你的改动,请稍后重试"
@@ -306,19 +313,21 @@ async def chat(
             yield sse("conversation", {"id": conversation_id})
         reply = ""
         itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
-        # 同步:面板上有助手还不知道的改动时,发给模型之前先落库。失败就整轮不进行:
-        # 不调模型,也不保存这条消息(用户之后可以原样重发)
+        # 同步:和"助手最近一次确实知道的行程"对比,面板上有助手还不知道的改动时,
+        # 发给模型之前先落库。失败就整轮不进行:不调模型,也不保存这条消息(用户之后可以原样重发)。
+        # 落库不等于助手知道了:助手知道的行程要等模型成功回复后才更新(见下面的 mark_informed),
+        # 所以模型失败时这些改动下次还会被当成没告诉过助手
         changes: list[str] = []
         if stored is not None and req.itinerary is not None:
-            before = _stored_itinerary(stored.itinerary)
-            if before != req.itinerary:
-                changes = _describe(before, req.itinerary)
+            known = _stored_itinerary(store.agent_itinerary(stored.id))
+            if known != req.itinerary:
+                changes = _describe(known, req.itinerary)
+            if changes or _stored_itinerary(stored.itinerary) != req.itinerary:
                 if not _save_itinerary(store, stored.id, itinerary):
                     yield sse("error", {"message": _sync_failed_text(req.sync), "code": "sync_failed"})
                     return
-                yield sse("synced", {})
         if req.sync and not changes:
-            # 库里已经和面板一致(按钮状态落后于库):没有要告诉助手的,不必调用模型,
+            # 助手已经知道面板上的行程(按钮状态落后于后端):没有要告诉它的,不必调用模型,
             # 但仍然告诉用户同步好了,免得点了没有任何反应
             yield sse("synced", {})
             yield sse("done", {})
@@ -355,6 +364,11 @@ async def chat(
         finally:
             # 无论正常结束、出错还是客户端中途断开,都保存已经产生的对话
             _persist(store, conversation_id, req, reply, itinerary)
+        # 走到这里说明模型成功回复了:助手现在知道的就是这份行程
+        if conversation_id:
+            _mark_informed(store, conversation_id, itinerary)
+        if changes:
+            yield sse("synced", {})
         yield sse("done", {})
 
     return StreamingResponse(events(), media_type="text/event-stream")
