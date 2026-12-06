@@ -16,6 +16,7 @@ from .itinerary import (
     DayWeather,
     Itinerary,
     weather_by_date,
+    with_user_marks,
     with_verified_travel,
     without_map_claims,
     with_weather,
@@ -212,6 +213,8 @@ def submit_itinerary(
     carried = weather_by_date(current) if same_trip else {}
     itinerary = with_weather(itinerary, {**carried, **facts.weather})
     itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
+    # 面板编辑留下的标记(用户改过、待更新、自定义时段)只在同一趟行程里带过去
+    itinerary = with_user_marks(itinerary, current if same_trip else None)
     if not maps_available:
         itinerary = without_map_claims(itinerary)
     return ItineraryUpdate(itinerary=itinerary), "行程已更新"

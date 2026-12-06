@@ -168,9 +168,22 @@ def _system_prompt(
         base += f"\n{HISTORY_TRIMMED_NOTICE}"
     if current is None:
         return base
+    marks = ""
+    if any(
+        item.period_label or item.user_edited or item.stale
+        for day in current.days
+        for item in day.items
+    ):
+        marks = (
+            "\n条目上的 period_label 是用户自定义的时段名,请原样保留;"
+            "user_edited 表示这条是用户手动写或改过的;"
+            "stale 表示用户改动后,其中的路程等信息可能已不准。"
+            "提交行程时不需要填写 user_edited 和 stale。"
+        )
     return (
         f"{base}\n\n"
-        "当前行程(用户面板上正在显示的内容,修改时在此基础上调整,未被要求改动的部分保持不变):\n"
+        "当前行程(用户面板上正在显示的内容,修改时在此基础上调整,未被要求改动的部分保持不变):"
+        f"{marks}\n"
         f"{current.model_dump_json(exclude_none=True)}"
     )
 

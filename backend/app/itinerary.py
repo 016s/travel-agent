@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_serializer
 
 from .llm import ToolSpec
 
@@ -14,6 +14,14 @@ Source = Literal["map", "weather", "model"]
 
 class ItineraryItem(BaseModel):
     period: Period
+    # 用户在面板里起的时段名(如"夜宵")。有它的条目不参与上午/下午/晚上的自动排序,停在用户放的位置;
+    # period 仍须是三个之一,只为兼容。没有设置时整个字段不输出
+    period_label: str | None = Field(
+        default=None,
+        description=(
+            "用户自定义的时段名,如「夜宵」。已有条目原样保留;新增条目除非用户明确要求自定义时段,不要填。"
+        ),
+    )
     place: str
     description: str = ""
     transport: str | None = None
@@ -21,6 +29,25 @@ class ItineraryItem(BaseModel):
     source: Source
     # 没有实时地图数据的条目(如台湾、没配高德):内容来自模型知识,面板上会标注"无实时地图数据"
     no_map_data: bool = False
+    # 以下两个是用户在面板里编辑留下的标记,由服务端维护,不让模型填写(见 with_user_marks):
+    # user_edited = 条目是用户手动写或改过的;stale = 用户改动后,条目里的路程等工具数据可能已不准
+    user_edited: bool | None = None
+    stale: bool | None = None
+
+    @field_validator("period_label")
+    @classmethod
+    def _blank_label_is_none(cls, v: str | None) -> str | None:
+        v = v.strip() if v else None
+        return v or None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_marks(self, handler):
+        """没设置的面板标记不输出,这样没有用户改动的行程和以前的序列化结果完全一样。"""
+        data = handler(self)
+        for key in ("period_label", "user_edited", "stale"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
 
 class DayWeather(BaseModel):
@@ -128,11 +155,42 @@ def with_verified_travel(
     return itinerary.model_copy(update={"days": days})
 
 
+def with_user_marks(itinerary: "Itinerary", current: "Itinerary | None") -> "Itinerary":
+    """面板编辑留下的标记以服务端为准:模型提交的行程里,user_edited / stale 一律丢弃,
+    再按"同一个地点"从当前行程里带回来;period_label 模型没写就沿用当前的,写了就用模型的。
+
+    current 为 None(新行程,或目的地变了)时没有可带的,标记全部清空。
+    同一地点出现多次时按先后顺序一一对应,不会让一个标记被两个条目重复领走。
+    """
+    pool: dict[str, list[ItineraryItem]] = {}
+    for day in current.days if current else []:
+        for item in day.items:
+            pool.setdefault(item.place, []).append(item)
+
+    days = []
+    for day in itinerary.days:
+        items = []
+        for item in day.items:
+            matches = pool.get(item.place)
+            old = matches.pop(0) if matches else None
+            update: dict = {
+                "user_edited": old.user_edited if old else None,
+                "stale": old.stale if old else None,
+            }
+            if old and item.period_label is None:
+                update["period_label"] = old.period_label
+            items.append(item.model_copy(update=update))
+        days.append(day.model_copy(update={"items": items}))
+    return itinerary.model_copy(update={"days": days})
+
+
 def _tool_parameters() -> dict:
-    """update_itinerary 的参数 schema。weather 由服务端填,不让模型看到这个字段。"""
+    """update_itinerary 的参数 schema。weather、user_edited、stale 由服务端维护,不让模型看到这些字段。"""
     schema = Itinerary.model_json_schema()
     schema["$defs"]["ItineraryDay"]["properties"].pop("weather", None)
     schema["$defs"].pop("DayWeather", None)
+    for mark in ("user_edited", "stale"):
+        schema["$defs"]["ItineraryItem"]["properties"].pop(mark, None)
     return schema
 
 
