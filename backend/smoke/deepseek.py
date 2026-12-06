@@ -11,7 +11,9 @@ from ._common import fail, ok, require_env
 
 
 async def main() -> None:
-    require_env("LLM_API_KEY")
+    # 三个变量都是必填(没有默认值),缺哪个就跳过并说明,而不是抛异常
+    for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
+        require_env(name)
     model = build_chat_model(LLMConfig.from_env(os.environ))
     try:
         text = ""

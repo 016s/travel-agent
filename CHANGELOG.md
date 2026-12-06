@@ -1,5 +1,12 @@
 # 更新日志
 
+## 未发布
+
+### 变更
+
+- 模型层改用 LangChain 的 `ChatDeepSeek`(取代 1.0.0 里基于 httpx 的自写聊天模型),只接 DeepSeek,见 ADR-0004。
+- `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 三个环境变量全部必填、没有默认值,缺哪个会一次性列出。1.0.0 里「默认 DeepSeek(`deepseek-flash`)」的说法不再成立。`scripts/setup-keys.sh` 只会写入 `LLM_API_KEY`,另外两个要手动写进 `backend/.env`。
+
 ## 1.0.0 — 2026-11-19
 
 第一个正式版本:国内旅游规划助手,三栏布局(历史行程 / 对话 / 行程草稿)。

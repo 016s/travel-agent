@@ -259,7 +259,7 @@ else
   warn "没有输入 DeepSeek Key,已跳过(没有写入任何内容)"
   SKIPPED+=("DeepSeek API Key:重新运行 bash scripts/setup-keys.sh 补上")
 fi
-note "LLM_BASE_URL / LLM_MODEL 留空即默认 DeepSeek(deepseek-flash),无需填写。"
+note "LLM_BASE_URL / LLM_MODEL 也是必填项,没有默认值,向导不会替你填:请手动写进 backend/.env(见 README 的环境变量表)。"
 pause "按 Enter 继续"
 
 stage "高德:Web 服务 Key"

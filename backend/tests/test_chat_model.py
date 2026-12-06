@@ -101,20 +101,50 @@ async def test_env_config_becomes_request():
     assert not body.get("stream")
 
 
-async def test_defaults_to_deepseek_and_empty_env_falls_back():
-    config = LLMConfig.from_env({"LLM_BASE_URL": "", "LLM_API_KEY": "sk-x", "LLM_MODEL": ""})
+async def test_no_defaults_are_assumed_for_the_endpoint():
+    """不提供默认值:配置什么就连什么,地址原样出现在请求里。"""
+    config = LLMConfig.from_env(
+        {"LLM_BASE_URL": "https://api.deepseek.com", "LLM_API_KEY": "sk-x", "LLM_MODEL": "deepseek-chat"}
+    )
     model, captured = capturing_model(config)
 
     await model.ainvoke([HumanMessage("a")])
 
     (req,) = captured
     assert str(req.url) == "https://api.deepseek.com/chat/completions"
-    assert json.loads(req.content)["model"] == "deepseek-flash"
+    assert json.loads(req.content)["model"] == "deepseek-chat"
 
 
 def test_missing_api_key_is_an_error():
     with pytest.raises(ValueError, match="LLM_API_KEY"):
         LLMConfig.from_env({})
+
+
+def test_every_required_variable_is_reported_at_once():
+    """三个变量都是必填:一次说清缺哪些,而不是改一个重启一次才发现还差另一个。"""
+    with pytest.raises(ValueError) as e:
+        LLMConfig.from_env({"LLM_API_KEY": "sk-x"})
+
+    message = str(e.value)
+    assert "LLM_BASE_URL" in message and "LLM_MODEL" in message
+    assert "LLM_API_KEY" not in message  # 已经配了的不用提
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_value_counts_as_missing(blank):
+    with pytest.raises(ValueError, match="LLM_MODEL"):
+        LLMConfig.from_env({"LLM_BASE_URL": "https://api.deepseek.com", "LLM_API_KEY": "sk-x", "LLM_MODEL": blank})
+
+
+def test_the_base_url_must_be_an_http_address():
+    with pytest.raises(ValueError, match="http"):
+        LLMConfig(base_url="api.deepseek.com", api_key="sk-x", model="m1")
+
+
+def test_the_base_url_loses_its_trailing_slash():
+    config = LLMConfig(base_url="https://api.deepseek.com/", api_key="sk-x", model="m1")
+
+    assert config.base_url == "https://api.deepseek.com"
 
 
 async def test_tools_and_tool_messages_are_serialized():

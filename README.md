@@ -110,9 +110,9 @@ npm run lint
 
 | 位置 | 变量 | 说明 |
 | --- | --- | --- |
-| `backend/.env` | `LLM_BASE_URL` | 模型接口地址(留空默认 DeepSeek) |
+| `backend/.env` | `LLM_BASE_URL` | 模型接口地址(必填,如 `https://api.deepseek.com`) |
 | `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
-| `backend/.env` | `LLM_MODEL` | 模型名(留空默认 deepseek-flash) |
+| `backend/.env` | `LLM_MODEL` | 模型名(必填,如 `deepseek-chat`) |
 | `backend/.env` | `WEATHER_MCP_URL` | 天气通 MCP 服务地址(阿里云市场/百炼开通后得到的 streamableHttp 地址,带访问凭证,不要提交;修改后需重启后端) |
 | `backend/.env` | `AMAP_API_KEY` | 高德地图 Key(景点、路程,以及国内城市的天气;修改后需重启后端) |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |

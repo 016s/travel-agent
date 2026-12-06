@@ -13,7 +13,9 @@ status: accepted
 - **换成 `langchain_deepseek.ChatDeepSeek`,删除手写实现。** 只接 DeepSeek 一家,所以用它的专用集成而不是
   `ChatOpenAI` + `base_url`:少一层配置,以后要接 R1 那类返回 `reasoning_content` 的模型时也不用另写解析。
   它继承自 langchain-openai 的 `BaseChatOpenAI`,工具调用、流式分片、错误类型都交给上游维护。
-- **保留 `LLMConfig` 和 `LLM_BASE_URL`。** 变量名不变,`.env` 和 README 的环境变量表都不用改;指向代理或镜像时仍然可用。
+- **保留 `LLMConfig` 和 `LLM_BASE_URL`。** 变量名不变;指向代理或镜像时仍然可用。
+  补记:之后 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 三个都改成了必填、没有默认值(`LLMConfig` 里删掉了默认地址和默认模型名),
+  README 的环境变量表同步改成「必填」。
 - **显式设 `timeout=60` 和 `max_retries=0`。** SDK 默认不设超时、失败自动重试 2 次。在流式聊天里,重试表现为
   「很久没有任何输出」,比直接报错更让人困惑。1 分钟够一次正常的生成,超时就给用户「响应超时」。
 - **模型是进程级单例。** 原来 `get_chat_model()` 每个请求都 new 一个模型对象,每个对象各自持有 HTTP 连接池
