@@ -44,6 +44,12 @@ export type Itinerary = {
 export const FORECAST_WINDOW_DAYS = 15
 
 export const PERIODS: readonly Period[] = ['morning', 'afternoon', 'evening']
+export const PERIOD_LABEL: Record<Period, string> = { morning: '上午', afternoon: '下午', evening: '晚上' }
+export const SOURCE_LABEL: Record<Source, string> = {
+  map: '地图数据',
+  weather: '天气服务',
+  model: '模型知识',
+}
 const SOURCES: readonly Source[] = ['map', 'weather', 'model']
 
 type Obj = Record<string, unknown>

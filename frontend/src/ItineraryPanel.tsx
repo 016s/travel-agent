@@ -1,17 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 
-import { FORECAST_WINDOW_DAYS, PERIODS } from './itinerary'
-import type { Itinerary, ItineraryItem, Period, Source } from './itinerary'
+import { FORECAST_WINDOW_DAYS, PERIODS, PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
+import type { Itinerary, ItineraryItem, Period } from './itinerary'
+import { toMarkdown } from './exportMarkdown'
 import { addItem, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
 import type { DropTarget, ItemPatch, ItemRef, When } from './itineraryEdit'
-
-const PERIOD_LABEL: Record<Period, string> = { morning: '上午', afternoon: '下午', evening: '晚上' }
-const SOURCE_LABEL: Record<Source, string> = {
-  map: '地图数据',
-  weather: '天气服务',
-  model: '模型知识',
-}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -218,11 +212,34 @@ export default function ItineraryPanel({
 }) {
   const [editing, setEditing] = useState<ItemRef | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
+  const [copied, setCopied] = useState(false)
   // 行程被换掉(撤销、助手推来新行程)后,正在编辑的下标可能已经指向别的条目
   const [seen, setSeen] = useState(itinerary)
   if (seen !== itinerary) {
     setSeen(itinerary)
     setEditing(null)
+  }
+
+  async function copyMarkdown(it: Itinerary) {
+    try {
+      await navigator.clipboard.writeText(toMarkdown(it))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // 剪贴板不可用(非 https、权限被拒):用户还可以用"下载"
+      window.alert('复制失败,请改用「下载 Markdown」')
+    }
+  }
+
+  function downloadMarkdown(it: Itinerary) {
+    const url = URL.createObjectURL(new Blob([toMarkdown(it)], { type: 'text/markdown;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    // 目的地是自由文本,去掉文件名里不能用的字符
+    a.download = `${it.destination.replace(/[\\/:*?"<>|]/g, '_')}行程.md`
+    a.click()
+    // 个别浏览器在 click 之后才开始读取,稍后再释放
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   function apply(next: Itinerary) {
@@ -301,6 +318,22 @@ export default function ItineraryPanel({
         <h2>行程草稿</h2>
         <span className="meta">
           {unsynced && <span className="unsynced">有未同步的改动</span>}
+          <button
+            type="button"
+            className="btn btn-undo"
+            title="把当前行程复制为 Markdown"
+            onClick={() => copyMarkdown(itinerary)}
+          >
+            {copied ? '已复制' : '复制 Markdown'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-undo"
+            title="把当前行程下载为 Markdown 文件"
+            onClick={() => downloadMarkdown(itinerary)}
+          >
+            下载 Markdown
+          </button>
           {onUndo && (
             <button type="button" className="btn btn-undo" title="撤销上一步改动(Ctrl+Z)" onClick={onUndo}>
               撤销
