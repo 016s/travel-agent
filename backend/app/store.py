@@ -1,5 +1,8 @@
-"""会话存储层:SQLite 保存会话、消息和当前行程。单用户,无登录。
+"""会话存储层:SQLite 保存会话、消息、当前行程和偏好笔记。单用户,无登录。
 其他模块只通过 ConversationStore 访问数据库。"""
+
+# 类里有个方法就叫 list,会遮住内置的 list:注解延迟求值,写在它后面的方法才能继续用 list[...]
+from __future__ import annotations
 
 import json
 import sqlite3
@@ -9,9 +12,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 TITLE_MAX = 20
 DEFAULT_TITLE = "新行程"
+# 一个会话里最多留这么多条"推测"的笔记:推测可能是错的,不能无限堆进系统提示。超出时淘汰最旧的。
+# 明说的笔记不设上限也不会被淘汰,只能被用户自己删改,或被同一件事上更新的明说覆盖
+MAX_INFERRED_NOTES = 5
+# 系统提示里最多列出这么多条"用户删掉过的偏好"(取最近的),免得提示无限变长;
+# 更早删掉的仍然拦着,只是不再逐条告诉模型
+MAX_DISMISSED_SHOWN = 20
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -28,7 +38,42 @@ CREATE TABLE IF NOT EXISTS messages (
     content TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    topic TEXT NOT NULL,
+    text TEXT NOT NULL,
+    source TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_conv ON notes(conversation_id, id);
+-- 用户删掉过的笔记原文:agent 不得再把它记回来
+CREATE TABLE IF NOT EXISTS dismissed_notes (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, text)
+);
 """
+
+
+NoteSource = Literal["stated", "inferred"]
+# 没存成的原因:用户删改过这句话 / 这件事上已有明说(推测压不过它)/ 会话已经不存在
+NoteRefusal = Literal["deleted_by_user", "stated_exists", "conversation_missing"]
+
+
+@dataclass
+class Note:
+    """偏好笔记的一条(GLOSSARY)。topic 是这条笔记说的"哪一件事",同一 topic 的新旧笔记互相覆盖。"""
+
+    id: int
+    topic: str
+    text: str
+    source: NoteSource  # stated=明说,inferred=推测
+
+
+@dataclass
+class AddNoteResult:
+    note: Note | None = None
+    reason: NoteRefusal | None = None  # 没存成的原因;存成了是 None
 
 
 @dataclass
@@ -39,6 +84,7 @@ class Conversation:
     updated_at: str
     messages: list[dict] = field(default_factory=list)
     itinerary: dict | None = None
+    notes: list[Note] = field(default_factory=list)
 
 
 def _now() -> str:
@@ -101,6 +147,7 @@ class ConversationStore:
             updated_at=row["updated_at"],
             messages=[{"role": m["role"], "content": m["content"]} for m in msgs],
             itinerary=json.loads(row["itinerary"]) if row["itinerary"] else None,
+            notes=self.list_notes(conv_id),
         )
 
     def save(self, conv_id: str, messages: list[dict], itinerary: dict | None) -> bool:
@@ -138,3 +185,100 @@ class ConversationStore:
         with self._session() as conn:
             cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
             return cur.rowcount > 0
+
+    def add_note(
+        self, conv_id: str, *, text: str, topic: str, source: NoteSource
+    ) -> AddNoteResult:
+        text, topic = text.strip(), topic.strip()
+        with self._session() as conn:
+            # 回复进行中用户可能删了这个会话:不存,也不抛,免得整轮对话因此报错
+            if conn.execute("SELECT 1 FROM conversations WHERE id = ?", (conv_id,)).fetchone() is None:
+                return AddNoteResult(reason="conversation_missing")
+            dismissed = conn.execute(
+                "SELECT 1 FROM dismissed_notes WHERE conversation_id = ? AND text = ?",
+                (conv_id, text),
+            ).fetchone()
+            if dismissed:
+                return AddNoteResult(reason="deleted_by_user")
+            if source == "inferred":
+                # 推测永远不压过明说
+                stated = conn.execute(
+                    "SELECT 1 FROM notes WHERE conversation_id = ? AND topic = ? AND source = 'stated'",
+                    (conv_id, topic),
+                ).fetchone()
+                if stated:
+                    return AddNoteResult(reason="stated_exists")
+            # 同一件事上的旧笔记被新的覆盖:明说盖过明说和推测;走到这里的推测说明没有明说,盖的是更早的推测
+            conn.execute("DELETE FROM notes WHERE conversation_id = ? AND topic = ?", (conv_id, topic))
+            cur = conn.execute(
+                "INSERT INTO notes (conversation_id, topic, text, source) VALUES (?, ?, ?, ?)",
+                (conv_id, topic, text, source),
+            )
+            if source == "inferred":
+                conn.execute(
+                    "DELETE FROM notes WHERE conversation_id = ? AND source = 'inferred' AND id NOT IN"
+                    " (SELECT id FROM notes WHERE conversation_id = ? AND source = 'inferred'"
+                    "  ORDER BY id DESC LIMIT ?)",
+                    (conv_id, conv_id, MAX_INFERRED_NOTES),
+                )
+            return AddNoteResult(note=Note(cur.lastrowid, topic, text, source))
+
+    def update_note(self, conv_id: str, note_id: int, text: str) -> Note | None:
+        """用户改一条笔记的内容。改过的内容出自用户,所以推测改过之后就算明说。笔记不存在返回 None。
+        被改掉的旧原文和被删掉的一样,agent 之后不能再记回来,免得盖掉用户的修改。"""
+        text = text.strip()
+        if not text:
+            raise ValueError("笔记内容不能为空;要去掉请删除")
+        with self._session() as conn:
+            old = conn.execute(
+                "SELECT text FROM notes WHERE id = ? AND conversation_id = ?", (note_id, conv_id)
+            ).fetchone()
+            if old is None:
+                return None
+            conn.execute(
+                "UPDATE notes SET text = ?, source = 'stated' WHERE id = ?", (text, note_id)
+            )
+            if old["text"] != text:
+                conn.execute(
+                    "INSERT OR IGNORE INTO dismissed_notes (conversation_id, text) VALUES (?, ?)",
+                    (conv_id, old["text"]),
+                )
+            row = conn.execute(
+                "SELECT id, topic, text, source FROM notes WHERE id = ?", (note_id,)
+            ).fetchone()
+        return Note(**dict(row))
+
+    def delete_note(self, conv_id: str, note_id: int) -> bool:
+        """用户删一条笔记;同时记下原文,agent 之后不能再把它记回来。"""
+        with self._session() as conn:
+            row = conn.execute(
+                "SELECT text FROM notes WHERE id = ? AND conversation_id = ?", (note_id, conv_id)
+            ).fetchone()
+            if row is None:
+                return False
+            conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            conn.execute(
+                "INSERT OR IGNORE INTO dismissed_notes (conversation_id, text) VALUES (?, ?)",
+                (conv_id, row["text"]),
+            )
+            return True
+
+    def dismissed_texts(self, conv_id: str) -> list[str]:
+        """用户删掉或改掉的笔记原文,最近的 MAX_DISMISSED_SHOWN 条,按先后。写进系统提示,让模型别再记。
+        更早的仍然会被 add_note 拦住,只是不再列出来。"""
+        with self._session() as conn:
+            rows = conn.execute(
+                "SELECT text FROM dismissed_notes WHERE conversation_id = ?"
+                " ORDER BY rowid DESC LIMIT ?",
+                (conv_id, MAX_DISMISSED_SHOWN),
+            ).fetchall()
+        return [r["text"] for r in reversed(rows)]
+
+    def list_notes(self, conv_id: str) -> list[Note]:
+        with self._session() as conn:
+            rows = conn.execute(
+                "SELECT id, topic, text, source FROM notes WHERE conversation_id = ?"
+                " ORDER BY source = 'inferred', id",  # 明说在前,推测在后
+                (conv_id,),
+            ).fetchall()
+        return [Note(**dict(r)) for r in rows]

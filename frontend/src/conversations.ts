@@ -5,9 +5,12 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localho
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 export type ConversationSummary = { id: string; title: string; updated_at: string }
+/** 偏好笔记的一条:stated=用户明说,inferred=推测(界面上标「(推测)」) */
+export type Note = { id: number; topic: string; text: string; source: 'stated' | 'inferred' }
 export type Conversation = ConversationSummary & {
   messages: ChatMessage[]
   itinerary: Itinerary | null
+  notes: Note[]
 }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -27,7 +30,22 @@ export async function listConversations(): Promise<ConversationSummary[]> {
 
 export async function getConversation(id: string): Promise<Conversation> {
   const raw = await (await request(`/api/conversations/${encodeURIComponent(id)}`)).json()
-  return { ...raw, itinerary: raw.itinerary ? parseItinerary(raw.itinerary) : null }
+  return { ...raw, itinerary: raw.itinerary ? parseItinerary(raw.itinerary) : null, notes: raw.notes ?? [] }
+}
+
+export async function updateNote(conversationId: string, noteId: number, text: string): Promise<Note> {
+  const path = `/api/conversations/${encodeURIComponent(conversationId)}/notes/${noteId}`
+  return (
+    await request(path, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+  ).json()
+}
+
+export async function deleteNote(conversationId: string, noteId: number): Promise<void> {
+  await request(`/api/conversations/${encodeURIComponent(conversationId)}/notes/${noteId}`, { method: 'DELETE' })
 }
 
 export async function deleteConversation(id: string): Promise<void> {

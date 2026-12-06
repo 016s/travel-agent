@@ -1524,3 +1524,58 @@ button {
 .day-weather-missing {
   color: var(--fg-3);
 }
+
+/* ---------- 偏好笔记 ---------- */
+.notes {
+  flex: 0 0 auto;
+  margin: 0 16px 8px;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+.notes summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.notes ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notes li,
+.notes form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notes .note-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+
+.notes .note-text em {
+  margin-left: 4px;
+  font-style: normal;
+  color: var(--fg-2);
+}
+
+.notes input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 助手记下一条笔记时,对话里的一行提示 */
+.note-line {
+  list-style: none;
+  padding: 2px 16px;
+  font-size: 12px;
+  color: var(--fg-2);
+}

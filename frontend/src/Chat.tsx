@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import ItineraryPanel from './ItineraryPanel'
@@ -6,19 +6,29 @@ import { parseItinerary } from './itinerary'
 import type { Itinerary } from './itinerary'
 import { parseSse } from './sse'
 
-import { API_BASE_URL, errorMessage } from './conversations'
-import type { ChatMessage } from './conversations'
+import { API_BASE_URL, deleteNote, errorMessage, updateNote } from './conversations'
+import type { ChatMessage, Note } from './conversations'
+import NotesPanel from './NotesPanel'
 
 type Props = {
   conversationId?: string | null
   initialMessages?: ChatMessage[]
   initialItinerary?: Itinerary | null
+  initialNotes?: Note[]
   /** 传入后,第一次发送会让后端新建会话;后端告知新会话 id 时调用 */
   onConversationCreated?: (id: string) => void
   /** 一轮对话结束(成功或失败)后调用,后端已经保存了对话 */
   onSaved?: () => void
   /** 对话太长、超出模型上下文时,用户选择带着当前行程开启新对话 */
   onStartFromItinerary?: (itinerary: Itinerary | null) => void
+}
+
+/** 放进笔记清单:同一件事(topic)上新的覆盖旧的;明说的排在推测前面,各自按先后 */
+function withNote(notes: Note[], note: Note): Note[] {
+  const rest = notes.filter((n) => n.id !== note.id && n.topic !== note.topic)
+  return [...rest, note].sort(
+    (a, b) => Number(a.source === 'inferred') - Number(b.source === 'inferred') || a.id - b.id,
+  )
 }
 
 function appendToLast(messages: ChatMessage[], delta: string): ChatMessage[] {
@@ -40,6 +50,7 @@ export default function Chat({
   conversationId = null,
   initialMessages = [],
   initialItinerary = null,
+  initialNotes = [],
   onConversationCreated,
   onSaved,
   onStartFromItinerary,
@@ -53,6 +64,10 @@ export default function Chat({
   const [contextTooLong, setContextTooLong] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
+  const [notes, setNotes] = useState<Note[]>(initialNotes)
+  // 助手本轮记下的笔记,在对话里显示一行「已记住:……」。只是界面提示,不属于对话内容,
+  // 所以不放进 messages(messages 会发给后端、存进会话)。after 是它出现在第几条消息之后
+  const [remembered, setRemembered] = useState<{ after: number; text: string }[]>([])
   // 助手最近一次知道的行程:打开时的、随请求发出的、或助手自己推来的。
   // 面板上的行程和它不是同一份,就是"有未同步的改动";撤销回到同一份时提示自然消失。
   const [syncedItinerary, setSyncedItinerary] = useState<Itinerary | null>(initialItinerary)
@@ -93,6 +108,26 @@ export default function Chat({
     setItinerary(previous)
   }
 
+  async function editNote(id: number, text: string) {
+    if (!convId) return
+    try {
+      const saved = await updateNote(convId, id, text)
+      setNotes((prev) => withNote(prev, saved))
+    } catch (err) {
+      setError(errorMessage(err, '修改笔记失败'))
+    }
+  }
+
+  async function removeNote(id: number) {
+    if (!convId) return
+    try {
+      await deleteNote(convId, id)
+      setNotes((prev) => prev.filter((n) => n.id !== id))
+    } catch (err) {
+      setError(errorMessage(err, '删除笔记失败'))
+    }
+  }
+
   // 键盘监听挂在 document 上,通过 ref 读到最新的 undo,不用每次渲染都重新挂载
   const undoRef = useRef(undo)
   useEffect(() => {
@@ -128,6 +163,7 @@ export default function Chat({
     setError(null)
     setContextTooLong(false)
     setSending(true)
+    const askedAt = history.length - 1 // 本轮的用户消息;笔记提示出现在它后面
 
     // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
     let started = false
@@ -179,6 +215,10 @@ export default function Chat({
             } catch {
               setError('收到的行程数据格式异常,已保留原行程')
             }
+          } else if (event === 'note') {
+            const note = data as Note
+            setNotes((prev) => withNote(prev, note))
+            setRemembered((prev) => [...prev, { after: askedAt, text: note.text }])
           } else if (event === 'tool') {
             const { status, label } = data as { status: string; label: string }
             setToolActivity(status === 'running' ? label : null)
@@ -231,18 +271,27 @@ export default function Chat({
           )}
           <ul aria-label="对话">
             {messages.map((m, i) => (
-              <li key={i} data-role={m.role}>
-                {m.role === 'user' ? (
-                  <div className="bubble">{m.content}</div>
-                ) : (
-                  <div className="text">
-                    <span className="who">助理</span>
-                    {m.content.split(/\n{2,}/).map((p, j) => (
-                      <p key={j}>{p}</p>
-                    ))}
-                  </div>
-                )}
-              </li>
+              <Fragment key={i}>
+                <li data-role={m.role}>
+                  {m.role === 'user' ? (
+                    <div className="bubble">{m.content}</div>
+                  ) : (
+                    <div className="text">
+                      <span className="who">助理</span>
+                      {m.content.split(/\n{2,}/).map((p, j) => (
+                        <p key={j}>{p}</p>
+                      ))}
+                    </div>
+                  )}
+                </li>
+                {remembered
+                  .filter((r) => r.after === i)
+                  .map((r, j) => (
+                    <li key={`note-${j}`} data-role="note" className="note-line">
+                      已记住:{r.text}
+                    </li>
+                  ))}
+              </Fragment>
             ))}
           </ul>
           {toolActivity && (
@@ -274,6 +323,7 @@ export default function Chat({
             从当前行程开启新对话
           </button>
         )}
+        <NotesPanel notes={notes} onEdit={editNote} onDelete={removeNote} disabled={sending} />
         <form className="composer" ref={formRef} onSubmit={send}>
           <textarea
             ref={inputRef}

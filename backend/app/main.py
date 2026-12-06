@@ -26,6 +26,7 @@ from .llm import (
     is_context_overflow,
 )
 from .maps import AmapProvider, MapProvider
+from .notes import NoteBook, NoteSaved
 from .httpdiag import redact
 from .store import ConversationStore
 from .weather import (
@@ -194,6 +195,32 @@ def delete_conversation(conv_id: str, store: ConversationStore = Depends(get_sto
     return Response(status_code=204)
 
 
+class NotePatch(BaseModel):
+    text: str
+
+
+@app.patch("/api/conversations/{conv_id}/notes/{note_id}")
+def update_note(
+    conv_id: str, note_id: int, patch: NotePatch, store: ConversationStore = Depends(get_store)
+) -> dict:
+    try:
+        note = store.update_note(conv_id, note_id, patch.text)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    if note is None:
+        raise HTTPException(status_code=404, detail="笔记不存在")
+    return asdict(note)
+
+
+@app.delete("/api/conversations/{conv_id}/notes/{note_id}", status_code=204)
+def delete_note(
+    conv_id: str, note_id: int, store: ConversationStore = Depends(get_store)
+) -> Response:
+    if not store.delete_note(conv_id, note_id):
+        raise HTTPException(status_code=404, detail="笔记不存在")
+    return Response(status_code=204)
+
+
 def _persist(
     store: ConversationStore,
     conversation_id: str | None,
@@ -243,10 +270,13 @@ async def chat(
         itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
         try:
             try:
-                async for event in run_agent(model, history, req.itinerary, weather, maps):
+                notes = NoteBook(store, conversation_id) if conversation_id else None
+                async for event in run_agent(model, history, req.itinerary, weather, maps, notes):
                     if isinstance(event, ItineraryUpdate):
                         itinerary = event.itinerary.model_dump(mode="json")
                         yield sse("itinerary", itinerary)
+                    elif isinstance(event, NoteSaved):
+                        yield sse("note", event.model_dump())
                     elif isinstance(event, ToolActivity):
                         yield sse("tool", event.model_dump())
                     else:

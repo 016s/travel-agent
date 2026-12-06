@@ -25,7 +25,12 @@ def run_smoke(module: str) -> tuple[int, str]:
 
 
 @pytest.mark.parametrize(
-    "module, key", [("smoke.deepseek", "LLM_API_KEY"), ("smoke.amap", "AMAP_API_KEY")]
+    "module, key",
+    [
+        ("smoke.deepseek", "LLM_API_KEY"),
+        ("smoke.amap", "AMAP_API_KEY"),
+        ("smoke.save_note", "LLM_API_KEY"),
+    ],
 )
 def test_smoke_script_without_key_skips_with_a_clear_message(module, key):
     returncode, stdout = run_smoke(module)

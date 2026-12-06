@@ -36,6 +36,7 @@ from pydantic import BaseModel
 from .itinerary import UPDATE_ITINERARY_TOOL, DayWeather, Itinerary
 from .llm.types import ToolSpec
 from .maps import GET_ROUTE_TOOL, SEARCH_PLACES_TOOL, MapProvider
+from .notes import NOTES_RULE, SAVE_NOTE_TOOL, NoteBook, NoteSaved, format_notes
 from .tools import (
     ItineraryUpdate,
     ToolActivity,
@@ -99,7 +100,7 @@ class TextDelta(BaseModel):
     text: str
 
 
-AgentEvent = TextDelta | ItineraryUpdate | ToolActivity
+AgentEvent = TextDelta | ItineraryUpdate | ToolActivity | NoteSaved
 
 
 class AgentState(TypedDict, total=False):
@@ -120,6 +121,7 @@ class AgentContext:
     model: BaseChatModel
     weather: WeatherProvider | None = None
     maps: MapProvider | None = None
+    notes: NoteBook | None = None  # 对话保存在会话里时才有;没有就不提供 save_note
 
 
 _WEEKDAYS = "一二三四五六日"
@@ -158,8 +160,13 @@ def _system_prompt(
     maps_available: bool = True,
     weather_available: bool = True,
     history_trimmed: bool = False,
+    notes: NoteBook | None = None,
 ) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
+    if notes is not None:
+        base += f"\n{NOTES_RULE}"
+        if block := format_notes(notes.current(), notes.dismissed()):
+            base += f"\n\n{block}"
     if not maps_available:
         base += f"\n{MAPS_UNAVAILABLE_NOTICE}"
     if not weather_available:
@@ -189,11 +196,12 @@ def _system_prompt(
 
 
 def _offered_tools(ctx: AgentContext, lookups_allowed: bool) -> list[ToolSpec]:
-    """提供给模型的工具:提交行程总是可用;查询工具取决于服务有没有配置,且受查询轮数限制。"""
+    """提供给模型的工具:提交行程总是可用;记笔记要有会话;查询工具取决于服务有没有配置,且受查询轮数限制。"""
+    always = [UPDATE_ITINERARY_TOOL, *([SAVE_NOTE_TOOL] if ctx.notes else [])]
     if not lookups_allowed:
-        return [UPDATE_ITINERARY_TOOL]
+        return always
     return [
-        UPDATE_ITINERARY_TOOL,
+        *always,
         *([GET_WEATHER_TOOL] if ctx.weather else []),
         *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if ctx.maps else []),
     ]
@@ -212,6 +220,7 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
             ctx.maps is not None,
             ctx.weather is not None,
             state.get("history_trimmed", False),
+            ctx.notes,
         )
     )
     tools = _offered_tools(ctx, lookups_allowed=rounds < MAX_LOOKUP_ROUNDS)
@@ -245,8 +254,12 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
     # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
     for call in last.tool_calls:
         name, args = call["name"], call["args"]
-        if name != UPDATE_ITINERARY_TOOL.name and not lookups_allowed:
+        if name not in (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name) and not lookups_allowed:
             content = LOOKUPS_EXHAUSTED_RESULT
+        elif name == SAVE_NOTE_TOOL.name and ctx.notes is not None:
+            saved, content = ctx.notes.save_stated(args)
+            if saved is not None:
+                emit(saved)
         elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts)) is not None:
             content = await run_external(external, emit)
         elif name == UPDATE_ITINERARY_TOOL.name:
@@ -291,17 +304,18 @@ async def run_agent(
     current: Itinerary | None = None,
     weather: WeatherProvider | None = None,
     maps: MapProvider | None = None,
+    notes: NoteBook | None = None,
 ) -> AsyncIterator[AgentEvent]:
     kept, trimmed = trim_history(history)
     stream = GRAPH.astream(
         {"messages": kept, "itinerary": current, "history_trimmed": trimmed},
-        context=AgentContext(model, weather, maps),
+        context=AgentContext(model, weather, maps, notes),
         config={"recursion_limit": RECURSION_LIMIT},
         stream_mode=["messages", "custom"],
     )
     async for mode, item in stream:
         if mode == "custom":
-            yield item  # ToolActivity / ItineraryUpdate
+            yield item  # ToolActivity / ItineraryUpdate / NoteSaved
             continue
         chunk, metadata = item
         # messages 模式也会带出 tools 节点写入的 ToolMessage、只含工具调用的空分片:只要模型的文字
