@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 
+import { copyItineraryMarkdown, downloadItineraryMarkdown } from './exportActions'
 import { FORECAST_WINDOW_DAYS, PERIODS, PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
 import type { Itinerary, ItineraryItem, Period } from './itinerary'
-import { toMarkdown } from './exportMarkdown'
 import { addItem, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
 import type { DropTarget, ItemPatch, ItemRef, When } from './itineraryEdit'
+import { USER_EDITED_LABEL, periodName, travelText, weatherParts } from './itineraryText'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -222,24 +223,13 @@ export default function ItineraryPanel({
 
   async function copyMarkdown(it: Itinerary) {
     try {
-      await navigator.clipboard.writeText(toMarkdown(it))
+      await copyItineraryMarkdown(it)
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      // 剪贴板不可用(非 https、权限被拒):用户还可以用"下载"
+      // 剪贴板不可用:用户还可以用"下载"
       window.alert('复制失败,请改用「下载 Markdown」')
     }
-  }
-
-  function downloadMarkdown(it: Itinerary) {
-    const url = URL.createObjectURL(new Blob([toMarkdown(it)], { type: 'text/markdown;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    // 目的地是自由文本,去掉文件名里不能用的字符
-    a.download = `${it.destination.replace(/[\\/:*?"<>|]/g, '_')}行程.md`
-    a.click()
-    // 个别浏览器在 click 之后才开始读取,稍后再释放
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   function apply(next: Itinerary) {
@@ -320,7 +310,7 @@ export default function ItineraryPanel({
           {unsynced && <span className="unsynced">有未同步的改动</span>}
           <button
             type="button"
-            className="btn btn-undo"
+            className="btn btn-tool"
             title="把当前行程复制为 Markdown"
             onClick={() => copyMarkdown(itinerary)}
           >
@@ -328,14 +318,14 @@ export default function ItineraryPanel({
           </button>
           <button
             type="button"
-            className="btn btn-undo"
+            className="btn btn-tool"
             title="把当前行程下载为 Markdown 文件"
-            onClick={() => downloadMarkdown(itinerary)}
+            onClick={() => downloadItineraryMarkdown(itinerary)}
           >
             下载 Markdown
           </button>
           {onUndo && (
-            <button type="button" className="btn btn-undo" title="撤销上一步改动(Ctrl+Z)" onClick={onUndo}>
+            <button type="button" className="btn btn-tool" title="撤销上一步改动(Ctrl+Z)" onClick={onUndo}>
               撤销
             </button>
           )}
@@ -380,13 +370,9 @@ export default function ItineraryPanel({
                 </h4>
                 {day.weather ? (
                   <p className="day-weather" aria-label="天气预报">
-                    <span>{day.weather.summary}</span>
-                    {day.weather.temp_min != null && day.weather.temp_max != null && (
-                      <span>{`${day.weather.temp_min}~${day.weather.temp_max}℃`}</span>
-                    )}
-                    {day.weather.precipitation_probability != null && (
-                      <span>{`降水概率 ${day.weather.precipitation_probability}%`}</span>
-                    )}
+                    {weatherParts(day.weather).map((part, i) => (
+                      <span key={i}>{part}</span>
+                    ))}
                     <span className="source source-weather">{SOURCE_LABEL.weather}</span>
                   </p>
                 ) : (
@@ -428,7 +414,7 @@ export default function ItineraryPanel({
                             <span aria-hidden="true">⋮⋮</span>
                           </button>
                         )}
-                        <span className="period">{item.period_label ?? PERIOD_LABEL[item.period]}</span>
+                        <span className="period">{periodName(item)}</span>
                         <div className="item-body">
                           {isEditing ? (
                             <ItemEditor
@@ -445,13 +431,7 @@ export default function ItineraryPanel({
                                 <strong className="untitled">未填写标题</strong>
                               )}
                               {item.description && <p>{item.description}</p>}
-                              {(item.transport || item.travel_minutes != null) && (
-                                <p className="travel">
-                                  {item.transport}
-                                  {item.transport && item.travel_minutes != null && ' · '}
-                                  {item.travel_minutes != null && `${item.travel_minutes} 分钟`}
-                                </p>
-                              )}
+                              {travelText(item) && <p className="travel">{travelText(item)}</p>}
                               {editable && (
                                 <div className="item-actions">
                                   <button
@@ -478,7 +458,7 @@ export default function ItineraryPanel({
                         <span className="item-tags">
                           {item.user_edited ? (
                             // 用户改过的内容出自用户,不再标地图/模型来源
-                            <span className="source source-user">用户改过</span>
+                            <span className="source source-user">{USER_EDITED_LABEL}</span>
                           ) : (
                             <>
                               <span className={`source source-${item.source}`}>

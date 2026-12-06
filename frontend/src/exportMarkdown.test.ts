@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { toMarkdown } from './exportMarkdown'
+import { itineraryToMarkdown } from './exportMarkdown'
 import type { Itinerary } from './itinerary'
 
 const normal: Itinerary = {
@@ -24,7 +24,7 @@ const normal: Itinerary = {
 }
 
 test('正常行程:按天、按时段组织,每个条目带来源标注', () => {
-  expect(toMarkdown(normal)).toBe(
+  expect(itineraryToMarkdown(normal)).toBe(
     [
       '# 成都行程',
       '',
@@ -73,7 +73,7 @@ test('带「待更新」的条目照常导出,并标「未核对」;用户改过
       },
     ],
   }
-  expect(toMarkdown(edited)).toBe(
+  expect(itineraryToMarkdown(edited)).toBe(
     [
       '# 成都行程',
       '',
@@ -108,7 +108,7 @@ test('自定义时段保留用户起的名字和位置;当天天气带来源;假
       },
     ],
   }
-  expect(toMarkdown(it)).toBe(
+  expect(itineraryToMarkdown(it)).toBe(
     [
       '# 成都行程',
       '',
@@ -130,4 +130,79 @@ test('自定义时段保留用户起的名字和位置;当天天气带来源;假
       '',
     ].join('\n'),
   )
+})
+
+test('自由文本里的 Markdown 符号和换行不会破坏版式', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: 'A*B_C [x]', description: '第一行\n第二行\n\n- 假列表', source: 'model', user_edited: true },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toBe(
+    [
+      '# 成都行程',
+      '',
+      '## 第 1 天',
+      '',
+      '### 上午',
+      '',
+      '- **A\\*B\\_C \\[x\\]**:第一行 第二行 - 假列表(用户改过)',
+      '',
+    ].join('\n'),
+  )
+})
+
+test('用户自定义的时段即使和内置时段同名,也单独成一段', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '宽窄巷子', description: '', source: 'model' },
+          { period: 'morning', period_label: '上午', place: '早茶', description: '', source: 'model', user_edited: true },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toBe(
+    [
+      '# 成都行程',
+      '',
+      '## 第 1 天',
+      '',
+      '### 上午',
+      '',
+      '- **宽窄巷子**(模型知识)',
+      '',
+      '### 上午',
+      '',
+      '- **早茶**(用户改过)',
+      '',
+    ].join('\n'),
+  )
+})
+
+test('既是「用户改过」又是「待更新」的条目,两个标记都带上', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '武侯祠', description: '', source: 'map', transport: '地铁', user_edited: true, stale: true },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toContain('- **武侯祠**(用户改过,未核对)\n  - 交通:地铁')
 })

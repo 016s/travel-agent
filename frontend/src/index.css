@@ -1229,7 +1229,8 @@ button {
   color: var(--fg-2);
 }
 
-.btn-undo {
+/* 面板头部的小按钮:撤销、导出 */
+.btn-tool {
   height: 22px;
   margin-right: 10px;
   padding: 0 10px;
