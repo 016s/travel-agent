@@ -181,8 +181,6 @@ export default function Chat({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [canUndo])
 
-  // 助手的第一段文字还没到:显示"正在回复"
-  const waiting = sending && messages[messages.length - 1]?.role === 'user'
   const saveState = convId ? '已保存' : messages.length > 0 ? '未保存' : '新行程'
 
   async function send(e: FormEvent) {
@@ -314,7 +312,6 @@ export default function Chat({
       <section className="chat" aria-label="与助理对话">
         <header className="panel-head">
           <h2>对话</h2>
-          <span className="meta">{sending ? '回复中…' : ''}</span>
         </header>
         <div className="stream" ref={streamRef}>
           {messages.length === 0 && !sending && (
@@ -368,7 +365,8 @@ export default function Chat({
               </span>
             </p>
           )}
-          {waiting && !toolActivity && (
+          {/* 等待回复(含思考、点同步等助手回话):文字下面三个点闪烁,回复结束才消失 */}
+          {sending && !toolActivity && (
             <div className="typing" role="status">
               <span className="sr-only">助理正在回复</span>
               <i aria-hidden="true" />
@@ -426,7 +424,6 @@ export default function Chat({
         unsynced={unsynced}
         onSync={convId && !sending ? sync : undefined}
         onChange={canEdit ? editItinerary : undefined}
-        onUndo={canUndo ? undo : undefined}
       />
     </div>
   )

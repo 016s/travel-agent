@@ -15,8 +15,11 @@ from pydantic import BaseModel, ValidationError
 from .itinerary import (
     DayWeather,
     Itinerary,
+    same_item_layout,
     weather_by_date,
+    with_stale_cleared,
     with_user_marks,
+    with_user_text_kept,
     with_verified_travel,
     without_map_claims,
     with_weather,
@@ -62,6 +65,7 @@ class TurnFacts:
 
     weather: dict[str, DayWeather] = field(default_factory=dict)  # 日期 -> 天气
     route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
+    routes: dict[str, set[int]] = field(default_factory=dict)  # 终点 -> get_route 返回过的耗时,清「待更新」用
 
 
 @dataclass
@@ -147,6 +151,7 @@ async def _fetch_route(maps: MapProvider, city: str, args: dict, facts: TurnFact
     try:
         route = await maps.route(city, origin, destination, mode)
         facts.route_minutes.add(route.minutes)
+        facts.routes.setdefault(destination, set()).add(route.minutes)
         return format_route(origin, destination, route)
     except NoCoverageError:
         return NO_COVERAGE_TEXT.format(city=city)
@@ -197,16 +202,24 @@ def submit_itinerary(
     facts: TurnFacts,
     current: Itinerary | None,
     maps_available: bool = True,
+    routes_only: bool = False,
 ) -> tuple[ItineraryUpdate | None, str]:
     """处理 update_itinerary:返回 (行程更新事件, 回传给模型的工具结果文本)。
 
     每天的天气由服务端填:本轮查到的预报优先;其次是面板上已有的同日期天气
     (仅当目的地没变);都没有就留空。模型自己写的天气一律丢弃。
+
+    routes_only:这一轮是同步时的"刷新路程",只允许更新路程。条目的增删和顺序必须和面板上一致,
+    否则驳回,让模型重新提交;用户写的地点和描述由服务端写回,模型改不了。
     """
     try:
         itinerary = Itinerary.model_validate(args)
     except ValidationError as e:
         return None, f"错误:行程参数不合法,请修正后重试。{e}"
+    if routes_only and current is not None:
+        if not same_item_layout(itinerary, current):
+            return None, "错误:这次只更新路程,不能增删或调换条目、不能改目的地。请按原来的条目和顺序重新提交。"
+        itinerary = with_user_text_kept(itinerary, current)
     same_trip = current is not None and current.destination == itinerary.destination
     if same_trip:
         itinerary = _keep_basic_facts(itinerary, current)
@@ -215,6 +228,7 @@ def submit_itinerary(
     itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
     # 面板编辑留下的标记(用户改过、待更新、自定义时段)只在同一趟行程里带过去
     itinerary = with_user_marks(itinerary, current if same_trip else None)
+    itinerary = with_stale_cleared(itinerary, facts.routes)
     if not maps_available:
         itinerary = without_map_claims(itinerary)
     return ItineraryUpdate(itinerary=itinerary), "行程已更新"

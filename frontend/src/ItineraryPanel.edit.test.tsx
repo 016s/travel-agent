@@ -31,9 +31,9 @@ const itinerary: Itinerary = {
 const places = (it: Itinerary, day: number) => it.days[day].items.map((i) => i.place)
 
 /** 渲染一个可编辑的面板,返回 onChange 收到的最新行程 */
-function setup(props: { onUndo?: () => void } = {}) {
+function setup() {
   const onChange = vi.fn()
-  render(<ItineraryPanel itinerary={itinerary} onChange={onChange} {...props} />)
+  render(<ItineraryPanel itinerary={itinerary} onChange={onChange} />)
   const latest = () => onChange.mock.calls.at(-1)![0] as Itinerary
   return { onChange, latest }
 }
@@ -49,16 +49,14 @@ function dragTo(handleName: string, zone: { day: number; gap: number } | null) {
   fireEvent.pointerUp(document)
 }
 
-test('不传 onChange 时是只读的:没有编辑、删除、添加、拖动、撤销', () => {
-  render(<ItineraryPanel itinerary={itinerary} onUndo={undefined} />)
-  expect(screen.queryByRole('button', { name: /编辑|删除|添加|拖动|撤销/ })).toBeNull()
+test('不传 onChange 时是只读的:没有编辑、删除、添加、拖动', () => {
+  render(<ItineraryPanel itinerary={itinerary} />)
+  expect(screen.queryByRole('button', { name: /编辑|删除|添加|拖动/ })).toBeNull()
 })
 
-test('撤销按钮:传了 onUndo 才出现,点击调用它', async () => {
-  const onUndo = vi.fn()
-  setup({ onUndo })
-  await userEvent.click(screen.getByRole('button', { name: '撤销' }))
-  expect(onUndo).toHaveBeenCalledOnce()
+test('可编辑时面板上也没有撤销按钮(撤销靠 Ctrl+Z)', () => {
+  setup()
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
 })
 
 test('编辑:改地点和描述后保存,交给上层的行程带用户改过和待更新标记', async () => {

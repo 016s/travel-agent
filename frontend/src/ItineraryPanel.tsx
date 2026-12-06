@@ -196,20 +196,18 @@ function gapAt(x: number, y: number): DropTarget | null {
  * 行程草稿面板。传了 onChange 才能编辑(改字、删、增、拖动);不传就是只读。
  * 改动只通过 onChange 交给上层,这里不保存、不通知后端。
  * unsynced:上层告诉面板,有改动还没让助手知道,面板据此显示提示。
- * onUndo:传了就显示"撤销"按钮(快捷键 Ctrl+Z 由上层处理)。
+ * 撤销用快捷键 Ctrl+Z,由上层处理,面板上不放按钮。
  *
  * 拖动用指针事件自己实现,而不是浏览器自带的拖放:自带的拖放进行中滚轮不能滚动页面。
  */
 export default function ItineraryPanel({
   itinerary,
   onChange,
-  onUndo,
   onSync,
   unsynced = false,
 }: {
   itinerary: Itinerary | null
   onChange?: (next: Itinerary) => void
-  onUndo?: () => void
   /** 传了才能点"同步"(没有保存的会话、助手正在回复时不传) */
   onSync?: () => void
   unsynced?: boolean
@@ -337,11 +335,6 @@ export default function ItineraryPanel({
           >
             下载 Markdown
           </button>
-          {onUndo && (
-            <button type="button" className="btn btn-tool" title="撤销上一步改动(Ctrl+Z)" onClick={onUndo}>
-              撤销
-            </button>
-          )}
           {itinerary.days.length > 0 ? `${itinerary.days.length} 天` : '草稿中'}
         </span>
       </header>

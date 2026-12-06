@@ -6,6 +6,9 @@
      人工看:理解是否准确;是否记了「推测」笔记、记得是否合理(随手改字不该记)。
   2. 带着未同步改动直接发消息(自动同步):同样的改动之后,用户说「再帮我加一个晚上的安排」。
      检查:agent 提交了新行程,且用户加的「人民公园」还在(用户改过的条目不被擅自改动)。
+  3. 点「同步」且换了地点、路程待更新(需要 AMAP_API_KEY,没配就跳过这一段):
+     检查:模型请求了刷新、真的查了高德、提交了更新后的行程,「人民公园」仍标用户改过。
+     人工看:更新后的路程是否合理,「待更新」是否已清除。
 """
 
 import asyncio
@@ -18,10 +21,11 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from app.agent import TextDelta, run_agent
 from app.itinerary import Itinerary
 from app.llm import LLMConfig, build_chat_model
+from app.maps import AmapProvider
 from app.notes import NoteBook, NoteSaved
 from app.store import ConversationStore
 from app.sync import describe_changes
-from app.tools import ItineraryUpdate
+from app.tools import ItineraryUpdate, ToolActivity
 
 from ._common import fail, ok, require_env
 
@@ -37,7 +41,7 @@ def trip(*days: list[dict]) -> Itinerary:
 
 
 def item(place: str, period: str, description: str = "", **extra) -> dict:
-    return {"period": period, "place": place, "description": description, "source": "model", **extra}
+    return {"period": period, "place": place, "description": description, "source": "model", **extra}  # extra 可覆盖 source
 
 
 BEFORE = trip(
@@ -50,6 +54,22 @@ AFTER = trip(
         item("锦里", "evening"),
     ],
     [item("宽窄巷子", "morning", "逛老街"), item("武侯祠", "afternoon")],
+)
+
+# 路程场景:助手知道的是 宽窄巷子 -> 武侯祠 -> 锦里;用户把武侯祠换成了人民公园(路程待更新)
+ROUTES_KNOWN = trip(
+    [
+        item("宽窄巷子", "morning", source="map"),
+        item("武侯祠", "afternoon", source="map", transport="地铁", travel_minutes=25),
+        item("锦里", "evening", source="map", transport="步行", travel_minutes=10),
+    ]
+)
+ROUTES_EDITED = trip(
+    [
+        item("宽窄巷子", "morning", source="map"),
+        item("人民公园", "afternoon", source="map", transport="地铁", travel_minutes=25, user_edited=True, stale=True),
+        item("锦里", "evening", source="map", transport="步行", travel_minutes=10, stale=True),
+    ]
 )
 
 HISTORY: list[BaseMessage] = [
@@ -103,6 +123,41 @@ async def main() -> None:
                 fail(f"用户自己加的「人民公园」被丢掉了:{places}")
             ok(f"带改动发消息 -> 提交了新行程,「人民公园」保留。行程:{' / '.join(places)}")
             ok(f"回复:{reply.strip()[:120]}")
+
+            # 3. 点「同步」且改动影响了路程:模型应当请求刷新,查高德后提交更新的路程(需要 AMAP_API_KEY)
+            if not os.environ.get("AMAP_API_KEY", "").strip():
+                print("跳过:未配置 AMAP_API_KEY,不检查刷新路程。")
+            else:
+                maps = AmapProvider(os.environ["AMAP_API_KEY"])
+                changes = describe_changes(ROUTES_KNOWN, ROUTES_EDITED)
+                print("刷新路程场景的改动说明:")
+                for c in changes:
+                    print(f"  - {c}")
+                reply, lookups, new_trip = "", [], None
+                async for event in run_agent(
+                    model, list(HISTORY), ROUTES_EDITED, maps=maps, notes=notes, changes=changes, sync=True
+                ):
+                    if isinstance(event, TextDelta):
+                        reply += event.text
+                    elif isinstance(event, ToolActivity) and event.status == "running":
+                        lookups.append(event.label)
+                    elif isinstance(event, ItineraryUpdate):
+                        new_trip = event.itinerary
+                if not lookups:
+                    fail("换了地点、路程肯定不准了,但模型没有请求刷新(没有任何路线查询)。回复:" + reply.strip()[:100])
+                ok(f"点「同步」 -> 模型请求了刷新,查询了 {len(lookups)} 次:{' / '.join(lookups)}")
+                if new_trip is None:
+                    fail("查询之后没有提交更新后的行程")
+                items = [i for d in new_trip.days for i in d.items]
+                still_stale = [i.place for i in items if i.stale]
+                park = next((i for i in items if i.place == "人民公园"), None)
+                if park is None or not park.user_edited:
+                    fail("用户改过的「人民公园」丢了或不再标用户改过")
+                ok(
+                    "更新后的路程:"
+                    + " / ".join(f"{i.place}:{i.transport or '-'} {i.travel_minutes or '-'}分钟" for i in items)
+                )
+                ok(f"仍标待更新的条目:{still_stale or '没有'}")
         except Exception as e:
             fail(f"对话出错:{type(e).__name__}")  # 不打印异常正文,避免带出敏感信息
 

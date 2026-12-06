@@ -456,8 +456,6 @@ async function renameFirstItem(to: string) {
 
 test('Ctrl+Z 撤销上一步行程改动;撤销回原样后未同步提示消失', async () => {
   render(<Chat initialItinerary={draft as never} />)
-  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull() // 没改过,没东西可撤
-
   await renameFirstItem('人民公园')
   expect(screen.getByText('人民公园')).toBeInTheDocument()
   expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
@@ -466,7 +464,6 @@ test('Ctrl+Z 撤销上一步行程改动;撤销回原样后未同步提示消失
   expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
   expect(screen.queryByText('人民公园')).toBeNull()
   expect(screen.queryByText('有未同步的改动')).toBeNull()
-  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull() // 撤销栈空了
 })
 
 test('Cmd+Z 同样可以撤销,多次改动可以一步步撤回', async () => {
@@ -484,11 +481,11 @@ test('Cmd+Z 同样可以撤销,多次改动可以一步步撤回', async () => {
   expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
 })
 
-test('面板上的"撤销"按钮和 Ctrl+Z 效果一样', async () => {
+test('面板上没有"撤销"按钮,撤销只靠 Ctrl+Z', async () => {
   render(<Chat initialItinerary={draft as never} />)
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
   await renameFirstItem('人民公园')
-  await userEvent.click(screen.getByRole('button', { name: '撤销' }))
-  expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull() // 改过之后也没有
 })
 
 test('焦点在输入框里时 Ctrl+Z 留给输入框自己的文字撤销,不撤销行程', async () => {
@@ -527,7 +524,9 @@ test('助手回复期间 Ctrl+Z 不撤销行程', async () => {
   await userEvent.keyboard('{Control>}z{/Control}')
   expect(screen.getByText('人民公园')).toBeInTheDocument()
   finish()
-  await screen.findByRole('button', { name: '撤销' })
+  await screen.findByRole('button', { name: '编辑 人民公园' }) // 回复完,可以编辑了
+  await userEvent.keyboard('{Control>}z{/Control}')
+  expect(screen.getByText('宽窄巷子')).toBeInTheDocument() // 回复完恢复撤销
 })
 
 test('助手推来新行程后撤销栈清空', async () => {
@@ -540,7 +539,8 @@ test('助手推来新行程后撤销栈清空', async () => {
   await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '重排')
   await userEvent.click(screen.getByRole('button', { name: '发送' }))
   await screen.findByText('锦里')
-  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
+  await userEvent.keyboard('{Control>}z{/Control}')
+  expect(screen.getByText('锦里')).toBeInTheDocument() // 旧版本已经没有意义,撤不回去
 })
 
 // ---------- 行程同步(ADR-0005) ----------
@@ -783,4 +783,72 @@ test('带着改动发消息但模型失败:改动仍是未同步,下一次发送
   await screen.findByText('好')
   const body = JSON.parse(fetchMock.mock.calls[1][1].body)
   expect(body.itinerary.days[0].items[0].place).toBe('人民公园')
+})
+
+// ---------- 等待回复的提示 ----------
+
+test('等待回复时在文字下面显示三个点,不再显示"回复中…";回复完成后消失', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => (finish = resolve))
+  const encoder = new TextEncoder()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            controller.enqueue(encoder.encode('event: delta\ndata: {"text":"先看看"}\n\n'))
+            await gate
+            controller.enqueue(encoder.encode('event: done\ndata: {}\n\n'))
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      ),
+    ),
+  )
+  render(<Chat conversationId="c1" initialMessages={savedHistory} />)
+  expect(screen.queryByRole('status')).toBeNull() // 空闲时没有
+
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('先看看')
+
+  expect(screen.queryByText('回复中…')).toBeNull()
+  // 文字已经出来了,但回复还没结束:三个点仍在文字下面
+  const dots = screen.getByRole('status')
+  expect(dots).toHaveTextContent('助理正在回复')
+  const stream = screen.getByRole('list', { name: '对话' }).parentElement!
+  expect(stream.lastElementChild).toBe(dots)
+
+  finish()
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+})
+
+test('点同步等待助手回话时也显示三个点', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => (finish = resolve))
+  const encoder = new TextEncoder()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            await gate
+            controller.enqueue(encoder.encode('event: done\ndata: {}\n\n'))
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      ),
+    ),
+  )
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+
+  expect(await screen.findByRole('status')).toHaveTextContent('助理正在回复')
+  finish()
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
 })

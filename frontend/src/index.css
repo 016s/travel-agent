@@ -1229,7 +1229,7 @@ button {
   color: var(--fg-2);
 }
 
-/* 面板头部的小按钮:撤销、导出 */
+/* 面板头部的小按钮:同步、导出 */
 .btn-tool {
   height: 22px;
   margin-right: 10px;

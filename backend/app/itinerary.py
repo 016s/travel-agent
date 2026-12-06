@@ -155,6 +155,42 @@ def with_verified_travel(
     return itinerary.model_copy(update={"days": days})
 
 
+def same_item_layout(a: "Itinerary", b: "Itinerary") -> bool:
+    """两份行程的目的地、每天有哪些条目、什么顺序是否完全一样(不看路程等其他内容)。"""
+
+    def layout(it: "Itinerary"):
+        return it.destination, [(d.day, [i.place for i in d.items]) for d in it.days]
+
+    return layout(a) == layout(b)
+
+
+def with_user_text_kept(itinerary: "Itinerary", current: "Itinerary") -> "Itinerary":
+    """用户改过的条目,地点和描述用面板上的原文写回(两份行程的条目布局必须一样,见 same_item_layout)。"""
+    days = []
+    for day, old_day in zip(itinerary.days, current.days):
+        items = [
+            item.model_copy(update={"place": old.place, "description": old.description})
+            if old.user_edited
+            else item
+            for item, old in zip(day.items, old_day.items)
+        ]
+        days.append(day.model_copy(update={"items": items}))
+    return itinerary.model_copy(update={"days": days})
+
+
+def with_stale_cleared(itinerary: "Itinerary", routes: dict[str, set[int]]) -> "Itinerary":
+    """「待更新」的条目更新过了就不再待更新:这个条目的耗时是本轮 get_route 重新查到的
+    (routes:终点 -> 本轮查到过的耗时)。模型自己写的数字不算:没有查询依据的,「待更新」保留。"""
+    days = []
+    for day in itinerary.days:
+        items = []
+        for item in day.items:
+            refreshed = item.travel_minutes is not None and item.travel_minutes in routes.get(item.place, ())
+            items.append(item.model_copy(update={"stale": None}) if item.stale and refreshed else item)
+        days.append(day.model_copy(update={"items": items}))
+    return itinerary.model_copy(update={"days": days})
+
+
 def with_user_marks(itinerary: "Itinerary", current: "Itinerary | None") -> "Itinerary":
     """面板编辑留下的标记以服务端为准:模型提交的行程里,user_edited / stale 一律丢弃,
     再按"同一个地点"从当前行程里带回来;period_label 模型没写就沿用当前的,写了就用模型的。
