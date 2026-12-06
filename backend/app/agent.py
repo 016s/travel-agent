@@ -1,9 +1,12 @@
 """agent 图(LangGraph):把对话交给模型;模型调用工具时执行工具、把结果回传给模型,
 直到模型给出最终文字回复。
 
-    START -> model --有工具调用--> tools -> model -> ... -> END
-                 \\--没有--> END
+    START --普通消息--> model --有工具调用--> tools -> model -> ... -> END
+      |                     \\--没有--> END
+      \\--点了「同步」--> sync -> END
 
+- sync 节点(ADR-0005):用户点「同步」的短路径。把改动之后的行程和改动说明交给模型,只调用一次,
+  回一两句理解就结束;不提供 update_itinerary 和查询工具,不进 model/tools 循环。
 - model 节点:拼系统提示、按轮次决定提供哪些工具、调用聊天模型。
 - tools 节点:按调用顺序逐个执行(高德有限流,活动提示的顺序也要稳定),结果写成 ToolMessage。
 - 查询(天气、景点、路线)最多 MAX_LOOKUP_ROUNDS 轮;之后只允许提交行程并回复。
@@ -25,6 +28,7 @@ from langchain_core.messages import (
     AIMessageChunk,
     AnyMessage,
     BaseMessage,
+    HumanMessage,
     SystemMessage,
     ToolMessage,
 )
@@ -34,9 +38,23 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
 from .itinerary import UPDATE_ITINERARY_TOOL, DayWeather, Itinerary
-from .llm.types import ToolSpec
+from .llm.types import LLMError, ToolSpec
 from .maps import GET_ROUTE_TOOL, SEARCH_PLACES_TOOL, MapProvider
-from .notes import NOTES_RULE, SAVE_NOTE_TOOL, NoteBook, NoteSaved, format_notes
+from .notes import (
+    NOTES_RULE,
+    SAVE_INFERENCE_TOOL,
+    SAVE_NOTE_TOOL,
+    NoteBook,
+    NoteSaved,
+    format_notes,
+)
+from .sync import (
+    CHANGES_SECTION,
+    INFERENCE_HINT,
+    SYNC_INSTRUCTION,
+    USER_EDIT_RULE,
+    format_changes,
+)
 from .tools import (
     ItineraryUpdate,
     ToolActivity,
@@ -109,6 +127,8 @@ class AgentState(TypedDict, total=False):
     itinerary: Itinerary | None  # 请求带来的、面板上当前的行程;本轮提交的新行程不写回这里
     rounds: int  # 已经调用过模型的次数
     history_trimmed: bool  # 更早的历史是否被省略了(提示模型别凭印象补全)
+    sync: bool  # 用户点了「同步」:走 sync 节点的短路径,不进 model/tools 循环
+    changes: list[str]  # 用户在面板里改了什么(同步时、或带着未同步改动发消息时才有)
     # 本轮查到的事实,多次查询的结果合并起来
     weather: Annotated[dict[str, DayWeather], operator.or_]
     route_minutes: Annotated[set[int], operator.or_]
@@ -161,6 +181,8 @@ def _system_prompt(
     weather_available: bool = True,
     history_trimmed: bool = False,
     notes: NoteBook | None = None,
+    changes: list[str] | None = None,
+    sync: bool = False,
 ) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
     if notes is not None:
@@ -187,17 +209,32 @@ def _system_prompt(
             "stale 表示用户改动后,其中的路程等信息可能已不准。"
             "提交行程时不需要填写 user_edited 和 stale。"
         )
-    return (
+        if any(item.user_edited for day in current.days for item in day.items):
+            marks += USER_EDIT_RULE
+    prompt = (
         f"{base}\n\n"
         "当前行程(用户面板上正在显示的内容,修改时在此基础上调整,未被要求改动的部分保持不变):"
         f"{marks}\n"
         f"{current.model_dump_json(exclude_none=True)}"
     )
+    # 点「同步」时改动说明放在对话末尾的通知里,这里只在"带着改动发消息"时写
+    if changes and not sync:
+        prompt += "\n\n" + CHANGES_SECTION.format(changes=format_changes(changes))
+        if notes is not None:
+            prompt += INFERENCE_HINT
+    return prompt
 
 
-def _offered_tools(ctx: AgentContext, lookups_allowed: bool) -> list[ToolSpec]:
-    """提供给模型的工具:提交行程总是可用;记笔记要有会话;查询工具取决于服务有没有配置,且受查询轮数限制。"""
-    always = [UPDATE_ITINERARY_TOOL, *([SAVE_NOTE_TOOL] if ctx.notes else [])]
+def _offered_tools(
+    ctx: AgentContext, lookups_allowed: bool, has_changes: bool = False
+) -> list[ToolSpec]:
+    """提供给模型的工具:提交行程总是可用;记笔记要有会话;有用户改动时可以记推测;
+    查询工具取决于服务有没有配置,且受查询轮数限制。"""
+    always = [
+        UPDATE_ITINERARY_TOOL,
+        *([SAVE_NOTE_TOOL] if ctx.notes else []),
+        *([SAVE_INFERENCE_TOOL] if ctx.notes and has_changes else []),
+    ]
     if not lookups_allowed:
         return always
     return [
@@ -221,21 +258,79 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
             ctx.weather is not None,
             state.get("history_trimmed", False),
             ctx.notes,
+            state.get("changes"),
         )
     )
-    tools = _offered_tools(ctx, lookups_allowed=rounds < MAX_LOOKUP_ROUNDS)
+    tools = _offered_tools(
+        ctx, lookups_allowed=rounds < MAX_LOOKUP_ROUNDS, has_changes=bool(state.get("changes"))
+    )
     response = await ctx.model.bind_tools([t.model_dump() for t in tools]).ainvoke(
         [system, *state["messages"], *notice]
     )
-    # 工具调用的参数必须完整。LangChain 会把被截断的 JSON 悄悄补齐成"看起来合法"的参数
-    # (parse_partial_json),补出来的调用会带着残缺的数据执行,比报错更糟。区分不了补过的参数,
-    # 所以按信号判断:finish_reason=length 说明输出被截断,这时的工具调用一律不可信
+    _require_complete_tool_calls(response)
+    return {"messages": [*notice, response], "rounds": rounds + 1}
+
+
+def _require_complete_tool_calls(response: AIMessage) -> None:
+    """工具调用的参数必须完整。LangChain 会把被截断的 JSON 悄悄补齐成"看起来合法"的参数
+    (parse_partial_json),补出来的调用会带着残缺的数据执行,比报错更糟。区分不了补过的参数,
+    所以按信号判断:finish_reason=length 说明输出被截断,这时的工具调用一律不可信。"""
     truncated = response.response_metadata.get("finish_reason") == "length"
     if response.invalid_tool_calls or (truncated and response.tool_calls):
         broken = [*(c.get("name") or "?" for c in response.invalid_tool_calls)]
         broken += [c["name"] for c in response.tool_calls] if truncated else []
         raise LLMError(f"模型返回的工具调用参数不完整(输出可能被截断):{'、'.join(dict.fromkeys(broken))}")
-    return {"messages": [*notice, response], "rounds": rounds + 1}
+
+
+async def sync_changes(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+    """点「同步」的短路径:把改动之后的行程和改动说明交给模型,让它回一两句理解就结束。
+
+    不进 model/tools 循环:不提供 update_itinerary 和查询工具(不改行程、不查天气和高德)。
+    唯一可用的是 save_inference,它的调用在这里执行一次。模型常常只调工具、不说话,这时把
+    工具结果交还给它再调一次(不带工具)让它回话,所以最多调用两次模型,固定走完就结束。
+    """
+    ctx = runtime.context
+    system = SystemMessage(
+        _system_prompt(
+            state.get("itinerary"),
+            ctx.maps is not None,
+            ctx.weather is not None,
+            state.get("history_trimmed", False),
+            ctx.notes,
+            state.get("changes"),
+            sync=True,
+        )
+    )
+    text = SYNC_INSTRUCTION.format(changes=format_changes(state.get("changes") or []))
+    if ctx.notes is not None:
+        text += INFERENCE_HINT
+    prompt = [system, *state["messages"], HumanMessage(text)]
+    model = ctx.model
+    if ctx.notes is not None:
+        model = model.bind_tools([SAVE_INFERENCE_TOOL.model_dump()])
+    response = await model.ainvoke(prompt)
+    _require_complete_tool_calls(response)
+
+    results: list[ToolMessage] = []
+    for call in response.tool_calls:
+        content = f"错误:未知工具 {call['name']}"
+        if call["name"] == SAVE_INFERENCE_TOOL.name and ctx.notes is not None:
+            saved, content = ctx.notes.save_inferred(call["args"])
+            if saved is not None:
+                runtime.stream_writer(saved)
+        results.append(ToolMessage(content, tool_call_id=call["id"], name=call["name"]))
+    messages: list[AnyMessage] = [response, *results]
+
+    spoke = isinstance(response.content, str) and response.content.strip() != ""
+    if response.tool_calls and not spoke:
+        # 只调了工具、没有说话:带着工具结果再问一次,不再提供工具,让它回话
+        reply = await ctx.model.ainvoke([*prompt, response, *results])
+        messages.append(reply)
+    return {"messages": messages}
+
+
+def _route_start(state: AgentState) -> str:
+    return "sync" if state.get("sync") else "model"
 
 
 async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
@@ -254,10 +349,16 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
     # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
     for call in last.tool_calls:
         name, args = call["name"], call["args"]
-        if name not in (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name) and not lookups_allowed:
+        no_lookup_needed = (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name, SAVE_INFERENCE_TOOL.name)
+        if name not in no_lookup_needed and not lookups_allowed:
             content = LOOKUPS_EXHAUSTED_RESULT
         elif name == SAVE_NOTE_TOOL.name and ctx.notes is not None:
             saved, content = ctx.notes.save_stated(args)
+            if saved is not None:
+                emit(saved)
+        elif name == SAVE_INFERENCE_TOOL.name and ctx.notes is not None and state.get("changes"):
+            # 只在用户有改动的这一轮才有这个工具;模型凭空调用就当没有
+            saved, content = ctx.notes.save_inferred(args)
             if saved is not None:
                 emit(saved)
         elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts)) is not None:
@@ -286,7 +387,9 @@ def build_graph():
     graph = StateGraph(AgentState, context_schema=AgentContext)
     graph.add_node("model", call_model)
     graph.add_node("tools", run_tools)
-    graph.add_edge(START, "model")
+    graph.add_node("sync", sync_changes)
+    graph.add_conditional_edges(START, _route_start, ["model", "sync"])
+    graph.add_edge("sync", END)
     graph.add_conditional_edges("model", _after_model, ["tools", END])
     graph.add_conditional_edges("tools", _after_tools, ["model", END])
     return graph.compile()
@@ -305,10 +408,19 @@ async def run_agent(
     weather: WeatherProvider | None = None,
     maps: MapProvider | None = None,
     notes: NoteBook | None = None,
+    changes: list[str] | None = None,
+    sync: bool = False,
 ) -> AsyncIterator[AgentEvent]:
+    """sync 为真时走「同步」短路径(只调一次模型,见 sync_changes);changes 是用户在面板里的改动。"""
     kept, trimmed = trim_history(history)
     stream = GRAPH.astream(
-        {"messages": kept, "itinerary": current, "history_trimmed": trimmed},
+        {
+            "messages": kept,
+            "itinerary": current,
+            "history_trimmed": trimmed,
+            "sync": sync,
+            "changes": changes or [],
+        },
         context=AgentContext(model, weather, maps, notes),
         config={"recursion_limit": RECURSION_LIMIT},
         stream_mode=["messages", "custom"],
@@ -321,7 +433,7 @@ async def run_agent(
         # messages 模式也会带出 tools 节点写入的 ToolMessage、只含工具调用的空分片:只要模型的文字
         if (
             isinstance(chunk, AIMessageChunk)
-            and metadata.get("langgraph_node") == "model"
+            and metadata.get("langgraph_node") in ("model", "sync")
             and isinstance(chunk.content, str)
             and chunk.content
         ):

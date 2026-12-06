@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from .itinerary import Itinerary
 from .agent import ItineraryUpdate, ToolActivity, run_agent
@@ -27,6 +27,7 @@ from .llm import (
 )
 from .maps import AmapProvider, MapProvider
 from .notes import NoteBook, NoteSaved
+from .sync import describe_changes
 from .httpdiag import redact
 from .store import ConversationStore
 from .weather import (
@@ -119,6 +120,8 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None  # 给出时,对话结束后把消息和行程存入该会话
     # 没有 conversation_id 时,由后端新建会话并用 conversation 事件告知 id
     create_conversation: bool = False
+    # 用户点了「同步」:不是新消息,只让助手知道面板上的改动(见 agent.sync_changes)
+    sync: bool = False
 
 
 def is_context_exceeded(exc: Exception) -> bool:
@@ -221,6 +224,38 @@ def delete_note(
     return Response(status_code=204)
 
 
+def _stored_itinerary(raw: dict | None) -> Itinerary | None:
+    """库里存的行程。旧数据不再合法时当作"助手没有这份行程",不让校验错误挡住聊天。"""
+    if not raw:
+        return None
+    try:
+        return Itinerary.model_validate(raw)
+    except ValidationError:
+        logger.warning("库里的行程无法解析,按没有处理")
+        return None
+
+
+def _describe(before: Itinerary | None, after: Itinerary) -> list[str]:
+    """用户改了什么,给模型看。助手之前没见过这份行程,或改动只涉及标记时也给一句说明。"""
+    if before is None:
+        return ["用户带来了一份行程,此前你还没有见过"]
+    return describe_changes(before, after) or ["行程有细微改动(只涉及条目的标记或路程等细节)"]
+
+
+def _save_itinerary(store: ConversationStore, conversation_id: str, itinerary: dict | None) -> bool:
+    try:
+        return itinerary is not None and store.save_itinerary(conversation_id, itinerary)
+    except Exception:
+        logger.exception("同步时保存行程失败")
+        return False
+
+
+def _sync_failed_text(clicked: bool) -> str:
+    if clicked:
+        return "同步失败:无法保存你的改动,请稍后重试"
+    return "同步失败:无法保存你的改动,这条消息没有发送,请稍后重试"
+
+
 def _persist(
     store: ConversationStore,
     conversation_id: str | None,
@@ -248,8 +283,11 @@ async def chat(
     weather: WeatherProvider | None = Depends(get_weather_provider),
     maps: MapProvider | None = Depends(get_map_provider),
 ) -> StreamingResponse:
-    if req.conversation_id and store.get(req.conversation_id) is None:
+    stored = store.get(req.conversation_id) if req.conversation_id else None
+    if req.conversation_id and stored is None:
         raise HTTPException(status_code=404, detail="行程不存在")
+    if req.sync and (stored is None or req.itinerary is None):
+        raise HTTPException(status_code=422, detail="同步需要一个已保存的行程")
     history: list[BaseMessage] = [
         HumanMessage(m.content) if m.role == "user" else AIMessage(m.content) for m in req.messages
     ]
@@ -268,10 +306,30 @@ async def chat(
             yield sse("conversation", {"id": conversation_id})
         reply = ""
         itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
+        # 同步:面板上有助手还不知道的改动时,发给模型之前先落库。失败就整轮不进行:
+        # 不调模型,也不保存这条消息(用户之后可以原样重发)
+        changes: list[str] = []
+        if stored is not None and req.itinerary is not None:
+            before = _stored_itinerary(stored.itinerary)
+            if before != req.itinerary:
+                changes = _describe(before, req.itinerary)
+                if not _save_itinerary(store, stored.id, itinerary):
+                    yield sse("error", {"message": _sync_failed_text(req.sync), "code": "sync_failed"})
+                    return
+                yield sse("synced", {})
+        if req.sync and not changes:
+            # 库里已经和面板一致(按钮状态落后于库):没有要告诉助手的,不必调用模型,
+            # 但仍然告诉用户同步好了,免得点了没有任何反应
+            yield sse("synced", {})
+            yield sse("done", {})
+            return
         try:
             try:
                 notes = NoteBook(store, conversation_id) if conversation_id else None
-                async for event in run_agent(model, history, req.itinerary, weather, maps, notes):
+                agent_events = run_agent(
+                    model, history, req.itinerary, weather, maps, notes, changes, req.sync
+                )
+                async for event in agent_events:
                     if isinstance(event, ItineraryUpdate):
                         itinerary = event.itinerary.model_dump(mode="json")
                         yield sse("itinerary", itinerary)

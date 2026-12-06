@@ -65,9 +65,10 @@ export default function Chat({
   const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
   const [notes, setNotes] = useState<Note[]>(initialNotes)
-  // 助手本轮记下的笔记,在对话里显示一行「已记住:……」。只是界面提示,不属于对话内容,
+  // 对话里的系统提示行:「已记住:……」「已同步:……」。只是界面提示,不属于对话内容,
   // 所以不放进 messages(messages 会发给后端、存进会话)。after 是它出现在第几条消息之后
-  const [remembered, setRemembered] = useState<{ after: number; text: string }[]>([])
+  const [notices, setNotices] = useState<{ after: number; text: string }[]>([])
+  const addNotice = (after: number, text: string) => setNotices((prev) => [...prev, { after, text }])
   // 助手最近一次知道的行程:打开时的、随请求发出的、或助手自己推来的。
   // 面板上的行程和它不是同一份,就是"有未同步的改动";撤销回到同一份时提示自然消失。
   const [syncedItinerary, setSyncedItinerary] = useState<Itinerary | null>(initialItinerary)
@@ -160,10 +161,22 @@ export default function Chat({
     const history: ChatMessage[] = [...messages, { role: 'user', content: text }]
     setMessages(history)
     setInput('')
+    await runTurn(history, false)
+  }
+
+  /** 点"同步":不发新消息,只让助手知道面板上的改动,它回一句简短的理解 */
+  async function sync() {
+    if (sending || !convId || !unsynced) return
+    await runTurn(messages, true)
+  }
+
+  /** 向后端发一轮请求并处理返回的事件流。history 是发出的对话;clickedSync 为真时是点「同步」发的请求 */
+  async function runTurn(history: ChatMessage[], clickedSync: boolean) {
     setError(null)
     setContextTooLong(false)
     setSending(true)
-    const askedAt = history.length - 1 // 本轮的用户消息;笔记提示出现在它后面
+    const askedAt = history.length - 1 // 本轮请求带的最后一条消息;提示行出现在它后面
+    const previouslySynced = syncedItinerary
 
     // 助手气泡在第一段文字到达时才创建,出错时不会留下空消息
     let started = false
@@ -182,6 +195,7 @@ export default function Chat({
             itinerary: itinerary ?? undefined,
             conversation_id: targetId ?? undefined,
             create_conversation: !targetId && onConversationCreated ? true : undefined,
+            sync: clickedSync ? true : undefined,
           }),
         })
       } catch {
@@ -218,7 +232,9 @@ export default function Chat({
           } else if (event === 'note') {
             const note = data as Note
             setNotes((prev) => withNote(prev, note))
-            setRemembered((prev) => [...prev, { after: askedAt, text: note.text }])
+            addNotice(askedAt, `已记住${note.source === 'inferred' ? '(推测)' : ''}:${note.text}`)
+          } else if (event === 'synced') {
+            addNotice(askedAt, '已同步:助理已收到你的改动')
           } else if (event === 'tool') {
             const { status, label } = data as { status: string; label: string }
             setToolActivity(status === 'running' ? label : null)
@@ -227,6 +243,15 @@ export default function Chat({
             const { message, code } = data as { message: string; code?: string }
             setError(message)
             setContextTooLong(code === 'context_too_long')
+            if (code === 'sync_failed') {
+              // 同步没成功,助手不知道面板上的改动;发消息的那一次就当没发出去
+              setSyncedItinerary(previouslySynced)
+              if (!clickedSync) {
+                const unsent = history[history.length - 1].content
+                setMessages(history.slice(0, -1))
+                setInput((current) => current || unsent)
+              }
+            }
           } else if (event === 'done') {
             finished = true
           }
@@ -284,11 +309,11 @@ export default function Chat({
                     </div>
                   )}
                 </li>
-                {remembered
-                  .filter((r) => r.after === i)
-                  .map((r, j) => (
-                    <li key={`note-${j}`} data-role="note" className="note-line">
-                      已记住:{r.text}
+                {notices
+                  .filter((n) => n.after === i)
+                  .map((n, j) => (
+                    <li key={`notice-${j}`} data-role="notice" className="note-line">
+                      {n.text}
                     </li>
                   ))}
               </Fragment>
@@ -360,6 +385,7 @@ export default function Chat({
       <ItineraryPanel
         itinerary={itinerary}
         unsynced={unsynced}
+        onSync={convId && !sending ? sync : undefined}
         onChange={canEdit ? editItinerary : undefined}
         onUndo={canUndo ? undo : undefined}
       />

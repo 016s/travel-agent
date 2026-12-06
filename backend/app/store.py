@@ -172,6 +172,15 @@ class ConversationStore:
             )
             return True
 
+    def save_itinerary(self, conv_id: str, itinerary: dict) -> bool:
+        """只保存当前行程(同步用):不动消息和标题。会话不存在时返回 False。"""
+        with self._session() as conn:
+            cur = conn.execute(
+                "UPDATE conversations SET itinerary = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(itinerary, ensure_ascii=False), _now(), conv_id),
+            )
+            return cur.rowcount > 0
+
     def list(self) -> list[Conversation]:
         """按最近更新倒序,只含摘要(不带消息和行程)。"""
         with self._session() as conn:

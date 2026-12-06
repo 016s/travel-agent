@@ -35,6 +35,26 @@ SAVE_NOTE_TOOL = ToolSpec(
     },
 )
 
+SAVE_INFERENCE_TOOL = ToolSpec(
+    name="save_inference",
+    description=(
+        "用户在面板里改了行程之后,如果这些改动明显透露了他的偏好,记一条简短的「推测」"
+        "(例如反复删掉博物馆 → 可能不喜欢博物馆)。这是你猜的,不是用户说的:只在改动确实有信号时才记,"
+        "随手改字不用记;一句话,别写成结论。用户明说过的偏好用 save_note,不要用这个。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "一句简短的推测,如「可能不喜欢博物馆」"},
+            "topic": {
+                "type": "string",
+                "description": "这条推测说的是哪一件事,两三个字,如「景点类型」「节奏」。同一件事每次用同一个 topic",
+            },
+        },
+        "required": ["text", "topic"],
+    },
+)
+
 NOTES_RULE = (
     "用户的偏好笔记在系统提示的「偏好笔记」一节里:规划和回答时要照顾到它们;"
     "标了(推测)的是你或系统猜的,不一定对,与用户明说的内容冲突时以明说为准。"
@@ -65,10 +85,19 @@ class NoteBook:
 
     def save_stated(self, args: dict[str, Any]) -> tuple[NoteSaved | None, str]:
         """执行 save_note:返回 (给前端的事件, 回传给模型的文字)。工具只记明说的笔记。"""
+        return self._save(args, "stated")
+
+    def save_inferred(self, args: dict[str, Any]) -> tuple[NoteSaved | None, str]:
+        """执行 save_inference:记一条推测。推测压不过明说,同一件事上已有明说就不记。"""
+        return self._save(args, "inferred")
+
+    def _save(self, args: dict[str, Any], source: NoteSource) -> tuple[NoteSaved | None, str]:
         text, topic = str(args.get("text") or "").strip(), str(args.get("topic") or "").strip()
         if not text or not topic:
             return None, "错误:text 和 topic 都要填。"
-        result = self._store.add_note(self._conv_id, text=text, topic=topic, source="stated")
+        result = self._store.add_note(self._conv_id, text=text, topic=topic, source=source)
+        if result.reason == "stated_exists":
+            return None, "用户在这件事上已经明说过了,以他说的为准,不用再记推测。"
         if result.reason == "conversation_missing":
             return None, "这个会话已经不存在,笔记没有保存;继续正常回复。"
         if result.note is None:

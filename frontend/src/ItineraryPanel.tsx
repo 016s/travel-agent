@@ -204,11 +204,14 @@ export default function ItineraryPanel({
   itinerary,
   onChange,
   onUndo,
+  onSync,
   unsynced = false,
 }: {
   itinerary: Itinerary | null
   onChange?: (next: Itinerary) => void
   onUndo?: () => void
+  /** 传了才能点"同步"(没有保存的会话、助手正在回复时不传) */
+  onSync?: () => void
   unsynced?: boolean
 }) {
   const [editing, setEditing] = useState<ItemRef | null>(null)
@@ -308,6 +311,15 @@ export default function ItineraryPanel({
         <h2>行程草稿</h2>
         <span className="meta">
           {unsynced && <span className="unsynced">有未同步的改动</span>}
+          <button
+            type="button"
+            className="btn btn-tool"
+            title="让助手知道你在面板里的改动"
+            disabled={!unsynced || !onSync}
+            onClick={onSync}
+          >
+            同步
+          </button>
           <button
             type="button"
             className="btn btn-tool"

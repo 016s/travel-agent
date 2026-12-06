@@ -541,3 +541,158 @@ test('助手推来新行程后撤销栈清空', async () => {
   await screen.findByText('锦里')
   expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
 })
+
+// ---------- 行程同步(ADR-0005) ----------
+
+const savedHistory = [
+  { role: 'user' as const, content: '想去成都' },
+  { role: 'assistant' as const, content: '好的,草稿在右边' },
+]
+
+async function editFirstPlace(to: string) {
+  await userEvent.click(screen.getByRole('button', { name: '编辑 宽窄巷子' }))
+  const place = screen.getByRole('textbox', { name: '地点' })
+  await userEvent.clear(place)
+  await userEvent.type(place, to)
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+}
+
+test('同步按钮只在有未同步改动时可点;点击后把改过的行程交给助手,对话里显示同步提示和助手的理解', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    sseResponse([
+      'event: synced\ndata: {}\n\n',
+      'event: delta\ndata: {"text":"收到,你把宽窄巷子换成了人民公园"}\n\n',
+      'event: done\ndata: {}\n\n',
+    ]),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
+
+  await editFirstPlace('人民公园')
+  expect(screen.getByRole('button', { name: '同步' })).toBeEnabled()
+
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+  expect(await screen.findByText('收到,你把宽窄巷子换成了人民公园')).toBeInTheDocument()
+
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+  expect(body).toMatchObject({ sync: true, conversation_id: 'c1', messages: savedHistory })
+  expect(body.itinerary.days[0].items[0]).toMatchObject({ place: '人民公园', user_edited: true })
+
+  expect(screen.getByText(/已同步/)).toBeInTheDocument()
+  // 同步不是用户发的消息:对话里没有新增用户气泡
+  expect(within(screen.getByRole('list', { name: '对话' })).getAllByRole('listitem').filter((li) => li.dataset.role === 'user')).toHaveLength(1)
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+  expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
+})
+
+test('带着未同步改动发消息时同步失败:这条消息不发,输入框文字还在,显示原因,改动仍是未同步', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      sseResponse([
+        'event: error\ndata: {"message":"同步失败:无法保存你的改动,这条消息没有发送","code":"sync_failed"}\n\n',
+      ]),
+    ),
+  )
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '再加一个景点')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('同步失败:无法保存你的改动,这条消息没有发送')
+  // 消息没有发出去:对话里没有这条用户消息,文字回到输入框,可以直接重发
+  expect(screen.queryByText('再加一个景点', { selector: '.bubble' })).toBeNull()
+  expect(screen.getByRole('textbox', { name: '消息' })).toHaveValue('再加一个景点')
+  // 改动还没让助手知道
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同步' })).toBeEnabled()
+})
+
+test('带着未同步改动发消息:自动同步只发一次请求、不单独触发一轮回复,改动随消息交给助手', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    sseResponse([
+      'event: synced\ndata: {}\n\n',
+      'event: delta\ndata: {"text":"好,已经加上了"}\n\n',
+      'event: done\ndata: {}\n\n',
+    ]),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '再加一个景点')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('好,已经加上了')
+
+  expect(fetchMock).toHaveBeenCalledTimes(1) // 不会先发一个同步请求、再发一个消息请求
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+  expect(body.sync).toBeUndefined() // 这是一条普通消息,不是点"同步"
+  expect(body.messages.at(-1)).toEqual({ role: 'user', content: '再加一个景点' })
+  expect(body.itinerary.days[0].items[0].place).toBe('人民公园')
+
+  expect(screen.getByText(/已同步/)).toBeInTheDocument()
+  const list = within(screen.getByRole('list', { name: '对话' })).getAllByRole('listitem')
+  expect(list.filter((li) => li.dataset.role === 'assistant')).toHaveLength(2) // 原来那条 + 这一条回复
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+})
+
+test('点"同步"失败:显示原因,按钮仍可点,可以重试,不显示已同步', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      sseResponse(['event: error\ndata: {"message":"同步失败:无法保存你的改动","code":"sync_failed"}\n\n']),
+    )
+    .mockResolvedValueOnce(
+      sseResponse(['event: synced\ndata: {}\n\nevent: delta\ndata: {"text":"收到"}\n\nevent: done\ndata: {}\n\n']),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('同步失败:无法保存你的改动')
+  expect(screen.queryByText(/已同步/)).toBeNull()
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同步' })).toBeEnabled()
+
+  await userEvent.click(screen.getByRole('button', { name: '同步' }))
+  expect(await screen.findByText('收到')).toBeInTheDocument()
+  expect(screen.getByText(/已同步/)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('没有保存的会话时同步按钮不可点(没有地方落库)', async () => {
+  render(<Chat initialItinerary={draft as never} />)
+  await editFirstPlace('人民公园')
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
+})
+
+test('助手回复期间同步按钮不可点', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => (finish = resolve))
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode('event: delta\ndata: {"text":"思考中"}\n\n'))
+      await gate
+      controller.enqueue(encoder.encode('event: done\ndata: {}\n\n'))
+      controller.close()
+    },
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, { status: 200 })))
+
+  render(<Chat conversationId="c1" initialMessages={savedHistory} initialItinerary={draft as never} />)
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('思考中')
+  expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
+
+  finish()
+  await screen.findByRole('button', { name: '编辑 宽窄巷子' })
+})
