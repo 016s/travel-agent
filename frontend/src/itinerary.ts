@@ -3,7 +3,10 @@ export type Period = 'morning' | 'afternoon' | 'evening'
 export type Source = 'map' | 'weather' | 'model'
 
 export type ItineraryItem = {
+  /** 后端只认这三个时段。自定义时段的条目也带一个,仅为兼容,排序和显示以 period_label 为准 */
   period: Period
+  /** 用户自定义的时段名(如"夜宵")。有它的条目不参与上午/下午/晚上的自动排序,停在用户放的位置 */
+  period_label?: string
   place: string
   description: string
   transport?: string
@@ -11,6 +14,10 @@ export type ItineraryItem = {
   source: Source
   /** 没有实时地图数据的条目(如台湾、没配高德),内容来自模型知识 */
   no_map_data?: boolean
+  /** 用户在面板里改过或新增的条目,内容是自由文本,不做格式校验(ADR-0005) */
+  user_edited?: boolean
+  /** 用户改动后,路程等工具查得的数据可能已不准:保留原值,但提示待更新 */
+  stale?: boolean
 }
 
 /** 当天的天气预报,只来自天气服务 */
@@ -82,6 +89,9 @@ function parseItem(raw: unknown): ItineraryItem {
     travel_minutes: optNum(o.travel_minutes, 'travel_minutes'),
     source: oneOf(o.source, SOURCES, 'source'),
     no_map_data: o.no_map_data === true,
+    ...(typeof o.period_label === 'string' && o.period_label !== '' && { period_label: o.period_label }),
+    ...(o.user_edited === true && { user_edited: true }),
+    ...(o.stale === true && { stale: true }),
   }
 }
 

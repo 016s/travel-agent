@@ -771,9 +771,11 @@ button {
 .composer textarea {
   flex: 1;
   min-width: 0;
-  min-height: 22px;
+  /* 单行时和发送按钮(36px)一样高,文字在其中上下居中:(36 - 行高 20.9) / 2 ≈ 7.5。
+   * 以前只有 31px 高、又按底部对齐,光标上方 19px、下方 14px,看起来偏下 */
+  min-height: 36px;
   max-height: 120px;
-  padding: 5px 0;
+  padding: 7.5px 0;
   margin: 0;
   background: none;
   border: 0;
@@ -1054,6 +1056,11 @@ button {
   color: var(--fg);
 }
 
+.item-body strong.untitled {
+  font-weight: 400;
+  color: var(--fg-3);
+}
+
 .item-body p {
   margin-top: 2px;
   font-size: 12.5px;
@@ -1137,6 +1144,265 @@ button {
 .source-nomap {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+/* ---------- 行程编辑 ---------- */
+.unsynced {
+  margin-right: 10px;
+  padding: 1px 8px;
+  border: 1px solid var(--tag-border);
+  border-radius: 6px;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+/* 用户改过:蓝色实线;待更新:虚线,表示里面的工具数据先别全信 */
+.source-user {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.source-stale {
+  border-style: dashed;
+  color: var(--fg-2);
+  cursor: help;
+}
+
+/* 按钮:默认是有边框的灰按钮,主操作(保存、添加)是实心的强调色 */
+.btn {
+  height: 26px;
+  padding: 0 12px;
+  background: var(--btn);
+  border: 1px solid var(--btn-border);
+  border-radius: 6px;
+  color: var(--btn-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.btn-primary {
+  background: var(--send);
+  border-color: var(--send);
+  color: var(--send-fg);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--send-hover);
+}
+
+.btn-primary:disabled {
+  background: var(--send-off);
+  border-color: var(--send-off);
+  color: var(--send-off-fg);
+  cursor: default;
+}
+
+.btn-danger:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+}
+
+/* 条目上的"编辑""删除":只缩小框,字号不变 */
+.btn-sm {
+  height: 21px;
+  padding: 0 9px;
+}
+
+.btn-add {
+  margin-top: 8px;
+  border-style: dashed;
+  background: none;
+  color: var(--fg-2);
+}
+
+.btn-undo {
+  height: 22px;
+  margin-right: 10px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.item-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.item-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.add-item-form {
+  margin-top: 8px;
+}
+
+.when-field {
+  display: flex;
+  gap: 6px;
+}
+
+/* 选择器要比下面通用的 .item-editor select/input 更具体,否则它们的 width:100% 会把下拉框撑满一行,
+ * 把自定义时段的输入框挤成 0 宽(看不见、点不到) */
+.item-editor .when-field select {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.item-editor .when-field input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.item-editor input,
+.item-editor textarea,
+.item-editor select {
+  width: 100%;
+  padding: 5px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.item-editor textarea {
+  resize: vertical;
+}
+
+/* 空着时框里隐隐的引导文字,颜色和对话框的提示一致 */
+.item-editor input::placeholder,
+.item-editor textarea::placeholder {
+  color: var(--fg-3);
+}
+
+.item-editor input:focus,
+.item-editor textarea:focus,
+.item-editor select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* 可编辑时多一列拖动手柄;自定义时段的名字可能比"上午"长,允许换行 */
+.itinerary-day li.is-editable {
+  position: relative;
+  grid-template-columns: 1.1em 3em minmax(0, 1fr) auto;
+}
+
+.itinerary-day li.is-editable .period {
+  overflow-wrap: anywhere;
+}
+
+.drag-handle {
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  color: var(--fg-2); /* 要让人看出这里能操作,不用装饰性的 --fg-4 */
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: -2px;
+  cursor: grab;
+  touch-action: none; /* 触屏上按住手柄是拖动,不是滚动页面 */
+  user-select: none;
+}
+
+.drag-handle:hover:not(:disabled),
+.drag-handle:focus-visible {
+  color: var(--accent);
+}
+
+.drag-handle:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* 拖动中:不选中文字,被拖的条目变淡,指针位置显示插入线和跟随的名字 */
+.itinerary.is-dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.itinerary.is-dragging .drag-handle {
+  cursor: grabbing;
+}
+
+.itinerary-day li.is-dragged {
+  opacity: 0.4;
+}
+
+/* 感应区只在拖动时存在,盖在条目的上半和下半,不改变布局 */
+.drop-zone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  z-index: 2;
+}
+
+.drop-zone-top {
+  top: 0;
+}
+
+.drop-zone-bottom {
+  bottom: 0;
+}
+
+.itinerary-day li.drop-line-top {
+  box-shadow: inset 0 2px 0 var(--accent);
+  border-top-color: transparent;
+}
+
+.itinerary-day li.drop-line-bottom {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.day-drop {
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--fg-3);
+}
+
+.day-drop.is-over {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 50;
+  max-width: 220px;
+  padding: 4px 10px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+  color: var(--fg);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none; /* 不能挡住指针下面的感应区 */
 }
 
 /* ---------- 响应式 ---------- */

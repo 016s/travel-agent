@@ -53,6 +53,12 @@ export default function Chat({
   const [contextTooLong, setContextTooLong] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [itinerary, setItinerary] = useState<Itinerary | null>(initialItinerary)
+  // 助手最近一次知道的行程:打开时的、随请求发出的、或助手自己推来的。
+  // 面板上的行程和它不是同一份,就是"有未同步的改动";撤销回到同一份时提示自然消失。
+  const [syncedItinerary, setSyncedItinerary] = useState<Itinerary | null>(initialItinerary)
+  const unsynced = itinerary !== syncedItinerary
+  // 撤销栈:每次编辑前的行程,最多 50 步。助手推来新行程后清空(旧版本已经没有意义)
+  const [undoStack, setUndoStack] = useState<Itinerary[]>([])
   const streamRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -70,6 +76,42 @@ export default function Chat({
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`
   }, [input])
+
+  // 助手回复期间可能推来新行程,会盖掉这时的改动,所以回复完才能编辑和撤销
+  const canEdit = !sending
+  const canUndo = canEdit && undoStack.length > 0
+
+  function editItinerary(next: Itinerary) {
+    if (itinerary) setUndoStack((stack) => [...stack.slice(-49), itinerary])
+    setItinerary(next)
+  }
+
+  function undo() {
+    const previous = undoStack[undoStack.length - 1]
+    if (!previous) return
+    setUndoStack(undoStack.slice(0, -1))
+    setItinerary(previous)
+  }
+
+  // 键盘监听挂在 document 上,通过 ref 读到最新的 undo,不用每次渲染都重新挂载
+  const undoRef = useRef(undo)
+  useEffect(() => {
+    undoRef.current = undo
+  })
+
+  // Ctrl+Z / Cmd+Z 撤销行程改动。焦点在输入框里时让给浏览器自带的文字撤销。
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return
+      const target = e.target as HTMLElement | null
+      if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return
+      if (!canUndo) return
+      e.preventDefault()
+      undoRef.current()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [canUndo])
 
   // 助手的第一段文字还没到:显示"正在回复"
   const waiting = sending && messages[messages.length - 1]?.role === 'user'
@@ -110,6 +152,7 @@ export default function Chat({
         throw new Error('无法连接后端,请稍后重试')
       }
       if (!res.ok || !res.body) throw new Error(await describeHttpError(res))
+      setSyncedItinerary(itinerary) // 请求已被接收,面板上的行程已经交给后端
 
       try {
         for await (const { event, data } of parseSse(res.body)) {
@@ -129,7 +172,10 @@ export default function Chat({
           } else if (event === 'itinerary') {
             // 行程数据畸形时保留原行程,只提示错误,不中断后续事件
             try {
-              setItinerary(parseItinerary(data))
+              const pushed = parseItinerary(data)
+              setItinerary(pushed)
+              setSyncedItinerary(pushed)
+              setUndoStack([])
             } catch {
               setError('收到的行程数据格式异常,已保留原行程')
             }
@@ -261,7 +307,12 @@ export default function Chat({
           <span>{saveState}</span>
         </div>
       </section>
-      <ItineraryPanel itinerary={itinerary} />
+      <ItineraryPanel
+        itinerary={itinerary}
+        unsynced={unsynced}
+        onChange={canEdit ? editItinerary : undefined}
+        onUndo={canUndo ? undo : undefined}
+      />
     </div>
   )
 }

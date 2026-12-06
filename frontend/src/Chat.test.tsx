@@ -362,3 +362,182 @@ test('下一次发送会清掉上一次的错误和"开启新对话"入口', asy
   expect(await screen.findByText('好')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '从当前行程开启新对话' })).not.toBeInTheDocument()
 })
+
+const draft = {
+  destination: '成都',
+  assumptions: [],
+  days: [
+    {
+      day: 1,
+      items: [{ period: 'morning', place: '宽窄巷子', description: '', source: 'model' }],
+    },
+  ],
+}
+
+test('在面板里改行程后显示未同步提示,下一条消息会带着改过的行程发出,提示随之消失', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(sseResponse(['event: delta\ndata: {"text":"好"}\n\nevent: done\ndata: {}\n\n']))
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat initialItinerary={draft as never} />)
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+
+  await userEvent.click(screen.getByRole('button', { name: '编辑 宽窄巷子' }))
+  const place = screen.getByRole('textbox', { name: '地点' })
+  await userEvent.clear(place)
+  await userEvent.type(place, '人民公园')
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+  expect(fetchMock).not.toHaveBeenCalled() // 改动只留在前端,不会自己发请求
+
+  await userEvent.type(screen.getByRole('textbox', { name: /消息|输入/ }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('好')
+
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+  expect(body.itinerary.days[0].items[0]).toMatchObject({ place: '人民公园', user_edited: true })
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+})
+
+test('助手回复期间不能编辑行程,回复完恢复', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => (finish = resolve))
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode('event: delta\ndata: {"text":"思考中"}\n\n'))
+      await gate
+      controller.enqueue(encoder.encode('event: done\ndata: {}\n\n'))
+      controller.close()
+    },
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, { status: 200 })))
+
+  render(<Chat initialItinerary={draft as never} />)
+  expect(screen.getByRole('button', { name: '编辑 宽窄巷子' })).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox', { name: /消息|输入/ }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('思考中')
+  expect(screen.queryByRole('button', { name: '编辑 宽窄巷子' })).toBeNull()
+
+  finish()
+  expect(await screen.findByRole('button', { name: '编辑 宽窄巷子' })).toBeInTheDocument()
+})
+
+test('助手推来新行程后,未同步提示清除', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      sseResponse([itineraryEvent('锦里'), 'event: done\ndata: {}\n\n']),
+    ),
+  )
+  render(<Chat initialItinerary={draft as never} />)
+  await userEvent.click(screen.getByRole('button', { name: '删除 宽窄巷子' }))
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox', { name: /消息|输入/ }), '重排')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('锦里')
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+})
+
+// ---------- 撤销 ----------
+
+async function renameFirstItem(to: string) {
+  await userEvent.click(screen.getByRole('button', { name: '编辑 宽窄巷子' }))
+  const place = screen.getByRole('textbox', { name: '地点' })
+  await userEvent.clear(place)
+  await userEvent.type(place, to)
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+}
+
+test('Ctrl+Z 撤销上一步行程改动;撤销回原样后未同步提示消失', async () => {
+  render(<Chat initialItinerary={draft as never} />)
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull() // 没改过,没东西可撤
+
+  await renameFirstItem('人民公园')
+  expect(screen.getByText('人民公园')).toBeInTheDocument()
+  expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
+
+  await userEvent.keyboard('{Control>}z{/Control}')
+  expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
+  expect(screen.queryByText('人民公园')).toBeNull()
+  expect(screen.queryByText('有未同步的改动')).toBeNull()
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull() // 撤销栈空了
+})
+
+test('Cmd+Z 同样可以撤销,多次改动可以一步步撤回', async () => {
+  render(<Chat initialItinerary={draft as never} />)
+  await renameFirstItem('甲')
+  await userEvent.click(screen.getByRole('button', { name: '编辑 甲' }))
+  const place = screen.getByRole('textbox', { name: '地点' })
+  await userEvent.clear(place)
+  await userEvent.type(place, '乙')
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+  await userEvent.keyboard('{Meta>}z{/Meta}')
+  expect(screen.getByText('甲')).toBeInTheDocument()
+  await userEvent.keyboard('{Meta>}z{/Meta}')
+  expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
+})
+
+test('面板上的"撤销"按钮和 Ctrl+Z 效果一样', async () => {
+  render(<Chat initialItinerary={draft as never} />)
+  await renameFirstItem('人民公园')
+  await userEvent.click(screen.getByRole('button', { name: '撤销' }))
+  expect(screen.getByText('宽窄巷子')).toBeInTheDocument()
+})
+
+test('焦点在输入框里时 Ctrl+Z 留给输入框自己的文字撤销,不撤销行程', async () => {
+  render(<Chat initialItinerary={draft as never} />)
+  await renameFirstItem('人民公园')
+  await userEvent.click(screen.getByRole('textbox', { name: '消息' }))
+  await userEvent.keyboard('{Control>}z{/Control}')
+  expect(screen.getByText('人民公园')).toBeInTheDocument() // 行程没动
+})
+
+test('助手回复期间 Ctrl+Z 不撤销行程', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => (finish = resolve))
+  const encoder = new TextEncoder()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            controller.enqueue(encoder.encode('event: delta\ndata: {"text":"思考中"}\n\n'))
+            await gate
+            controller.enqueue(encoder.encode('event: done\ndata: {}\n\n'))
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      ),
+    ),
+  )
+  render(<Chat initialItinerary={draft as never} />)
+  await renameFirstItem('人民公园')
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('思考中')
+  await userEvent.keyboard('{Control>}z{/Control}')
+  expect(screen.getByText('人民公园')).toBeInTheDocument()
+  finish()
+  await screen.findByRole('button', { name: '撤销' })
+})
+
+test('助手推来新行程后撤销栈清空', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(sseResponse([itineraryEvent('锦里'), 'event: done\ndata: {}\n\n'])),
+  )
+  render(<Chat initialItinerary={draft as never} />)
+  await renameFirstItem('人民公园')
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '重排')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+  await screen.findByText('锦里')
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
+})
