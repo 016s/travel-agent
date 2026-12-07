@@ -246,3 +246,75 @@ def test_a_refresh_cannot_rewrite_what_the_user_wrote(client):
     events = sync(client, cid, fake, panel=panel)
 
     assert submitted(events)[1]["description"] == "喝盖碗茶"  # 用户写的描述一个字没变
+
+
+# ---------- 刷新路程期间不碰联网搜索 ----------
+
+
+def test_during_a_route_refresh_the_prompt_does_not_mention_web_search_and_a_stray_call_is_not_executed(client):
+    from test_web_search_api import hit, search_service, use
+
+    provider, _ = amap()
+    setup_map(provider)
+    search, searched = search_service([("人民公园", [hit("https://www.example.com/p")])])
+    use(search)
+    cid = conversation(client)
+    stray = tool_reply(("w1", "web_search", {"query": "人民公园 开放时间"}))
+    fake = ScriptedChatModel([REFRESH, stray, tool_call_response(refreshed(21, 21), "u1"), "好了"])
+
+    sync(client, cid, fake)
+
+    refresh_prompt = fake.calls[1][0].content  # 刷新那一轮的系统提示
+    assert "web_search" not in refresh_prompt and "联网搜索当前不可用" not in refresh_prompt
+    assert "web_search" not in fake.tools_offered[1]
+    assert searched == []  # 模型硬调了也没有真的去搜
+    stray_result = [m.content for m in fake.calls[2] if getattr(m, "name", None) == "web_search"]
+    assert stray_result and "只更新路程" in stray_result[-1]
+
+
+def test_facts_survive_a_route_refresh_even_if_the_model_drops_them(client):
+    provider, _ = amap()
+    setup_map(provider)
+    cid = conversation(client)
+    sourced = {"kind": "opening_hours", "text": "9:00-17:00", "url": "https://wlt.sc.gov.cn/n",
+               "site_name": "文旅厅", "page_date": "2026-03-31", "checked_on": "2026-11-01", "official": True}
+    panel = trip(
+        item("宽窄巷子", "morning"),
+        {**item("人民公园", "afternoon", 25, user_edited=True, stale=True), "facts": [sourced]},
+        item("锦里", "evening", 10, stale=True),
+    )
+    # 模型刷新路程后重新提交,漏掉了人民公园的 facts
+    fake = ScriptedChatModel([REFRESH, route_to("人民公园", "g1"), tool_call_response(refreshed(21, 21), "u1"), "好了"])
+
+    events = sync(client, cid, fake, panel=panel)
+
+    [f] = submitted_facts_of(events, 1)
+    assert f["url"] == sourced["url"] and f["checked_on"] == "2026-11-01" and f["official"] is True
+
+
+def submitted_facts_of(events, index: int) -> list[dict]:
+    return submitted(events)[index].get("facts", [])
+
+
+def test_a_route_refresh_restores_facts_the_model_rewrote_not_just_dropped(client):
+    provider, _ = amap()
+    setup_map(provider)
+    cid = conversation(client)
+    sourced = {"kind": "opening_hours", "text": "9:00-17:00", "url": "https://wlt.sc.gov.cn/n",
+               "site_name": "文旅厅", "page_date": "2026-03-31", "checked_on": "2026-11-01", "official": True}
+    panel = trip(
+        item("宽窄巷子", "morning"),
+        {**item("人民公园", "afternoon", 25, user_edited=True, stale=True), "facts": [sourced]},
+        item("锦里", "evening", 10, stale=True),
+    )
+    rewritten = refreshed(21, 21)
+    # 模型顺手改写了一条现实信息:换了内容、编了一个新链接
+    rewritten["days"][0]["items"][1]["facts"] = [
+        {"kind": "opening_hours", "text": "全天开放", "url": "https://made-up.example.com/z"}
+    ]
+    fake = ScriptedChatModel([REFRESH, route_to("人民公园", "g1"), tool_call_response(rewritten, "u1"), "好了"])
+
+    events = sync(client, cid, fake, panel=panel)
+
+    [f] = submitted_facts_of(events, 1)
+    assert f["text"] == "9:00-17:00" and f["url"] == sourced["url"]  # 刷新只更新路程,现实信息一个字不动

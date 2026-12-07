@@ -105,3 +105,52 @@ test('解析条目的无实时地图数据标记,缺省为 false', () => {
   expect(it.days[0].items[0].no_map_data).toBe(true)
   expect(it.days[0].items[1].no_map_data).toBe(false)
 })
+
+test('解析条目上的现实信息:有来源的和未确认的', () => {
+  const it = parseItinerary({
+    destination: '成都',
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: '成都博物馆',
+            source: 'model',
+            facts: [
+              {
+                kind: 'opening_hours',
+                text: '周二至周日 9:00-17:00',
+                url: 'https://wlt.sc.gov.cn/notice',
+                site_name: '四川省文旅厅',
+                page_date: '2026-03-31',
+                checked_on: '2026-12-07',
+                official: true,
+              },
+              { kind: 'ticket_price', text: '未确认', unconfirmed: true },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  expect(it.days[0].items[0].facts).toEqual([
+    {
+      kind: 'opening_hours',
+      text: '周二至周日 9:00-17:00',
+      url: 'https://wlt.sc.gov.cn/notice',
+      site_name: '四川省文旅厅',
+      page_date: '2026-03-31',
+      checked_on: '2026-12-07',
+      official: true,
+    },
+    { kind: 'ticket_price', text: '未确认', unconfirmed: true },
+  ])
+})
+
+test('没有现实信息的条目没有 facts 字段;畸形的 facts 被拒绝', () => {
+  const base = { destination: '成都', days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'model' }] }] }
+  expect(parseItinerary(base).days[0].items[0].facts).toBeUndefined()
+  const bad = { ...base, days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'model', facts: [{ kind: 'weather', text: 'x' }] }] }] }
+  expect(() => parseItinerary(bad)).toThrow()
+})

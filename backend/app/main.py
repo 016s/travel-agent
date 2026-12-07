@@ -28,6 +28,7 @@ from .llm import (
 from .maps import AmapProvider, MapProvider
 from .notes import NoteBook, NoteSaved
 from .sync import describe_changes
+from .websearch import DeepSeekSearch, WebSearch
 from .httpdiag import redact
 from .store import ConversationStore
 from .weather import (
@@ -107,6 +108,23 @@ def get_map_provider() -> MapProvider | None:
     if _maps is None and key:
         _maps = AmapProvider(key)
     return _maps
+
+
+_web_search: WebSearch | None = None
+
+
+def get_web_search() -> WebSearch | None:
+    """联网搜索用的是 DeepSeek 的 Search 接口,地址和 Key 都跟着模型的配置走(LLM_BASE_URL、LLM_API_KEY):
+    项目只接 DeepSeek(ADR-0004),LLM_BASE_URL 指向代理或镜像时搜索走同一个地址。
+    模型没配好(缺变量)时返回 None,agent 不提供这个工具,现实信息写「未确认」。"""
+    global _web_search
+    if _web_search is None:
+        try:
+            config = LLMConfig.from_env(os.environ)
+        except ValueError:
+            return None
+        _web_search = DeepSeekSearch(config.base_url, config.api_key)
+    return _web_search
 
 
 class ChatMessage(BaseModel):
@@ -289,6 +307,7 @@ async def chat(
     store: ConversationStore = Depends(get_store),
     weather: WeatherProvider | None = Depends(get_weather_provider),
     maps: MapProvider | None = Depends(get_map_provider),
+    web_search: WebSearch | None = Depends(get_web_search),
 ) -> StreamingResponse:
     stored = store.get(req.conversation_id) if req.conversation_id else None
     if req.conversation_id and stored is None:
@@ -336,7 +355,7 @@ async def chat(
             try:
                 notes = NoteBook(store, conversation_id) if conversation_id else None
                 agent_events = run_agent(
-                    model, history, req.itinerary, weather, maps, notes, changes, req.sync
+                    model, history, req.itinerary, weather, maps, notes, changes, req.sync, web_search
                 )
                 async for event in agent_events:
                     if isinstance(event, ItineraryUpdate):

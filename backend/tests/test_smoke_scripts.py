@@ -31,6 +31,7 @@ def run_smoke(module: str) -> tuple[int, str]:
         ("smoke.amap", "AMAP_API_KEY"),
         ("smoke.save_note", "LLM_API_KEY"),
         ("smoke.sync", "LLM_API_KEY"),
+        ("smoke.web_search", "LLM_API_KEY"),
     ],
 )
 def test_smoke_script_without_key_skips_with_a_clear_message(module, key):

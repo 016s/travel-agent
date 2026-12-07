@@ -1579,3 +1579,55 @@ button {
   font-size: 12px;
   color: var(--fg-2);
 }
+
+/* ---------- 条目上的现实信息:开放时间、门票、闭馆 ---------- */
+.fact {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+.fact p {
+  margin: 0;
+}
+
+.fact-kind {
+  margin-right: 6px;
+  color: var(--fg-3);
+}
+
+.fact .source {
+  margin-left: 6px;
+}
+
+.source-link {
+  background: none;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.source-link:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.source-official {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.source-unconfirmed {
+  border-style: dashed;
+}
+
+.fact-detail {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+
+.fact-detail a {
+  color: var(--accent);
+}

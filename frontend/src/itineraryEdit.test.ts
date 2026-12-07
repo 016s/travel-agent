@@ -289,3 +289,39 @@ test('新增条目可以同时带正文;不带就是空', () => {
   expect(custom.days[2].items[0]).toMatchObject({ period_label: '夜宵', description: '微辣' })
   expect(addItem(sample(), 2, { period: 'morning' }, 'x').days[2].items[0].description).toBe('')
 })
+
+// ---------- 现实信息(facts)跟着地点走 ----------
+
+const sourcedFacts = [
+  { kind: 'opening_hours' as const, text: '9:00-17:00', url: 'https://wlt.sc.gov.cn/n', checked_on: '2026-12-07', official: true },
+]
+const withSourcedFacts: Itinerary = {
+  destination: '成都',
+  assumptions: [],
+  days: [
+    {
+      day: 1,
+      items: [
+        { period: 'morning', place: '成都博物馆', description: '', source: 'model', facts: sourcedFacts },
+        { period: 'afternoon', place: '武侯祠', description: '', source: 'model' },
+      ],
+    },
+  ],
+}
+
+test('改了地点,旧地点的开放时间、门票、闭馆信息和来源一并去掉(它们说的是别的地方)', () => {
+  const out = updateItem(withSourcedFacts, { day: 0, index: 0 }, { place: '四川博物院' })
+  expect(out.days[0].items[0].place).toBe('四川博物院')
+  expect(out.days[0].items[0].facts).toBeUndefined()
+})
+
+test('只改描述、时段、顺序,现实信息保留', () => {
+  expect(updateItem(withSourcedFacts, { day: 0, index: 0 }, { description: '看文物' }).days[0].items[0].facts).toEqual(sourcedFacts)
+  expect(updateItem(withSourcedFacts, { day: 0, index: 0 }, { period: 'evening' }).days[0].items.find((i) => i.place === '成都博物馆')?.facts).toEqual(sourcedFacts)
+  expect(moveItem(withSourcedFacts, { day: 0, index: 0 }, { day: 0, gap: 2 }).days[0].items.find((i) => i.place === '成都博物馆')?.facts).toEqual(sourcedFacts)
+})
+
+test('地点只是多了空格,不算换了地点', () => {
+  const out = updateItem(withSourcedFacts, { day: 0, index: 0 }, { place: '成都博物馆', description: 'x' })
+  expect(out.days[0].items[0].facts).toEqual(sourcedFacts)
+})

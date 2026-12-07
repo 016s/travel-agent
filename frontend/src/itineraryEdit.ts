@@ -93,6 +93,8 @@ export function updateItem(it: Itinerary, ref: ItemRef, patch: ItemPatch): Itine
   if (place === old.place && description === old.description && !toStandard && !toCustom) return it
 
   const edited: ItineraryItem = { ...old, place, description, user_edited: true }
+  // 开放时间、门票、闭馆说的是原来那个地点:换了地点就不再适用,留着只会带着旧来源误导用户
+  if (place !== old.place) delete edited.facts
   if (toStandard) {
     delete edited.period_label
     edited.period = patch.period!

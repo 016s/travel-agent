@@ -2,6 +2,23 @@ export type Period = 'morning' | 'afternoon' | 'evening'
 /** map = 地图数据,weather = 天气服务,model = 模型知识 */
 export type Source = 'map' | 'weather' | 'model'
 
+/** 开放时间、门票、闭馆:会变的现实信息 */
+export type FactKind = 'opening_hours' | 'ticket_price' | 'closure'
+
+/** 条目上的一条现实信息。要么有来源(链接、查询日期),要么是「未确认」(GLOSSARY) */
+export type Fact = {
+  kind: FactKind
+  text: string
+  url?: string
+  site_name?: string
+  /** 来源页面的发布日期 */
+  page_date?: string
+  /** 助手查询的日期 */
+  checked_on?: string
+  official?: boolean
+  unconfirmed?: boolean
+}
+
 export type ItineraryItem = {
   /** 后端只认这三个时段。自定义时段的条目也带一个,仅为兼容,排序和显示以 period_label 为准 */
   period: Period
@@ -18,6 +35,8 @@ export type ItineraryItem = {
   user_edited?: boolean
   /** 用户改动后,路程等工具查得的数据可能已不准:保留原值,但提示待更新 */
   stale?: boolean
+  /** 开放时间、门票、闭馆等现实信息,各带来源或「未确认」;没有时没有这个字段 */
+  facts?: Fact[]
 }
 
 /** 当天的天气预报,只来自天气服务 */
@@ -51,6 +70,7 @@ export const SOURCE_LABEL: Record<Source, string> = {
   model: '模型知识',
 }
 const SOURCES: readonly Source[] = ['map', 'weather', 'model']
+const FACT_KINDS: readonly FactKind[] = ['opening_hours', 'ticket_price', 'closure']
 
 type Obj = Record<string, unknown>
 
@@ -85,6 +105,20 @@ function strList(v: unknown, what: string): string[] {
   return v as string[]
 }
 
+function parseFact(raw: unknown): Fact {
+  const o = obj(raw, '现实信息')
+  return {
+    kind: oneOf(o.kind, FACT_KINDS, 'facts.kind'),
+    text: str(o.text, 'facts.text'),
+    ...(typeof o.url === 'string' && { url: o.url }),
+    ...(typeof o.site_name === 'string' && { site_name: o.site_name }),
+    ...(typeof o.page_date === 'string' && { page_date: o.page_date }),
+    ...(typeof o.checked_on === 'string' && { checked_on: o.checked_on }),
+    ...(o.official === true && { official: true }),
+    ...(o.unconfirmed === true && { unconfirmed: true }),
+  }
+}
+
 function parseItem(raw: unknown): ItineraryItem {
   const o = obj(raw, '条目')
   return {
@@ -98,6 +132,7 @@ function parseItem(raw: unknown): ItineraryItem {
     ...(typeof o.period_label === 'string' && o.period_label !== '' && { period_label: o.period_label }),
     ...(o.user_edited === true && { user_edited: true }),
     ...(o.stale === true && { stale: true }),
+    ...(Array.isArray(o.facts) && o.facts.length > 0 && { facts: o.facts.map(parseFact) }),
   }
 }
 

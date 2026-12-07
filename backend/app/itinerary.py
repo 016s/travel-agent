@@ -2,14 +2,41 @@
 
 from datetime import date, timedelta
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator, model_serializer
 
 from .llm import ToolSpec
+from .websearch import SearchResult, is_official
 
 Period = Literal["morning", "afternoon", "evening"]
 # map = 地图数据,weather = 天气服务,model = 模型知识
 Source = Literal["map", "weather", "model"]
+
+
+FactKind = Literal["opening_hours", "ticket_price", "closure"]
+
+
+class Fact(BaseModel):
+    """条目上的一条现实信息(开放时间、门票、闭馆),要么有来源,要么是「未确认」(GLOSSARY)。
+
+    来源由服务端把关,不信任模型写的:链接必须是本轮 web_search 搜到过的,站点名、页面日期、
+    查询日期都由服务端按搜索结果和当天日期填写(见 with_verified_facts)。没有可靠来源就是未确认。"""
+
+    kind: FactKind = Field(description="opening_hours=开放时间,ticket_price=门票,closure=闭馆或临时调整")
+    text: str = Field(description="这条信息的内容,如「每日 8:00-22:00」。没有来源时写「未确认」,不要凭印象填")
+    url: str | None = Field(default=None, description="来源链接,必须是你本轮 web_search 搜到过的")
+    # 以下由服务端填写,模型写了也会被丢弃
+    site_name: str | None = None
+    page_date: str | None = None  # 来源页面的发布日期
+    checked_on: str | None = None  # 我们查询的日期
+    official: bool | None = None  # 来源是否官方(景区官网、政府网站等)
+    unconfirmed: bool | None = None  # 没有可靠来源
+
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler):
+        data = handler(self)
+        return {k: v for k, v in data.items() if v is not None}
 
 
 class ItineraryItem(BaseModel):
@@ -33,6 +60,14 @@ class ItineraryItem(BaseModel):
     # user_edited = 条目是用户手动写或改过的;stale = 用户改动后,条目里的路程等工具数据可能已不准
     user_edited: bool | None = None
     stale: bool | None = None
+    # 开放时间、门票、闭馆等会变的现实信息。没有就不输出这个字段
+    facts: list[Fact] = Field(
+        default_factory=list,
+        description=(
+            "这个地点会变化的现实信息(开放时间、门票、闭馆)。每条必须有 web_search 搜到的来源链接;"
+            "没有可靠来源就把 text 写「未确认」,不要凭印象填。没查过的信息不要写在这里"
+        ),
+    )
 
     @field_validator("period_label")
     @classmethod
@@ -47,6 +82,8 @@ class ItineraryItem(BaseModel):
         for key in ("period_label", "user_edited", "stale"):
             if data.get(key) is None:
                 data.pop(key, None)
+        if not data.get("facts"):
+            data.pop("facts", None)
         return data
 
 
@@ -165,15 +202,74 @@ def same_item_layout(a: "Itinerary", b: "Itinerary") -> bool:
 
 
 def with_user_text_kept(itinerary: "Itinerary", current: "Itinerary") -> "Itinerary":
-    """用户改过的条目,地点和描述用面板上的原文写回(两份行程的条目布局必须一样,见 same_item_layout)。"""
+    """刷新路程时只许更新路程:用户改过的条目,地点和描述用面板上的原文写回;所有条目的现实信息
+    (开放时间、门票、闭馆及其来源)也用面板上的写回,模型漏抄或改动都不算数。
+    两份行程的条目布局必须一样,见 same_item_layout。"""
     days = []
     for day, old_day in zip(itinerary.days, current.days):
-        items = [
-            item.model_copy(update={"place": old.place, "description": old.description})
-            if old.user_edited
-            else item
-            for item, old in zip(day.items, old_day.items)
-        ]
+        items = []
+        for item, old in zip(day.items, old_day.items):
+            update: dict = {"facts": old.facts}
+            if old.user_edited:
+                update.update(place=old.place, description=old.description)
+            items.append(item.model_copy(update=update))
+        days.append(day.model_copy(update={"items": items}))
+    return itinerary.model_copy(update={"days": days})
+
+
+UNCONFIRMED_TEXT = "未确认"
+
+
+def with_verified_facts(
+    itinerary: "Itinerary", sources: dict[str, SearchResult], today: str, current: "Itinerary | None"
+) -> "Itinerary":
+    """条目上的现实信息只认来源:链接必须是本轮 web_search 搜到过的(sources),或者面板上已有行程里
+    同一个地点、同一个链接、同样内容的(编辑时不必重新搜索)。站点名、页面日期、是否官方由搜索结果填,
+    查询日期用 today。其余一律改成「未确认」:清掉链接和日期,内容也换成「未确认」,
+    不保留模型编的数字(否则下一轮它又会把这些数字当事实看到)。
+
+    模型整份重新提交行程时常常漏抄 facts:同一个地点在面板行程里有来源的现实信息、而这次提交的条目
+    一条都没带,就原样带回来(同一个地点出现多次时按先后一一对应)。用户换了地点的条目没有这个地点,
+    不会被带回。"""
+    carried = {
+        (item.place, fact.url, fact.text): fact
+        for day in (current.days if current else [])
+        for item in day.items
+        for fact in item.facts
+        if fact.url and not fact.unconfirmed
+    }
+    by_place: dict[str, list[list[Fact]]] = {}
+    for day in current.days if current else []:
+        for item in day.items:
+            if any(f.url and not f.unconfirmed for f in item.facts):
+                by_place.setdefault(item.place, []).append(item.facts)
+    days = []
+    for day in itinerary.days:
+        items = []
+        for item in day.items:
+            if not item.facts and by_place.get(item.place):
+                items.append(item.model_copy(update={"facts": by_place[item.place].pop(0)}))
+                continue
+            facts = []
+            for fact in item.facts:
+                found = sources.get(fact.url) if fact.url else None
+                if found is not None:
+                    facts.append(
+                        Fact(
+                            kind=fact.kind,
+                            text=fact.text,
+                            url=found.url,
+                            site_name=found.site_name or urlparse(found.url).netloc,
+                            page_date=found.date,
+                            checked_on=today,
+                            official=True if is_official(found.url) else None,
+                        )
+                    )
+                elif (item.place, fact.url, fact.text) in carried:
+                    facts.append(carried[(item.place, fact.url, fact.text)])
+                else:
+                    facts.append(Fact(kind=fact.kind, text=UNCONFIRMED_TEXT, unconfirmed=True))
+            items.append(item.model_copy(update={"facts": facts}))
         days.append(day.model_copy(update={"items": items}))
     return itinerary.model_copy(update={"days": days})
 
@@ -227,6 +323,9 @@ def _tool_parameters() -> dict:
     schema["$defs"].pop("DayWeather", None)
     for mark in ("user_edited", "stale"):
         schema["$defs"]["ItineraryItem"]["properties"].pop(mark, None)
+    # 现实信息的来源由服务端按搜索结果填(见 with_verified_facts),模型只写类型、内容和链接
+    for field in ("site_name", "page_date", "checked_on", "official", "unconfirmed"):
+        schema["$defs"]["Fact"]["properties"].pop(field, None)
     return schema
 
 

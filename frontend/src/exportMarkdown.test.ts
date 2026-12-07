@@ -206,3 +206,97 @@ test('既是「用户改过」又是「待更新」的条目,两个标记都带�
   }
   expect(itineraryToMarkdown(it)).toContain('- **武侯祠**(用户改过,未核对)\n  - 交通:地铁')
 })
+
+test('现实信息带着来源、页面日期和查询日期导出;未确认的只写「未确认」', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: '成都博物馆',
+            description: '',
+            source: 'model',
+            facts: [
+              {
+                kind: 'opening_hours',
+                text: '周二至周日 9:00-17:00',
+                url: 'https://wlt.sc.gov.cn/notice',
+                site_name: '四川省文旅厅',
+                page_date: '2026-03-31',
+                checked_on: '2026-12-07',
+                official: true,
+              },
+              { kind: 'ticket_price', text: '免费', url: 'https://www.ctrip.com/x', site_name: '携程', checked_on: '2026-12-07' },
+              { kind: 'closure', text: '未确认', unconfirmed: true },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toBe(
+    [
+      '# 成都行程',
+      '',
+      '## 第 1 天',
+      '',
+      '### 上午',
+      '',
+      '- **成都博物馆**(模型知识)',
+      '  - 开放时间:周二至周日 9:00-17:00(官方 · [四川省文旅厅](https://wlt.sc.gov.cn/notice) · 页面日期 2026-03-31 · 查询于 2026-12-07)',
+      '  - 门票:免费([携程](https://www.ctrip.com/x) · 页面日期未知 · 查询于 2026-12-07)',
+      '  - 闭馆:未确认',
+      '',
+    ].join('\n'),
+  )
+})
+
+test('来源链接不是 http(s) 时导出里不写成链接', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: 'x',
+            description: '',
+            source: 'model',
+            facts: [{ kind: 'closure', text: '关闭', url: 'javascript:alert(1)', site_name: '坏站', checked_on: '2026-12-07' }],
+          },
+        ],
+      },
+    ],
+  }
+  const md = itineraryToMarkdown(it)
+  expect(md).not.toContain('javascript:')
+  expect(md).toContain('闭馆:关闭')
+})
+
+test('来源链接里的括号和空格不会截断 Markdown 链接', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: 'x',
+            description: '',
+            source: 'model',
+            facts: [{ kind: 'closure', text: '关闭', url: 'https://example.com/a(b) c', site_name: '站', checked_on: '2026-12-07' }],
+          },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toContain('[站](https://example.com/a%28b%29%20c)')
+})

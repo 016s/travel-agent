@@ -20,6 +20,7 @@ from .itinerary import (
     with_stale_cleared,
     with_user_marks,
     with_user_text_kept,
+    with_verified_facts,
     with_verified_travel,
     without_map_claims,
     with_weather,
@@ -34,6 +35,14 @@ from .maps import (
     NoCoverageError,
     format_places,
     format_route,
+)
+from .websearch import (
+    WEB_SEARCH_TOOL,
+    SearchError,
+    SearchResult,
+    WebSearch,
+    format_results,
+    search_official_first,
 )
 from .weather import (
     GET_WEATHER_TOOL,
@@ -66,6 +75,7 @@ class TurnFacts:
     weather: dict[str, DayWeather] = field(default_factory=dict)  # 日期 -> 天气
     route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
     routes: dict[str, set[int]] = field(default_factory=dict)  # 终点 -> get_route 返回过的耗时,清「待更新」用
+    sources: dict[str, SearchResult] = field(default_factory=dict)  # 链接 -> 本轮 web_search 搜到过的结果
 
 
 @dataclass
@@ -76,6 +86,7 @@ class ExternalTool:
     label: str
     subject: str  # 失败时告诉用户缺少什么数据,例如 "成都的天气"
     fetch: Callable[[], Awaitable[str]]
+    on_failure: str = ""  # 失败时额外告诉模型怎么办(比如现实信息写「未确认」)
 
 
 def external_tool(
@@ -84,9 +95,19 @@ def external_tool(
     weather: WeatherProvider | None,
     maps: MapProvider | None,
     facts: TurnFacts,
+    web_search: WebSearch | None = None,
 ) -> ExternalTool | None:
     """按工具名找到对应的外部查询;没有这个工具或对应服务没配置时返回 None。"""
     city = str(args.get("city") or "").strip()
+    if name == WEB_SEARCH_TOOL.name and web_search is not None:
+        query = str(args.get("query") or "").strip()
+        return ExternalTool(
+            name=name,
+            label=f"正在联网搜索:{query[:30]}",
+            subject="联网搜索",
+            fetch=lambda: _fetch_web(web_search, query, facts),
+            on_failure="这次没能查证,相关的开放时间、门票、闭馆信息在条目的 facts 里写「未确认」,不要凭印象填。",
+        )
     if name == GET_WEATHER_TOOL.name and weather is not None:
         return ExternalTool(
             name=name,
@@ -136,6 +157,15 @@ async def _fetch_weather(
     return format_forecast(city, forecast)
 
 
+async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts) -> str:
+    if not query:
+        raise ValueError("搜索词不能为空")
+    results = await search_official_first(web_search, query)
+    for r in results:
+        facts.sources[r.url] = r  # 记下本轮搜到过的链接,提交行程时只认这些
+    return format_results(query, results)
+
+
 async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:
     try:
         return format_places(city, await maps.search_places(city, keyword))
@@ -164,14 +194,14 @@ async def run_external(tool: ExternalTool, emit: Callable[[ToolActivity], None])
         return ToolActivity(name=tool.name, status=status, label=tool.label)
 
     emit(activity("running"))
-    missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。"
+    missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。{tool.on_failure}"
     try:
         text = await tool.fetch()
     except WeatherDateInPast as e:
         logger.warning("工具 %s 失败:%s", tool.name, e)
         emit(activity("error"))
         return f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期重查
-    except (WeatherError, MapError, ValueError) as e:
+    except (WeatherError, MapError, SearchError, ValueError) as e:
         logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
         emit(activity("error"))
         return f"错误:{e}。{missing}"
@@ -229,6 +259,7 @@ def submit_itinerary(
     # 面板编辑留下的标记(用户改过、待更新、自定义时段)只在同一趟行程里带过去
     itinerary = with_user_marks(itinerary, current if same_trip else None)
     itinerary = with_stale_cleared(itinerary, facts.routes)
+    itinerary = with_verified_facts(itinerary, facts.sources, date.today().isoformat(), current if same_trip else None)
     if not maps_available:
         itinerary = without_map_claims(itinerary)
     return ItineraryUpdate(itinerary=itinerary), "行程已更新"

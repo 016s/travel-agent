@@ -1,6 +1,6 @@
 /** 行程条目、天气怎么用文字表达:面板显示和 Markdown 导出共用,改一处两边一起变。 */
 import { PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
-import type { DayWeather, ItineraryItem } from './itinerary'
+import type { DayWeather, Fact, ItineraryItem } from './itinerary'
 
 /** 待更新的条目导出时显示为「未核对」(GLOSSARY) */
 export const STALE_EXPORT_LABEL = '未核对'
@@ -27,4 +27,23 @@ export function weatherParts(w: DayWeather): [summary: string, ...rest: string[]
     w.precipitation_probability != null ? `降水概率 ${w.precipitation_probability}%` : undefined,
   ].filter((s): s is string => s !== undefined)
   return [w.summary, ...rest]
+}
+
+export const FACT_KIND_LABEL: Record<Fact['kind'], string> = {
+  opening_hours: '开放时间',
+  ticket_price: '门票',
+  closure: '闭馆',
+}
+
+/** 来源链接只认 http(s):内容来自网页搜索,不能让 javascript: 之类的地址变成可点的链接 */
+export const isWebUrl = (url: string): boolean => /^https?:\/\//i.test(url)
+
+/** 一条现实信息的来源说明:网站、页面日期、查询日期,如「四川省文旅厅 · 页面日期 2026-03-31 · 查询于 2026-12-07」。
+ * 不含链接本身(面板和导出各自决定怎么放链接)。 */
+export function factProvenance(fact: Fact): string {
+  const parts = [
+    fact.page_date ? `页面日期 ${fact.page_date}` : '页面日期未知',
+    ...(fact.checked_on ? [`查询于 ${fact.checked_on}`] : []),
+  ]
+  return parts.join(' · ')
 }

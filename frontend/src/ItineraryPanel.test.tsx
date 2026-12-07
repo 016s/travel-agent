@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 
 import ItineraryPanel from './ItineraryPanel'
@@ -174,4 +175,102 @@ test('有天气的天不显示任何缺失提示,即使日期很远', () => {
   expect(weatherOfDay(1)).toHaveTextContent('晴')
   expect(weatherOfDay(1)).not.toHaveTextContent('出行前')
   expect(weatherOfDay(1)).not.toHaveTextContent('暂无天气数据')
+})
+
+// ---------- 现实信息的来源(#24) ----------
+
+const withFacts: Itinerary = {
+  destination: '成都',
+  assumptions: [],
+  days: [
+    {
+      day: 1,
+      items: [
+        {
+          period: 'morning',
+          place: '成都博物馆',
+          description: '',
+          source: 'model',
+          facts: [
+            {
+              kind: 'opening_hours',
+              text: '周二至周日 9:00-17:00',
+              url: 'https://wlt.sc.gov.cn/notice',
+              site_name: '四川省文旅厅',
+              page_date: '2026-03-31',
+              checked_on: '2026-12-07',
+              official: true,
+            },
+            {
+              kind: 'ticket_price',
+              text: '免费,需预约',
+              url: 'https://www.ctrip.com/x',
+              site_name: '携程',
+              checked_on: '2026-12-07',
+            },
+            { kind: 'closure', text: '未确认', unconfirmed: true },
+          ],
+        },
+      ],
+    },
+  ],
+}
+
+test('条目旁显示现实信息的内容,每条带来源标记或「未确认」', () => {
+  render(<ItineraryPanel itinerary={withFacts} />)
+  const li = screen.getByText('成都博物馆').closest('li')!
+  expect(within(li).getByText(/周二至周日 9:00-17:00/)).toBeInTheDocument()
+  expect(within(li).getByText(/免费,需预约/)).toBeInTheDocument()
+  expect(within(li).getAllByRole('button', { name: /来源/ })).toHaveLength(2) // 有来源的两条
+  expect(within(li).getByText('未确认')).toBeInTheDocument()
+})
+
+test('点开「来源」看到网站、链接、页面日期和查询日期;官方来源标「官方」', async () => {
+  render(<ItineraryPanel itinerary={withFacts} />)
+  const li = screen.getByText('成都博物馆').closest('li')!
+  const [official, other] = within(li).getAllByRole('button', { name: /来源/ })
+
+  expect(screen.queryByText('https://wlt.sc.gov.cn/notice')).toBeNull() // 默认收起
+  await userEvent.click(official)
+  const link = screen.getByRole('link', { name: /wlt\.sc\.gov\.cn/ })
+  expect(link).toHaveAttribute('href', 'https://wlt.sc.gov.cn/notice')
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'))
+  expect(screen.getByText(/四川省文旅厅/)).toBeInTheDocument()
+  expect(screen.getByText(/页面日期 2026-03-31/)).toBeInTheDocument()
+  expect(screen.getByText(/查询于 2026-12-07/)).toBeInTheDocument()
+  expect(within(li).getByText('官方')).toBeInTheDocument()
+
+  await userEvent.click(other)
+  expect(within(li).getAllByText('官方')).toHaveLength(1) // 携程不是官方
+  expect(screen.getByText(/页面日期未知/)).toBeInTheDocument()
+})
+
+test('没有现实信息的条目不显示「来源」或「未确认」', () => {
+  render(<ItineraryPanel itinerary={itinerary} />)
+  expect(screen.queryByRole('button', { name: /来源/ })).toBeNull()
+  expect(screen.queryByText('未确认')).toBeNull()
+})
+
+test('来源链接只认 http(s),其他协议不渲染成链接', async () => {
+  const evil: Itinerary = {
+    ...withFacts,
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: 'x',
+            description: '',
+            source: 'model',
+            facts: [{ kind: 'closure', text: '关闭', url: 'javascript:alert(1)', checked_on: '2026-12-07' }],
+          },
+        ],
+      },
+    ],
+  }
+  render(<ItineraryPanel itinerary={evil} />)
+  await userEvent.click(screen.getByRole('button', { name: /来源/ }))
+  expect(screen.queryByRole('link')).toBeNull()
 })

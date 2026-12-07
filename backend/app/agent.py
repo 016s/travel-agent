@@ -73,6 +73,7 @@ from .tools import (
     submit_itinerary,
 )
 from .weather import GET_WEATHER_TOOL, WeatherProvider
+from .websearch import WEB_SEARCH_TOOL, SearchResult, WebSearch
 
 SYSTEM_PROMPT = (
     "你是一个国内旅游规划助手,请用中文回答用户的问题。你只规划中国境内的行程(含港澳台)。"
@@ -111,6 +112,19 @@ LOOKUPS_EXHAUSTED_NOTICE = (
     "然后回复用户;没有查到的数据(天气、路程耗时)如实说明缺失。"
 )
 LOOKUPS_EXHAUSTED_RESULT = "错误:查询次数已用完,请直接提交行程。"
+REFRESH_ONLY_ROUTES_RESULT = "错误:这一步只更新路程,只能用 get_route 查询路程并提交行程,不要调用别的工具。"
+WEB_SEARCH_RULE = (
+    "景点的开放时间、门票价格、闭馆或临时调整这类会变的现实信息,不能凭印象写。"
+    "用 web_search 联网查,把查到的写进条目的 facts(kind 取 opening_hours / ticket_price / closure),"
+    "url 填你搜到的那条结果的链接,不要自己编链接。优先采用官方来源(结果里标了【官方】的政府网站、景区官网)。"
+    "没有查过、或搜不到可靠来源的,facts 里这一项的 text 写「未确认」,不要填具体数字。"
+    "查到的信息和你的印象不一致时,以查到的为准;只有非官方来源时,在 text 里说明是非官方来源。"
+    "不是每个条目都要查:只查用户关心的、或对安排有影响的(比如需要预约、周几闭馆)。"
+)
+WEB_SEARCH_UNAVAILABLE_NOTICE = (
+    "联网搜索当前不可用:开放时间、门票价格、闭馆这类现实信息你查不了,不要凭印象写具体数字或时间。"
+    "条目的 facts 里如果要写这类信息,text 一律写「未确认」,并在回复里告诉用户这些没有核实、出行前请自行确认。"
+)
 HISTORY_TRIMMED_NOTICE = (
     "更早的对话因为太长已经省略,你只看得到最近的部分。已确定的信息以上面的当前行程为准;"
     "不要凭印象补充或编造被省略的内容(日期、人数、预算、偏好等),拿不准就向用户确认。"
@@ -143,6 +157,7 @@ class AgentState(TypedDict, total=False):
     weather: Annotated[dict[str, DayWeather], operator.or_]
     route_minutes: Annotated[set[int], operator.or_]
     routes: Annotated[dict[str, set[int]], operator.or_]  # 终点 -> 本轮 get_route 查到过的耗时
+    sources: Annotated[dict[str, SearchResult], operator.or_]  # 链接 -> 本轮 web_search 搜到过的结果
 
 
 @dataclass
@@ -153,6 +168,7 @@ class AgentContext:
     weather: WeatherProvider | None = None
     maps: MapProvider | None = None
     notes: NoteBook | None = None  # 对话保存在会话里时才有;没有就不提供 save_note
+    web_search: WebSearch | None = None  # 没有联网搜索(不是 DeepSeek,或没配 Key)就不提供 web_search
 
 
 _WEEKDAYS = "一二三四五六日"
@@ -194,8 +210,12 @@ def _system_prompt(
     notes: NoteBook | None = None,
     changes: list[str] | None = None,
     sync: bool = False,
+    web_search_available: bool | None = True,
 ) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
+    # None = 这一轮不涉及联网(刷新路程期间只许查路程),既不说能用也不说不可用
+    if web_search_available is not None:
+        base += f"\n{WEB_SEARCH_RULE if web_search_available else WEB_SEARCH_UNAVAILABLE_NOTICE}"
     if notes is not None:
         base += f"\n{NOTES_RULE}"
         if block := format_notes(notes.current(), notes.dismissed()):
@@ -257,6 +277,7 @@ def _offered_tools(
         *always,
         *([GET_WEATHER_TOOL] if ctx.weather else []),
         *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if ctx.maps else []),
+        *([WEB_SEARCH_TOOL] if ctx.web_search else []),
     ]
 
 
@@ -275,6 +296,7 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
             state.get("history_trimmed", False),
             ctx.notes,
             state.get("changes"),
+            web_search_available=None if state.get("refresh") else ctx.web_search is not None,
         )
     )
     tools = _offered_tools(
@@ -323,6 +345,7 @@ async def sync_changes(state: AgentState, runtime: Runtime[AgentContext]) -> dic
             ctx.notes,
             state.get("changes"),
             sync=True,
+            web_search_available=ctx.web_search is not None,
         )
     )
     text = SYNC_INSTRUCTION.format(changes=format_changes(state.get("changes") or []))
@@ -398,13 +421,17 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         weather=dict(state.get("weather") or {}),
         route_minutes=set(state.get("route_minutes") or ()),
         routes={dest: set(minutes) for dest, minutes in (state.get("routes") or {}).items()},
+        sources=dict(state.get("sources") or {}),
     )
     results: list[ToolMessage] = []
     # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
     for call in last.tool_calls:
         name, args = call["name"], call["args"]
         no_lookup_needed = (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name, SAVE_INFERENCE_TOOL.name)
-        if name not in no_lookup_needed and not lookups_allowed:
+        if state.get("refresh") and name not in (UPDATE_ITINERARY_TOOL.name, GET_ROUTE_TOOL.name):
+            # 刷新路程期间只许查路程和提交行程,模型硬调别的也不执行
+            content = REFRESH_ONLY_ROUTES_RESULT
+        elif name not in no_lookup_needed and not lookups_allowed:
             content = LOOKUPS_EXHAUSTED_RESULT
         elif name == SAVE_NOTE_TOOL.name and ctx.notes is not None:
             saved, content = ctx.notes.save_stated(args)
@@ -415,7 +442,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
             saved, content = ctx.notes.save_inferred(args)
             if saved is not None:
                 emit(saved)
-        elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts)) is not None:
+        elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts, ctx.web_search)) is not None:
             content = await run_external(external, emit)
         elif name == UPDATE_ITINERARY_TOOL.name:
             update, content = submit_itinerary(
@@ -431,6 +458,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         "weather": facts.weather,
         "route_minutes": facts.route_minutes,
         "routes": facts.routes,
+        "sources": facts.sources,
     }
 
 
@@ -473,6 +501,7 @@ async def run_agent(
     notes: NoteBook | None = None,
     changes: list[str] | None = None,
     sync: bool = False,
+    web_search: WebSearch | None = None,
 ) -> AsyncIterator[AgentEvent]:
     """sync 为真时走「同步」短路径(只调一次模型,见 sync_changes);changes 是用户在面板里的改动。"""
     kept, trimmed = trim_history(history)
@@ -484,7 +513,7 @@ async def run_agent(
             "sync": sync,
             "changes": changes or [],
         },
-        context=AgentContext(model, weather, maps, notes),
+        context=AgentContext(model, weather, maps, notes, web_search),
         config={"recursion_limit": RECURSION_LIMIT},
         stream_mode=["messages", "custom"],
     )

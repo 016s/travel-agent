@@ -2,12 +2,33 @@
  *
  * 只导出行程本身。偏好笔记和画像不在 Itinerary 里,所以不会出现在这里。 */
 import { SOURCE_LABEL } from './itinerary'
-import type { Itinerary, ItineraryItem } from './itinerary'
+import type { Fact, Itinerary, ItineraryItem } from './itinerary'
 import { displayOrder } from './itineraryEdit'
-import { STALE_EXPORT_LABEL, periodName, sourceName, travelText, weatherParts } from './itineraryText'
+import {
+  FACT_KIND_LABEL,
+  STALE_EXPORT_LABEL,
+  factProvenance,
+  isWebUrl,
+  periodName,
+  sourceName,
+  travelText,
+  weatherParts,
+} from './itineraryText'
 
 /** 用户和模型写的都是自由文本:换行压成空格,Markdown 符号加反斜杠,免得破坏版式 */
 const esc = (s: string): string => s.replace(/\s*\n\s*/g, ' ').replace(/[\\`*_[\]<>~|]/g, '\\$&')
+
+/** 一条现实信息:有来源就带上官方标记、网站(有安全的链接就做成链接)、页面日期和查询日期;未确认只写「未确认」 */
+function factLine(fact: Fact): string {
+  const label = FACT_KIND_LABEL[fact.kind]
+  if (fact.unconfirmed || !fact.url) return `${label}:未确认`
+  const site = esc(fact.site_name || fact.url)
+  // 链接里的括号和空白会截断 Markdown 链接,转成百分号编码(encodeURIComponent 不编码括号,要自己来)
+  const encode = (c: string) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+  const where = isWebUrl(fact.url) ? `[${site}](${fact.url.replace(/[()\s]/g, encode)})` : site
+  const parts = [...(fact.official ? ['官方'] : []), where, factProvenance(fact)]
+  return `${label}:${esc(fact.text)}(${parts.join(' · ')})`
+}
 
 function itemLines(item: ItineraryItem): string[] {
   const place = `**${esc(item.place)}**`
@@ -16,6 +37,7 @@ function itemLines(item: ItineraryItem): string[] {
   const lines = [`- ${text}(${tags.join(',')})`]
   const travel = travelText(item)
   if (travel) lines.push(`  - 交通:${esc(travel)}`)
+  for (const fact of item.facts ?? []) lines.push(`  - ${factLine(fact)}`)
   return lines
 }
 

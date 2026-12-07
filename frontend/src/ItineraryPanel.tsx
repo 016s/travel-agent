@@ -3,10 +3,18 @@ import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from
 
 import { copyItineraryMarkdown, downloadItineraryMarkdown } from './exportActions'
 import { FORECAST_WINDOW_DAYS, PERIODS, PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
-import type { Itinerary, ItineraryItem, Period } from './itinerary'
+import type { Fact, Itinerary, ItineraryItem, Period } from './itinerary'
 import { addItem, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
 import type { DropTarget, ItemPatch, ItemRef, When } from './itineraryEdit'
-import { USER_EDITED_LABEL, periodName, travelText, weatherParts } from './itineraryText'
+import {
+  FACT_KIND_LABEL,
+  USER_EDITED_LABEL,
+  factProvenance,
+  isWebUrl,
+  periodName,
+  travelText,
+  weatherParts,
+} from './itineraryText'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -26,6 +34,52 @@ function weatherMissingText(date?: string): string {
 }
 
 const nameOf = (item: ItineraryItem) => item.place || '未命名条目'
+
+/** 条目上的一条现实信息:有来源就带「来源」小标记(点开看网站、链接、页面日期、查询日期),
+ * 没有可靠来源就标「未确认」,不显示具体数字。 */
+function FactLine({ fact }: { fact: Fact }) {
+  const [open, setOpen] = useState(false)
+  const label = FACT_KIND_LABEL[fact.kind]
+  if (fact.unconfirmed || !fact.url) {
+    return (
+      <p className="fact">
+        <span className="fact-kind">{label}</span>
+        <span className="source source-unconfirmed">未确认</span>
+      </p>
+    )
+  }
+  return (
+    <div className="fact">
+      <p>
+        <span className="fact-kind">{label}</span>
+        {fact.text}
+        {fact.official && <span className="source source-official">官方</span>}
+        <button
+          type="button"
+          className="source source-link"
+          aria-expanded={open}
+          aria-label={`${label}的来源`}
+          onClick={() => setOpen(!open)}
+        >
+          来源
+        </button>
+      </p>
+      {open && (
+        <p className="fact-detail">
+          {fact.site_name && <span>{fact.site_name} · </span>}
+          {isWebUrl(fact.url) ? (
+            <a href={fact.url} target="_blank" rel="noopener noreferrer">
+              {fact.url.replace(/^https?:\/\//i, '')}
+            </a>
+          ) : (
+            <span>链接无效</span>
+          )}
+          <span> · {factProvenance(fact)}</span>
+        </p>
+      )}
+    </div>
+  )
+}
 
 /** 表单里的时段选择:上午/下午/晚上,或者自定义一个名字(自定义的条目不参与自动排序) */
 type WhenValue = { kind: Period | 'custom'; label: string }
@@ -438,6 +492,9 @@ export default function ItineraryPanel({
                               )}
                               {item.description && <p>{item.description}</p>}
                               {travelText(item) && <p className="travel">{travelText(item)}</p>}
+                              {item.facts?.map((fact, i) => (
+                                <FactLine key={`${fact.kind}-${i}`} fact={fact} />
+                              ))}
                               {editable && (
                                 <div className="item-actions">
                                   <button
