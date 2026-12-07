@@ -35,7 +35,10 @@ MODE_LABEL: dict[str, str] = {
 # 距离矩阵支持的方式(没有公交)
 MatrixMode = Literal["driving", "walking", "bicycling"]
 MATRIX_MODES = ("driving", "walking", "bicycling")
-MATRIX_MAX_PLACES = 8  # 8 个地点 = 64 对,按对数计量,个人每天 6000 对
+MATRIX_MAX_PLACES = 6  # 6 个地点 = 30 对
+# 距离矩阵的并发额度按「起终点对数」计:个人 Key 每秒 5 对,一次请求超过 5 对就报 120(真实验证过:
+# 1×5 成功,1×6、2×3 失败)。额度不够一次算完时,改成每个起点一个请求,每个请求不超过这么多对
+MATRIX_PAIRS_PER_REQUEST = 5
 NEARBY_MAX_RADIUS = 1000  # 地点搜索的周边半径上限(米)
 SOURCE_NAME = "腾讯地图数据"
 
@@ -435,6 +438,7 @@ class TencentMapProvider:
         retry_delay: float = 0.6,
         min_interval: float = 0.25,
         secret_key: str | None = None,
+        chunk_pause: float = 1.1,
     ) -> None:
         self._key = api_key
         self._secret = secret_key or None  # 控制台里给这个 Key 开了「签名校验」才需要
@@ -444,6 +448,8 @@ class TencentMapProvider:
         self._min_interval = min_interval
         self._gate = asyncio.Lock()
         self._last_request = 0.0
+        self._chunk_pause = chunk_pause  # 分批算距离矩阵时,两个请求之间的间隔(秒):并发额度按秒计
+        self._matrix_in_chunks = False  # 一次算完被限流过,之后直接分批
         self._cities: dict[str, CityLocation] = {}  # 城市名 -> 定位,避免重复请求
         self._places: dict[tuple[str, str], Located] = {}  # (城市 adcode, 地点名) -> 坐标
 
@@ -454,13 +460,14 @@ class TencentMapProvider:
                 await asyncio.sleep(wait)
             self._last_request = time.monotonic()
 
-    async def get(self, path: str, params: dict[str, object]) -> dict:
+    async def get(self, path: str, params: dict[str, object], attempts: int | None = None) -> dict:
         """调用腾讯接口并返回 JSON(status 为 0)。失败时记录原因(不含 key)并抛 MapError,
-        code 是腾讯的 status;网络问题 code 为 None。"""
+        code 是腾讯的 status;网络问题 code 为 None。attempts:遇到每秒限流时最多试几次(缺省 3)。"""
+        max_attempts = attempts or self.MAX_ATTEMPTS
         full: dict[str, object] = {**params, "key": self._key}
         if self._secret:
             full["sig"] = sign(path, full, self._secret)
-        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+        for attempt in range(1, max_attempts + 1):
             await self._throttle()
             try:
                 response = await self._client.get(f"{self.BASE}{path}", params=full)
@@ -477,7 +484,7 @@ class TencentMapProvider:
                 return data
             logger.warning("腾讯地图返回错误 %s:%s(%s)", path, data.get("message"), status)
             if status in RATE_LIMIT_CODES:
-                if attempt < self.MAX_ATTEMPTS:
+                if attempt < max_attempts:
                     await asyncio.sleep(self._retry_delay * attempt)
                     continue
                 raise MapError("地图服务请求太频繁,请稍后重试", code=status)
@@ -701,36 +708,79 @@ class TencentMapProvider:
             raise ValueError(f"距离矩阵不支持出行方式 {mode},可选:{'、'.join(MATRIX_MODES)}")
         located = await self.locate_city(city)
         points = [await self._locate_place(located, name) for name in names]
-        coords = ";".join(p.location for p in points)
-        try:
-            data = await self.get(
-                "/ws/distance/v1/matrix", {"mode": mode, "from": coords, "to": coords}
-            )
-        except MapError as e:
-            if e.code in {"333", "396", "397"}:
-                raise MapError("有的地点附近没有道路,算不出路面距离") from None
-            raise
-        return self._parse_matrix(data, mode, names)
+        locations = [p.location for p in points]
+        if not self._matrix_in_chunks:
+            coords = ";".join(locations)
+            try:
+                # 先试一次算完:并发额度大的 Key(商业授权)一个请求就够;失败时不重试,马上改分批
+                data = await self.get(
+                    "/ws/distance/v1/matrix", {"mode": mode, "from": coords, "to": coords}, attempts=1
+                )
+                return self._parse_matrix(data, mode, names)
+            except MapError as e:
+                if e.code in RATE_LIMIT_CODES:
+                    self._matrix_in_chunks = True  # 一次的对数超过了并发额度,记下来,以后直接分批
+                else:
+                    raise self._matrix_error(e) from None
+        return await self._matrix_by_rows(mode, names, locations)
 
     @staticmethod
-    def _parse_matrix(data: dict, mode: MatrixMode, names: list[str]) -> TravelMatrix:
+    def _matrix_error(e: MapError) -> MapError:
+        if e.code in {"333", "396", "397"}:
+            return MapError("有的地点附近没有道路,算不出路面距离", code=e.code)
+        return e
+
+    async def _matrix_by_rows(self, mode: MatrixMode, names: list[str], locations: list[str]) -> TravelMatrix:
+        """每个起点一个请求(终点再按每次最多 MATRIX_PAIRS_PER_REQUEST 对切开),请求之间留出一秒左右,
+        不超过每秒的并发额度。自己到自己不用查,耗时和距离都是 0。"""
+        n = len(names)
+        minutes: list[list[int | None]] = [[0] * n for _ in range(n)]
+        meters: list[list[int | None]] = [[0] * n for _ in range(n)]
+        first = True
+        for i in range(n):
+            others = [j for j in range(n) if j != i]
+            for start in range(0, len(others), MATRIX_PAIRS_PER_REQUEST):
+                chunk = others[start : start + MATRIX_PAIRS_PER_REQUEST]
+                if not first:
+                    await asyncio.sleep(self._chunk_pause)
+                first = False
+                try:
+                    data = await self.get(
+                        "/ws/distance/v1/matrix",
+                        {"mode": mode, "from": locations[i], "to": ";".join(locations[j] for j in chunk)},
+                    )
+                except MapError as e:
+                    raise self._matrix_error(e) from None
+                try:
+                    elements = data["result"]["rows"][0]["elements"]
+                    for j, element in zip(chunk, elements, strict=True):
+                        minutes[i][j], meters[i][j] = self._element(element)
+                except (KeyError, IndexError, TypeError, AttributeError, ValueError):
+                    raise MapError("没有查到这些地点之间的路程") from None
+        return TravelMatrix(mode, names, minutes, meters)
+
+    @staticmethod
+    def _element(element: dict) -> tuple[int | None, int | None]:
+        """矩阵里一对地点的 (耗时分钟, 距离米)。距离矩阵的 duration 是秒;status 为 4 是附近没有路:
+        distance 是直线距离,没有 duration。"""
+        distance = element.get("distance")
+        duration = element.get("duration")
+        ok = not element.get("status") and isinstance(duration, (int, float))
+        return (
+            round(duration / 60) if ok else None,
+            round(distance) if isinstance(distance, (int, float)) else None,
+        )
+
+    @classmethod
+    def _parse_matrix(cls, data: dict, mode: MatrixMode, names: list[str]) -> TravelMatrix:
         try:
             rows = data["result"]["rows"]
             minutes: list[list[int | None]] = []
             meters: list[list[int | None]] = []
             for i in range(len(names)):
-                m_row: list[int | None] = []
-                d_row: list[int | None] = []
-                for j in range(len(names)):
-                    element = rows[i]["elements"][j]
-                    distance = element.get("distance")
-                    duration = element.get("duration")  # 距离矩阵的 duration 是秒
-                    d_row.append(round(distance) if isinstance(distance, (int, float)) else None)
-                    # status 为 4 是附近没有路:distance 是直线距离,没有 duration
-                    ok = not element.get("status") and isinstance(duration, (int, float))
-                    m_row.append(round(duration / 60) if ok else None)
-                minutes.append(m_row)
-                meters.append(d_row)
+                pairs = [cls._element(rows[i]["elements"][j]) for j in range(len(names))]
+                minutes.append([m for m, _ in pairs])
+                meters.append([d for _, d in pairs])
             return TravelMatrix(mode, names, minutes, meters)
         except (KeyError, IndexError, TypeError, AttributeError):
             raise MapError("没有查到这些地点之间的路程") from None

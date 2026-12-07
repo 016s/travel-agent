@@ -16,6 +16,7 @@ from app.maps import (
 )
 from tencent_fakes import (
     CHENGDU,
+    limited_matrix,
     NO_CITY,
     NOT_FOUND,
     POIS,
@@ -340,18 +341,94 @@ def test_a_phone_that_is_the_literal_string_null_is_dropped():
 # --- 耗时矩阵 -----------------------------------------------------------------------
 
 
+def matrix_requests(seen) -> list[int]:
+    """每个距离矩阵请求要算的起终点对数。"""
+    return [
+        len(r.url.params["from"].split(";")) * len(r.url.params["to"].split(";"))
+        for r in seen
+        if r.url.path == "/ws/distance/v1/matrix"
+    ]
+
+
+PLACES4 = ["宽窄巷子", "武侯祠", "锦里", "春熙路"]
+
+
+def expected_minutes(names: list[str]) -> list[list[int]]:
+    from tencent_fakes import SPOTS, matrix_minutes
+
+    where = {n: f"{SPOTS[n][1]},{SPOTS[n][2]}" for n in names}
+    return [[matrix_minutes(where[a], where[b]) for b in names] for a in names]
+
+
 async def test_matrix_durations_are_converted_from_seconds_to_minutes():
     provider, seen = tencent_map()
 
-    matrix = await provider.travel_matrix("成都", ["宽窄巷子", "武侯祠", "锦里"], "driving")
+    matrix = await provider.travel_matrix("成都", PLACES4[:3], "driving")
 
-    assert matrix.names == ["宽窄巷子", "武侯祠", "锦里"]
-    assert matrix.minutes[0][1] == 2 and matrix.minutes[1][2] == 4  # 假服务:(i+j+1) 分钟
-    assert matrix.meters[0][1] == 2000
+    assert matrix.names == PLACES4[:3]
+    assert matrix.minutes == expected_minutes(PLACES4[:3])  # 假服务返回的是秒
+    assert matrix.meters[0][1] == matrix.minutes[0][1] * 1000
     request = next(r for r in seen if r.url.path == "/ws/distance/v1/matrix")
     assert request.url.params["mode"] == "driving"
     assert request.url.params["from"] == request.url.params["to"]
     assert request.url.params["from"].count(";") == 2
+
+
+async def test_a_big_enough_concurrency_quota_computes_the_whole_matrix_in_one_request():
+    provider, seen = tencent_map({"/ws/distance/v1/matrix": limited_matrix(625)})
+
+    await provider.travel_matrix("成都", PLACES4, "driving")
+
+    assert matrix_requests(seen) == [16]
+
+
+async def test_a_small_concurrency_quota_falls_back_to_one_request_per_origin():
+    # 真实的个人 Key:并发 5 对,一次请求超过 5 对就报 120
+    provider, seen = tencent_map({"/ws/distance/v1/matrix": limited_matrix(5)}, chunk_pause=0)
+
+    matrix = await provider.travel_matrix("成都", PLACES4, "driving")
+
+    assert matrix_requests(seen) == [16, 3, 3, 3, 3]  # 先试一次(被限流,不重试),再每个起点一个请求
+    assert matrix.minutes == expected_minutes(PLACES4)  # 结果和一次算完的一样
+    assert all(matrix.minutes[i][i] == 0 and matrix.meters[i][i] == 0 for i in range(4))
+
+
+async def test_once_rate_limited_later_matrices_go_straight_to_batches():
+    provider, seen = tencent_map({"/ws/distance/v1/matrix": limited_matrix(5)}, chunk_pause=0)
+    await provider.travel_matrix("成都", PLACES4, "driving")
+    seen.clear()
+
+    await provider.travel_matrix("成都", PLACES4[:3], "walking")
+
+    assert matrix_requests(seen) == [2, 2, 2]  # 不再先试一次算完
+
+
+async def test_six_places_need_one_request_of_five_pairs_per_origin():
+    names = PLACES4 + ["杜甫草堂", "人民公园"]
+    provider, seen = tencent_map({"/ws/distance/v1/matrix": limited_matrix(5)}, chunk_pause=0)
+
+    matrix = await provider.travel_matrix("成都", names, "walking")
+
+    assert matrix_requests(seen) == [36, 5, 5, 5, 5, 5, 5]
+    assert len(matrix.minutes) == 6 and all(m is not None for row in matrix.minutes for m in row)
+
+
+async def test_batches_are_spaced_out_to_stay_under_the_per_second_quota():
+    import time
+
+    provider, _ = tencent_map({"/ws/distance/v1/matrix": limited_matrix(5)}, chunk_pause=0.05)
+    started = time.monotonic()
+
+    await provider.travel_matrix("成都", PLACES4, "driving")
+
+    assert time.monotonic() - started >= 0.15  # 4 个批次,中间 3 次停顿
+
+
+async def test_still_rate_limited_in_batches_gives_up_with_a_clear_error():
+    provider, _ = tencent_map({"/ws/distance/v1/matrix": error(120)}, chunk_pause=0)
+
+    with pytest.raises(MapError, match="太频繁"):
+        await provider.travel_matrix("成都", PLACES4[:2], "driving")
 
 
 async def test_a_pair_without_a_road_has_only_a_straight_line_distance():
@@ -388,7 +465,7 @@ async def test_duplicate_and_blank_places_are_dropped_before_asking():
     [
         (["宽窄巷子"], "driving", "至少要给出两个"),
         (["宽窄巷子", "宽窄巷子"], "driving", "至少要给出两个"),
-        ([f"地点{i}" for i in range(9)], "driving", "最多一次查 8 个"),
+        ([f"地点{i}" for i in range(7)], "driving", "最多一次查 6 个"),
         (["宽窄巷子", "武侯祠"], "transit", "不支持出行方式"),
     ],
 )

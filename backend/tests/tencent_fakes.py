@@ -116,17 +116,38 @@ def _suggestion(request: httpx.Request) -> dict:
     }
 
 
-def _matrix(request: httpx.Request) -> dict:
-    """第 i 个到第 j 个:耗时 (i+j+1) 分钟(接口返回的是秒),距离 (i+j+1) 千米;自己到自己是 0。"""
-    n = len(request.url.params["from"].split(";"))
-    rows = []
-    for i in range(n):
-        elements = []
-        for j in range(n):
-            k = 0 if i == j else i + j + 1
-            elements.append({"distance": k * 1000, "duration": k * 60})
-        rows.append({"elements": elements})
+def matrix_minutes(origin: str, destination: str) -> int:
+    """两个坐标之间的耗时(分钟):只由这两个坐标决定,所以一次算完和分批算出来的结果一样;自己到自己是 0。"""
+    if origin == destination:
+        return 0
+    return 1 + (sum(map(ord, origin)) * 7 + sum(map(ord, destination))) % 17
+
+
+def matrix_rows(request: httpx.Request) -> dict:
+    origins = request.url.params["from"].split(";")
+    targets = request.url.params["to"].split(";")
+    rows = [
+        {
+            "elements": [
+                {"distance": matrix_minutes(o, t) * 1000, "duration": matrix_minutes(o, t) * 60} for t in targets
+            ]
+        }
+        for o in origins
+    ]
     return {"status": 0, "message": "query ok", "result": {"rows": rows}}
+
+
+def limited_matrix(pairs_per_request: int):
+    """模拟并发额度只有这么多对:一次请求的起终点对数超过它就报 120(个人 Key 的真实表现是 5)。"""
+
+    def handle(request: httpx.Request) -> dict:
+        pairs = len(request.url.params["from"].split(";")) * len(request.url.params["to"].split(";"))
+        return error(120, "每秒请求量已达上限") if pairs > pairs_per_request else matrix_rows(request)
+
+    return handle
+
+
+_matrix = matrix_rows
 
 
 def day(n: int) -> str:
