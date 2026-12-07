@@ -1,6 +1,6 @@
 /** 把面板里的行程草稿导出成 Markdown。纯函数:不调后端、不调模型,只读传进来的行程。
  *
- * 只导出行程本身。偏好笔记和画像不在 Itinerary 里,所以不会出现在这里。 */
+ * 只导出行程本身。偏好笔记不在 Itinerary 里,所以不会出现在这里。 */
 import { SOURCE_LABEL } from './itinerary'
 import type { Fact, Itinerary, ItineraryItem } from './itinerary'
 import { displayOrder } from './itineraryEdit'

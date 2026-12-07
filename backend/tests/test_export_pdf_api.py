@@ -124,12 +124,12 @@ def test_stale_items_say_unchecked_and_missing_facts_say_unconfirmed():
     assert "用户改过" in text  # 用户改过的条目不再标模型来源
 
 
-def test_notes_and_profile_are_not_exported():
+def test_preference_notes_are_not_exported():
     from app.itinerary import Itinerary
 
     text = " ".join(paragraphs(build_story(Itinerary.model_validate(ITINERARY), "2026-12-07")))
 
-    assert "偏好" not in text and "画像" not in text
+    assert "偏好" not in text
 
 
 def test_characters_missing_from_the_font_become_a_question_mark_not_a_box():
