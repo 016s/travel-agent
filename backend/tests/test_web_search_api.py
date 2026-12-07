@@ -17,9 +17,9 @@ from test_itinerary_api import ITINERARY, post_chat, tool_call_response
 
 
 def hit(url: str, title: str = "标题", summary: str = "开放时间 8:00-18:00", date: str | None = "2026-03-10T16:00:00+00:00",
-        authority: int = 3, site_name: str | None = "某网站") -> dict:
+        authority: int = 3, site_name: str | None = "某网站", rerank: float = 2.0) -> dict:
     return {
-        "rerank_score": 2.0,
+        "rerank_score": rerank,
         "title": title,
         "url": url,
         "snippet": summary[:20],
@@ -470,3 +470,91 @@ def test_the_server_filled_fields_are_hidden_from_the_model_in_the_submit_tool()
 
     fact_props = UPDATE_ITINERARY_TOOL.parameters["$defs"]["Fact"]["properties"]
     assert set(fact_props) == {"kind", "text", "url"}  # 来源由服务端按搜索结果填,模型只写这三项
+
+
+# ---------- 尽量找到最好的:官方结果不够好就补搜全网;把判断依据交给模型 ----------
+
+
+def ago(days: int) -> str:
+    from datetime import date, timedelta
+
+    return (date.today() - timedelta(days=days)).isoformat() + "T04:00:00+00:00"
+
+
+def test_each_result_shows_its_relevance_and_how_long_ago_the_page_is_dated():
+    search, _ = search_service(
+        [("site:gov.cn", [hit("https://wlt.sc.gov.cn/a", date=ago(3 * 365 + 10), rerank=1.9), hit("https://wlt.sc.gov.cn/b", date=ago(95), rerank=1.6), hit("https://wlt.sc.gov.cn/c", date=None, rerank=1.55)])]
+    )
+    use(search)
+    fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
+    client = make_client(fake)
+
+    parse_sse(post_chat(client).text)
+
+    text = result_text(fake, 1)
+    assert "相关度 1.9" in text and "约 3 年前" in text
+    assert "相关度 1.6" in text and "约 3 个月前" in text
+    assert "日期未知" in text
+
+
+def test_when_the_official_results_are_weak_it_also_searches_the_open_web_and_merges_them_official_first():
+    weak_gov = hit("https://edu.chengdu.gov.cn/x", "教育资源", "与景点无关", rerank=0.9, site_name="教育局")
+    web = hit("https://www.ctrip.com/x", "成都博物馆门票", "免费,需预约", rerank=1.8, site_name="携程")
+    search, seen = search_service([("site:gov.cn", [weak_gov]), ("成都博物馆", [web])])
+    use(search)
+    fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
+    client = make_client(fake)
+
+    parse_sse(post_chat(client).text)
+
+    assert [r["body"]["query"] for r in seen] == ["成都博物馆 开放时间 site:gov.cn", "成都博物馆 开放时间"]
+    text = result_text(fake, 1)
+    assert text.index("edu.chengdu.gov.cn") < text.index("ctrip.com")  # 官方排前面
+    assert "https://www.ctrip.com/x" in text  # 全网的好结果没有被官方的弱结果挡住
+
+
+def test_the_merge_drops_duplicates_and_keeps_the_result_list_short():
+    gov = hit("https://wlt.sc.gov.cn/a", rerank=0.9)
+    same = hit("https://wlt.sc.gov.cn/a", rerank=0.9)  # 全网搜索里又出现一次
+    others = [hit(f"https://www.site{i}.com/p", rerank=1.0) for i in range(10)]
+    search, _ = search_service([("site:gov.cn", [gov]), ("成都博物馆", [same, *others])])
+    use(search)
+    fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
+    client = make_client(fake)
+
+    parse_sse(post_chat(client).text)
+
+    text = result_text(fake, 1)
+    assert text.count("https://wlt.sc.gov.cn/a") == 1
+    assert text.count("链接:") <= 8
+
+
+def test_a_failing_open_web_search_still_returns_the_weak_official_results():
+    weak = hit("https://wlt.sc.gov.cn/a", rerank=0.9)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "site:gov.cn" in json.loads(request.content)["query"]:
+            return httpx.Response(200, json={"results": [weak]})
+        return httpx.Response(429, json={})
+
+    search = DeepSeekSearch("https://api.deepseek.com", "k", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    use(search)
+    fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
+    client = make_client(fake)
+
+    parse_sse(post_chat(client).text)
+
+    assert "https://wlt.sc.gov.cn/a" in result_text(fake, 1)
+
+
+def test_the_prompt_asks_the_model_to_judge_the_results_search_again_and_tell_the_user_to_verify():
+    search, _ = search_service([])
+    use(search)
+    fake = ScriptedChatModel(["好"])
+    client = make_client(fake)
+
+    parse_sse(post_chat(client).text)
+
+    system = fake.calls[0][0].content
+    for idea in ("相关度", "距今", "换一种说法", "核实", "官方公众号", "没有查到可靠来源"):
+        assert idea in system

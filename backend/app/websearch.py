@@ -36,6 +36,7 @@ class SearchResult:
     site_name: str | None
     date: str | None  # 页面发布日期 YYYY-MM-DD;未知为 None
     authority: int  # 0~4,-1 未知。是网站整体的权威性,不等于官方
+    relevance: float = 0.0  # 接口的 rerank_score,0~3:这条结果和搜索词有多相关(综合相关性、权威性、时效性)
 
 
 class WebSearch(Protocol):
@@ -114,20 +115,41 @@ def _to_result(row: dict) -> SearchResult:
         site_name=row.get("site_name"),
         date=_china_date(row.get("date")),
         authority=row.get("authority", -1),
+        relevance=float(row.get("rerank_score") or 0.0),
     )
 
 
+def age_text(page_date: str | None, today: date) -> str:
+    """页面日期距今多久,给模型判断新旧用:「约 3 年前」「约 5 个月前」「不到 1 个月前」。日期未知就说未知。"""
+    if not page_date:
+        return "日期未知"
+    try:
+        days = (today - date.fromisoformat(page_date)).days
+    except ValueError:
+        return "日期未知"
+    if days < 30:
+        return "不到 1 个月前"
+    if days < 365:
+        return f"约 {days // 30} 个月前"
+    return f"约 {days // 365} 年前"
+
+
 def format_results(query: str, results: list[SearchResult]) -> str:
-    """给模型看的搜索结果:每条一块,带链接和页面日期。官方来源标「官方」;
-    结果里一个官方来源都没有时明确告诉模型,它写进行程时就知道这些不是官方的。"""
+    """给模型看的搜索结果:每条一块,带链接、页面日期(和距今多久)、相关度。官方来源标「官方」;
+    结果里一个官方来源都没有时明确告诉模型,它写进行程时就知道这些不是官方的。
+    相关度和新旧只是判断的依据,取舍交给模型:它要自己看这条是不是在说要查的地方、够不够新。"""
     if not results:
         return f"搜索「{query}」没有找到结果。这项信息要写「未确认」,不要凭印象填。"
     blocks = []
+    today = date.today()
     for i, r in enumerate(results, 1):
         site = r.site_name or urlparse(r.url).netloc
-        page_date = r.date or "日期未知"
+        when = f"{r.date},{age_text(r.date, today)}" if r.date else "日期未知"
         badge = "【官方】" if is_official(r.url) else ""
-        blocks.append(f"[{i}] {badge}{r.title}\n来源:{site}({page_date})\n链接:{r.url}\n摘要:{r.summary}")
+        blocks.append(
+            f"[{i}] {badge}{r.title}\n来源:{site}({when});相关度 {r.relevance:.1f}/3\n"
+            f"链接:{r.url}\n摘要:{r.summary}"
+        )
     note = ""
     if not any(is_official(r.url) for r in results):
         note = "没有找到官方来源(政府网站、景区官网),以下都是非官方的;写进行程时在内容里说明是非官方来源。\n"
@@ -163,8 +185,14 @@ def official_query(query: str) -> str:
     return query[: MAX_QUERY_CHARS - len(_OFFICIAL_SUFFIX)] + _OFFICIAL_SUFFIX
 
 
+STRONG_RELEVANCE = 1.5  # 接口自己的说法:相关度 ≥ 1.5 是优质结果
+MAX_MERGED_RESULTS = 8  # 官方和全网合并后最多给模型看这么多条,免得撑大上下文
+
+
 async def search_official_first(web_search: WebSearch, query: str) -> list[SearchResult]:
-    """先把搜索限定到政府网站(site:gov.cn)搜一次,有官方来源就只用它们;没有再搜全网。
+    """尽量找到最好的来源:先把搜索限定到政府网站(site:gov.cn)搜一次。官方结果里有优质的(相关度够高)
+    就只用官方;没有,或者官方结果都不太相关,再搜一遍全网,把全网结果接在官方后面(去重,总数有上限),
+    免得政府网站上几条不相关的页面把景区自己的页面、更新的公告挡住。
     模型自己已经写了 site: 时不再限定,按它的意思搜一次。一次搜索最多消耗两次请求。"""
     if "site:" in query:
         return await web_search.search(query)
@@ -172,4 +200,13 @@ async def search_official_first(web_search: WebSearch, query: str) -> list[Searc
         official = [r for r in await web_search.search(official_query(query)) if is_official(r.url)]
     except SearchError:
         official = []  # 官方搜索失败(限流、超时)不该让整次搜索落空:退回搜全网,全网也失败才报错
-    return official or await web_search.search(query)
+    if any(r.relevance >= STRONG_RELEVANCE for r in official):
+        return official
+    try:
+        web = await web_search.search(query)
+    except SearchError:
+        if official:
+            return official  # 补搜失败也不丢掉已经有的官方结果
+        raise
+    seen = {r.url for r in official}
+    return [*official, *(r for r in web if r.url not in seen)][:MAX_MERGED_RESULTS]
