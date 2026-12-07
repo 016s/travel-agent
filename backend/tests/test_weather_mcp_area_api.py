@@ -1,13 +1,13 @@
 """天气通按名称查有歧义:"西安"会返回吉林的西安区,"朝阳"返回北京朝阳区,服务不报错,只是给错的天气。
-有高德时先把城市名解析成行政区划代码,再用代码查;代码查不到(香港)就退回按名称查。"""
+有腾讯地图时先把城市名解析成行政区划代码,再用代码查;代码查不到(香港)就退回按名称查。"""
 
 import httpx
 
-from app.maps import AmapProvider
-from app.weather_mcp import McpWeatherProvider, amap_resolver
+from app.weather_mcp import McpWeatherProvider, tencent_resolver
 
 from test_chat_api import teardown_function  # noqa: F401
-from test_weather_amap_api import run, tool_statuses
+from test_weather_tencent_api import run, tool_statuses
+from tencent_fakes import NO_CITY, city, district_search, tencent_map
 from test_weather_mcp_api import (
     LONG_TOOL,
     TODAY,
@@ -47,7 +47,7 @@ class Resolver:
     async def __call__(self, city: str) -> str | None:
         self.calls.append(city)
         if city == "炸":
-            raise RuntimeError("高德挂了")
+            raise RuntimeError("地图服务挂了")
         return self.codes.get(city)
 
 
@@ -124,35 +124,38 @@ def test_the_city_is_resolved_once_even_when_a_trip_needs_both_tools():
     assert all(args == {"areaCode": "510100"} for _, args in caller.calls)
 
 
-def amap_geocoding(body: dict | None = None, status: int = 200) -> AmapProvider:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if status != 200:
-            return httpx.Response(status)
-        return httpx.Response(200, json=body)
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return AmapProvider("test-amap-key", client, retry_delay=0, min_interval=0)
+def resolver_for(found: dict | None = None, status: int | None = None):
+    """接了假行政区划服务的解析器:found 是行政区划搜索的返回,status 不为空则整个服务返回这个 HTTP 状态。"""
+    handler = (lambda request: httpx.Response(status)) if status else None
+    provider, _ = tencent_map({"/ws/district/v1/search": found}, handler=handler)
+    return tencent_resolver(provider)
 
 
-def city_geocode(address: str, level: str, adcode: str) -> dict:
-    return {
-        "status": "1",
-        "count": "1",
-        "geocodes": [{"formatted_address": address, "level": level, "adcode": adcode, "location": "1,1"}],
-    }
+async def test_the_tencent_resolver_returns_the_administrative_code():
+    found = district_search(city("610100", "西安", "西安市", 34.3, 108.9))
+
+    assert await resolver_for(found)("西安") == "610100"
 
 
-async def test_the_amap_resolver_returns_the_administrative_code():
-    resolve = amap_resolver(amap_geocoding(city_geocode("陕西省西安市", "市", "610100")))
+async def test_the_tencent_resolver_prefers_the_city_over_a_district_with_the_same_name():
+    # 西安既是陕西的市,也是辽源的区;天气通按名称查会拿到吉林那个
+    found = district_search(
+        city("220403", "西安", "西安区", 42.9, 125.1),
+        city("610100", "西安", "西安市", 34.3, 108.9),
+    )
 
-    assert await resolve("西安") == "610100"
-
-
-async def test_the_amap_resolver_returns_nothing_for_places_amap_does_not_cover():
-    no_match = {"status": "1", "count": "0", "geocodes": []}
-
-    assert await amap_resolver(amap_geocoding(no_match))("东京") is None
+    assert await resolver_for(found)("西安") == "610100"
 
 
-async def test_the_amap_resolver_returns_nothing_when_amap_fails():
-    assert await amap_resolver(amap_geocoding(status=500))("西安") is None
+async def test_the_tencent_resolver_returns_nothing_for_places_it_does_not_cover():
+    assert await resolver_for(NO_CITY)("东京") is None
+
+
+async def test_the_tencent_resolver_returns_nothing_for_taiwan():
+    found = district_search(city("710100", "台北", "台北市", 25.0, 121.5))
+
+    assert await resolver_for(found)("台北") is None
+
+
+async def test_the_tencent_resolver_returns_nothing_when_the_service_fails():
+    assert await resolver_for(status=500)("西安") is None

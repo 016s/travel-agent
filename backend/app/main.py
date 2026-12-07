@@ -25,7 +25,7 @@ from .llm import (
     build_chat_model,
     is_context_overflow,
 )
-from .maps import AmapProvider, MapProvider
+from .maps import MapProvider, TencentMapProvider
 from .notes import NoteBook, NoteSaved
 from .pdf_export import itinerary_to_pdf
 from .sync import describe_changes
@@ -33,11 +33,11 @@ from .websearch import DeepSeekSearch, WebSearch
 from .httpdiag import redact
 from .store import ConversationStore
 from .weather import (
-    AmapWeatherProvider,
+    TencentWeatherProvider,
     FallbackWeatherProvider,
     WeatherProvider,
 )
-from .weather_mcp import McpToolClient, McpWeatherProvider, amap_resolver
+from .weather_mcp import McpToolClient, McpWeatherProvider, tencent_resolver
 
 logger = logging.getLogger(__name__)
 
@@ -85,23 +85,24 @@ _weather: WeatherProvider | None = None
 
 def get_weather_provider() -> WeatherProvider | None:
     """天气来源,按配置选择:
-    - 配了 WEATHER_MCP_URL:天气通 MCP 为主(中国境内,最多 15 天);同时配了高德 Key 时,
-      天气通失败再用高德天气(今天起 4 天)兜底。
-    - 只配了高德 Key:高德天气。
+    - 配了 WEATHER_MCP_URL:天气通 MCP 为主(中国境内,最多 15 天);同时配了腾讯地图 Key 时,
+      天气通失败再用腾讯天气(今天起 7 天)兜底。
+    - 只配了腾讯地图 Key:腾讯天气。
     - 都没配:返回 None,agent 不提供天气工具。
     """
     global _weather
     if _weather is None:
-        amap = get_map_provider()
-        amap_weather = AmapWeatherProvider(amap) if isinstance(amap, AmapProvider) else None
+        maps = get_map_provider()
+        tencent = maps if isinstance(maps, TencentMapProvider) else None
+        tencent_weather = TencentWeatherProvider(tencent) if tencent else None
         mcp_url = os.environ.get("WEATHER_MCP_URL", "").strip()
         if mcp_url:
-            # 有高德时用它把城市名解析成行政区划代码,避免天气通按名称查到同名的别处(西安 -> 吉林)
-            resolve = amap_resolver(amap) if isinstance(amap, AmapProvider) else None
+            # 有腾讯地图时用它把城市名解析成行政区划代码,避免天气通按名称查到同名的别处(西安 -> 吉林)
+            resolve = tencent_resolver(tencent) if tencent else None
             primary = McpWeatherProvider(McpToolClient(mcp_url), resolve=resolve)
-            _weather = FallbackWeatherProvider(primary, amap_weather) if amap_weather else primary
+            _weather = FallbackWeatherProvider(primary, tencent_weather) if tencent_weather else primary
         else:
-            _weather = amap_weather
+            _weather = tencent_weather
     return _weather
 
 
@@ -109,11 +110,12 @@ _maps: MapProvider | None = None
 
 
 def get_map_provider() -> MapProvider | None:
-    """没有配置 AMAP_API_KEY 时返回 None,agent 不提供地图工具,按模型知识规划。"""
+    """没有配置 TENCENT_MAP_KEY 时返回 None,agent 不提供地图工具,按模型知识规划。
+    TENCENT_MAP_SK 是可选的:控制台里给这个 Key 开了「签名校验」才需要。"""
     global _maps
-    key = os.environ.get("AMAP_API_KEY")
+    key = (os.environ.get("TENCENT_MAP_KEY") or "").strip()
     if _maps is None and key:
-        _maps = AmapProvider(key)
+        _maps = TencentMapProvider(key, secret_key=(os.environ.get("TENCENT_MAP_SK") or "").strip() or None)
     return _maps
 
 
@@ -382,7 +384,11 @@ async def chat(
             except LLMError as e:
                 # 消息里是服务商的错误正文或模型的原始输出,可能回显 key:只记日志(脱敏),
                 # 给用户固定的提示
-                secrets = (os.environ.get("LLM_API_KEY"), os.environ.get("AMAP_API_KEY"))
+                secrets = (
+                    os.environ.get("LLM_API_KEY"),
+                    os.environ.get("TENCENT_MAP_KEY"),
+                    os.environ.get("TENCENT_MAP_SK"),
+                )
                 logger.warning("模型返回错误或无法解析的内容:%s", redact(str(e), secrets))
                 yield error_event(e)
                 return

@@ -14,7 +14,7 @@ def run_smoke(module: str) -> tuple[int, str]:
     env = {
         "PATH": "",
         "LLM_API_KEY": "",
-        "AMAP_API_KEY": "",
+        "TENCENT_MAP_KEY": "",
         "PYTHONUTF8": "1",  # 子进程固定输出 UTF-8,不受控制台编码(如 GBK)影响
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
     }
@@ -28,7 +28,7 @@ def run_smoke(module: str) -> tuple[int, str]:
     "module, key",
     [
         ("smoke.deepseek", "LLM_API_KEY"),
-        ("smoke.amap", "AMAP_API_KEY"),
+        ("smoke.tencent_map", "TENCENT_MAP_KEY"),
         ("smoke.save_note", "LLM_API_KEY"),
         ("smoke.sync", "LLM_API_KEY"),
         ("smoke.web_search", "LLM_API_KEY"),

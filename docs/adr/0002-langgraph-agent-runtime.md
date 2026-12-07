@@ -10,7 +10,7 @@ status: accepted
 
 - **会话存储不换成 LangGraph checkpointer。** 前端每轮发送完整历史,`ConversationStore`(SQLite)保存用户看到的对话。换 checkpointer 会让服务端成为对话历史的来源,要改前后端契约,超出这次迁移的范围。图因此不带 checkpointer,编译一次、所有请求共用。
 - **HTTP 接口和 SSE 事件不变,前端不动。** 文字来自 `stream_mode="messages"`,工具进度和行程更新来自 `"custom"`,两者在同一条流里按产生顺序到达,`run_agent` 把它们翻译回原来的事件。
-- **tools 节点手写,不用 `ToolNode`。** 同一条模型回复里的多个工具调用必须按顺序逐个执行:高德个人 Key 限流,活动提示的顺序要稳定,而且同一轮里先查到的天气要能被后面的提交行程用到。工具的失败仍然降级成回传给模型的文字,不抛出。
+- **tools 节点手写,不用 `ToolNode`。** 同一条模型回复里的多个工具调用必须按顺序逐个执行:地图服务的个人 Key 限流(每秒并发 5),活动提示的顺序要稳定,而且同一轮里先查到的天气要能被后面的提交行程用到。工具的失败仍然降级成回传给模型的文字,不抛出。
 - **自写 `OpenAICompatChatModel`,不引入 `langchain-openai`。** 现有 httpx 代码处理了几种厂商怪癖(工具调用分片不带 index、每片重复工具名、截断的 JSON 参数要报错、200 响应体或流里带 error),都有测试;换成通用客户端会回退这些。截断的参数在模型层就抛 `LLMError`,不让 LangChain 当成 `invalid_tool_calls` 悄悄吞掉。HTTP 和超时异常从图里原样传出,`describe_model_error` 的类型判断不变。
 - **模型、天气、地图这些不可序列化的依赖放运行时上下文**(`AgentContext`),不放 state。
 - 追踪:LangSmith 追踪默认关闭,只有设置 `LANGSMITH_TRACING` 等环境变量才会开启;不要在 `backend/.env` 里设置,否则对话内容会发往第三方。

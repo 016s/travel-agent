@@ -10,7 +10,8 @@ from app.main import app, get_chat_model, get_map_provider, get_store
 from test_chat_api import parse_sse, teardown_function  # noqa: F401
 from test_conversations_api import client  # noqa: F401  (client 是夹具)
 from test_itinerary_api import tool_call_response
-from test_map_api import amap, call, setup_map
+from test_map_api import call, setup_map
+from tencent_fakes import tencent_map
 
 MESSAGES = [{"role": "user", "content": "想去成都"}, {"role": "assistant", "content": "好的,草稿在右边"}]
 REFRESH = tool_reply(("r1", "refresh_routes", {}), content="明白了,你把武侯祠换成了人民公园,我重新查一下路程。")
@@ -73,7 +74,7 @@ def submitted(events) -> list[dict]:
 
 
 def test_a_refresh_request_re_queries_the_routes_and_clears_the_stale_marks(client):
-    provider, seen = amap()
+    provider, seen = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     fake = ScriptedChatModel(
@@ -93,7 +94,7 @@ def test_a_refresh_request_re_queries_the_routes_and_clears_the_stale_marks(clie
     assert [(i["place"], i["travel_minutes"]) for i in after] == [("宽窄巷子", None), ("人民公园", 21), ("锦里", 21)]
     assert all("stale" not in i for i in after)  # 重新查过,不再待更新
     assert after[1]["user_edited"] is True  # 用户改过的标记还在
-    assert len([r for r in seen if r.url.path.endswith("/direction/transit/integrated")]) == 2
+    assert len([r for r in seen if r.url.path == "/ws/direction/v1/transit/"]) == 2
     # 先回话再查询:助手说明理解的那一句也在,和后面的总结隔开
     texts = [d["text"] for n, d in events if n == "delta"]
     assert texts[0].startswith("明白了") and texts[-1].startswith("路程已经更新")
@@ -104,7 +105,7 @@ def test_a_refresh_request_re_queries_the_routes_and_clears_the_stale_marks(clie
 
 
 def test_the_refresh_node_is_told_which_stops_changed_and_to_keep_user_edits(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     fake = ScriptedChatModel([REFRESH, "不查了"])
@@ -120,7 +121,7 @@ def test_the_refresh_node_is_told_which_stops_changed_and_to_keep_user_edits(cli
 
 
 def test_without_a_refresh_request_the_sync_stays_a_single_model_call_and_never_hits_the_map(client):
-    provider, seen = amap()
+    provider, seen = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     fake = ScriptedChatModel(["收到:武侯祠换成了人民公园。路程我先不动。"])
@@ -132,7 +133,7 @@ def test_without_a_refresh_request_the_sync_stays_a_single_model_call_and_never_
 
 
 def test_a_refresh_that_is_not_backed_by_a_lookup_does_not_clear_the_stale_marks(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     # 模型说要刷新,却没有查询,直接把旧数字原样交回来
@@ -145,7 +146,7 @@ def test_a_refresh_that_is_not_backed_by_a_lookup_does_not_clear_the_stale_marks
 
 
 def test_the_refresh_tool_is_offered_only_when_there_is_something_to_refresh(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
 
@@ -160,7 +161,7 @@ def test_the_refresh_tool_is_offered_only_when_there_is_something_to_refresh(cli
 
 
 def test_sending_a_message_with_unsynced_edits_also_reminds_the_model_to_refresh_stale_routes(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     fake = ScriptedChatModel(["好"])
@@ -172,7 +173,7 @@ def test_sending_a_message_with_unsynced_edits_also_reminds_the_model_to_refresh
     # 路段行(前一站 → 条目)只出现在刷新提醒里,系统提示的其他地方没有「→」
     assert "「宽窄巷子」→「人民公园」" in fake.calls[0][0].content
 
-    # 没配高德:没有 get_route 可用,就不提醒
+    # 没配地图 Key:没有 get_route 可用,就不提醒
     app.dependency_overrides[get_map_provider] = lambda: None
     fake = ScriptedChatModel(["好"])
     app.dependency_overrides[get_chat_model] = lambda: fake
@@ -194,7 +195,7 @@ def test_the_refresh_tool_is_not_offered_when_maps_are_not_configured(client):
 
 
 def test_while_refreshing_only_the_route_tools_are_offered(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     fake = ScriptedChatModel([REFRESH, "不查了"])
@@ -207,7 +208,7 @@ def test_while_refreshing_only_the_route_tools_are_offered(client):
 
 
 def test_a_refresh_that_adds_or_reorders_items_is_rejected_and_the_model_must_resubmit(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     with_extra = trip(*EDITED["days"][0]["items"], item("东郊记忆", "evening", 30))
@@ -231,7 +232,7 @@ def test_a_refresh_that_adds_or_reorders_items_is_rejected_and_the_model_must_re
 
 
 def test_a_refresh_cannot_rewrite_what_the_user_wrote(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     panel = trip(
@@ -254,7 +255,7 @@ def test_a_refresh_cannot_rewrite_what_the_user_wrote(client):
 def test_during_a_route_refresh_the_prompt_does_not_mention_web_search_and_a_stray_call_is_not_executed(client):
     from test_web_search_api import hit, search_service, use
 
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     search, searched = search_service([("人民公园", [hit("https://www.example.com/p")])])
     use(search)
@@ -273,7 +274,7 @@ def test_during_a_route_refresh_the_prompt_does_not_mention_web_search_and_a_str
 
 
 def test_facts_survive_a_route_refresh_even_if_the_model_drops_them(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     sourced = {"kind": "opening_hours", "text": "9:00-17:00", "url": "https://wlt.sc.gov.cn/n",
@@ -297,7 +298,7 @@ def submitted_facts_of(events, index: int) -> list[dict]:
 
 
 def test_a_route_refresh_restores_facts_the_model_rewrote_not_just_dropped(client):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
     sourced = {"kind": "opening_hours", "text": "9:00-17:00", "url": "https://wlt.sc.gov.cn/n",

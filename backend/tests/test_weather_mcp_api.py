@@ -15,12 +15,12 @@ from app.weather_mcp import McpWeatherProvider
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 from test_itinerary_api import ITINERARY, post_chat, tool_call_response
-from test_weather_amap_api import run, tool_statuses
+from test_weather_tencent_api import run, tool_statuses
 from test_weather_api import setup_weather, weather_call
 
 WEEK_TOOL = "未来7日天气预报"
 LONG_TOOL = "未来15日天气预报"
-TODAY = date(2026, 11, 25)  # 周三;往后 7 天会跨月(12 月 1 日)
+TODAY = date(2037, 11, 25)  # 周三;往后 7 天会跨月(12 月 1 日)
 SECRET = "SECRETTOKEN-abc123"
 
 TRAILER = (
@@ -162,7 +162,7 @@ def test_a_trip_longer_than_a_week_merges_both_tools_and_crosses_the_month_end()
     result = fake.calls[1][-1].content
     for offset in range(10):
         assert line(offset) in result  # 11 月 25 日 ~ 12 月 4 日,"1日"要对应成 12 月 1 日
-    assert iso(6) == "2026-12-01"
+    assert iso(6) == "2037-12-01"
     assert "没有天气数据" not in result
     assert tool_statuses(events)[-1] == "done"
 
@@ -254,7 +254,7 @@ def test_when_tianqitong_fails_the_backup_provider_answers():
         place="四川省成都市",
         days=[DayForecast(iso(0), "晴", 6.0, 18.0, None)],
         unavailable=[],
-        source="高德天气",
+        source="腾讯天气",
     )
     caller = FakeMcp(error=RuntimeError("连接失败"))
     backup = StubBackup(result=backup_result)
@@ -262,13 +262,13 @@ def test_when_tianqitong_fails_the_backup_provider_answers():
     events, fake = run(chain(caller, backup), query(0, 1))
 
     assert tool_statuses(events)[-1] == "done"
-    assert "高德天气" in fake.calls[1][-1].content
+    assert "腾讯天气" in fake.calls[1][-1].content
     assert backup.calls == [("成都", iso(0), 1)]
 
 
 def test_when_both_sources_fail_the_chat_continues_and_says_data_is_missing():
     caller = FakeMcp(error=RuntimeError("连接失败"))
-    backup = StubBackup(error=WeatherError("高德天气暂时不可用"))
+    backup = StubBackup(error=WeatherError("腾讯天气暂时不可用"))
 
     events, fake = run(chain(caller, backup), query(0, 2))
 
@@ -316,7 +316,7 @@ def test_a_direct_call_resolves_each_day_to_its_real_date():
     forecast = asyncio.run(mcp_provider(FakeMcp()).forecast("成都", iso(5), 3))
 
     assert [f.date for f in forecast.days] == [iso(5), iso(6), iso(7)]
-    assert forecast.days[1].date == "2026-12-01"
+    assert forecast.days[1].date == "2037-12-01"
     assert (forecast.days[1].summary, forecast.days[1].temp_min, forecast.days[1].temp_max) == (
         weather_of(7),
         float(tmin(7)),

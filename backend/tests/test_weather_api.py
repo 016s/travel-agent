@@ -1,6 +1,6 @@
 """天气工具在聊天接口这一层的行为:工具活动提示、失败降级、天气由服务端写入行程。
 
-天气来源本身(天气通、高德)的解析在各自的测试文件里,这里用不访问任何服务的假来源。
+天气来源本身(天气通、腾讯)的解析在各自的测试文件里,这里用不访问任何服务的假来源。
 """
 
 from app.main import app, get_weather_provider
@@ -240,13 +240,13 @@ def test_with_a_weather_source_the_tool_is_offered_and_the_prompt_does_not_claim
 
 def test_the_weather_source_follows_the_configured_services(monkeypatch):
     import app.main as main
-    from app.weather import AmapWeatherProvider, FallbackWeatherProvider
+    from app.weather import FallbackWeatherProvider, TencentWeatherProvider
     from app.weather_mcp import McpWeatherProvider
 
-    def provider_with(mcp_url: str | None, amap_key: str | None):
+    def provider_with(mcp_url: str | None, map_key: str | None):
         monkeypatch.setattr(main, "_weather", None)
         monkeypatch.setattr(main, "_maps", None)
-        for name, value in (("WEATHER_MCP_URL", mcp_url), ("AMAP_API_KEY", amap_key)):
+        for name, value in (("WEATHER_MCP_URL", mcp_url), ("TENCENT_MAP_KEY", map_key)):
             if value is None:
                 monkeypatch.delenv(name, raising=False)
             else:
@@ -256,13 +256,13 @@ def test_the_weather_source_follows_the_configured_services(monkeypatch):
     mcp_url = "http://127.0.0.1:9/mcp/x"
     # 只配了天气通:单独使用
     assert isinstance(provider_with(mcp_url, None), McpWeatherProvider)
-    # 天气通 + 高德:天气通为主,高德天气兜底
-    both = provider_with(mcp_url, "amap-key")
+    # 天气通 + 腾讯地图:天气通为主,腾讯天气兜底
+    both = provider_with(mcp_url, "tencent-key")
     assert isinstance(both, FallbackWeatherProvider)
     assert isinstance(both._primary, McpWeatherProvider)
-    assert isinstance(both._fallback, AmapWeatherProvider)
-    # 只配了高德:用高德天气(今天起 4 天)
-    assert isinstance(provider_with(None, "amap-key"), AmapWeatherProvider)
+    assert isinstance(both._fallback, TencentWeatherProvider)
+    # 只配了腾讯地图:用腾讯天气(今天起 7 天)
+    assert isinstance(provider_with(None, "tencent-key"), TencentWeatherProvider)
     # 都没配,或者地址只是空白:没有天气来源
     assert provider_with(None, None) is None
     assert provider_with("   ", None) is None

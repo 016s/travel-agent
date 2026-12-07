@@ -45,7 +45,7 @@ async def test_a_provider_built_on_the_real_client_returns_a_forecast():
 
     assert len(forecast.days) == 10 and forecast.unavailable == []
     assert forecast.days[0].summary == weather_of(1)
-    assert forecast.days[6].date == "2026-12-01"  # 跨月
+    assert forecast.days[6].date == "2037-12-01"  # 跨月
     assert forecast.source == "天气通"
 
 

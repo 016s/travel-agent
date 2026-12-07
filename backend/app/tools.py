@@ -1,4 +1,4 @@
-"""agent 的工具执行逻辑:三个外部查询工具(天气、景点、路线)和 update_itinerary。
+"""agent 的工具执行逻辑:外部查询工具(天气、景点、周边、路线、耗时矩阵、跨城交通、联网搜索)和 update_itinerary。
 
 LangGraph 的 tools 节点调用这里的函数。工具失败一律降级成回传给模型的文字,不抛出,
 这样一次查询失败不会中断整轮对话。
@@ -27,13 +27,21 @@ from .itinerary import (
     with_weather,
 )
 from .maps import (
+    GET_INTERCITY_ROUTE_TOOL,
     GET_ROUTE_TOOL,
+    GET_TRAVEL_MATRIX_TOOL,
+    MATRIX_MODES,
     MODE_LABEL,
+    NEARBY_MAX_RADIUS,
     NO_COVERAGE_TEXT,
+    SEARCH_NEARBY_TOOL,
     SEARCH_PLACES_TOOL,
     MapError,
     MapProvider,
     NoCoverageError,
+    format_intercity,
+    format_matrix,
+    format_nearby,
     format_places,
     format_route,
 )
@@ -149,6 +157,32 @@ def external_tool(
             subject=f"{city}的地图",
             fetch=lambda: _fetch_route(maps, city, args, facts),
         )
+    if name == SEARCH_NEARBY_TOOL.name and maps is not None:
+        place = str(args.get("place") or "").strip()
+        keyword = str(args.get("keyword") or "").strip()
+        return ExternalTool(
+            name=name,
+            label=f"正在查询{place}周边的{keyword}",
+            subject=f"{place}周边的地图",
+            fetch=lambda: _fetch_nearby(maps, city, place, keyword, args),
+        )
+    if name == GET_TRAVEL_MATRIX_TOOL.name and maps is not None:
+        return ExternalTool(
+            name=name,
+            label=f"正在比较{city}几个地点之间的路程",
+            subject=f"{city}的地图",
+            fetch=lambda: _fetch_matrix(maps, city, args),
+        )
+    if name == GET_INTERCITY_ROUTE_TOOL.name and maps is not None:
+        origin = str(args.get("origin_city") or "").strip()
+        destination = str(args.get("destination_city") or "").strip()
+        return ExternalTool(
+            name=name,
+            label=f"正在查询{origin}到{destination}的交通",
+            subject=f"{origin}到{destination}的交通",
+            fetch=lambda: _fetch_intercity(maps, origin, destination),
+            on_failure="可以用 web_search 查车次,或者请用户自己确认,不要编造车次和票价。",
+        )
     return None
 
 
@@ -226,6 +260,42 @@ async def _fetch_route(maps: MapProvider, city: str, args: dict, facts: TurnFact
         return format_route(origin, destination, route)
     except NoCoverageError:
         return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def _fetch_nearby(maps: MapProvider, city: str, place: str, keyword: str, args: dict) -> str:
+    if not place or not keyword:
+        raise ValueError("place 和 keyword 都要填")
+    try:
+        radius = int(args.get("radius") or NEARBY_MAX_RADIUS)
+    except (TypeError, ValueError):
+        radius = NEARBY_MAX_RADIUS
+    radius = max(10, min(radius, NEARBY_MAX_RADIUS))
+    try:
+        return format_nearby(city, keyword, radius, await maps.search_nearby(city, place, keyword, radius))
+    except NoCoverageError:
+        return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def _fetch_matrix(maps: MapProvider, city: str, args: dict) -> str:
+    places = args.get("places")
+    if not isinstance(places, list) or not all(isinstance(p, str) for p in places):
+        raise ValueError("places 要写成地点名的列表")
+    mode = args.get("mode") or "driving"
+    if mode not in MATRIX_MODES:
+        raise ValueError(f"距离矩阵不支持出行方式 {mode},可选:{'、'.join(MATRIX_MODES)}")
+    try:
+        return format_matrix(city, await maps.travel_matrix(city, places, mode))
+    except NoCoverageError:
+        return NO_COVERAGE_TEXT.format(city=city)
+
+
+async def _fetch_intercity(maps: MapProvider, origin: str, destination: str) -> str:
+    if not origin or not destination:
+        raise ValueError("origin_city 和 destination_city 都要填")
+    try:
+        return format_intercity(origin, destination, await maps.intercity(origin, destination))
+    except NoCoverageError as e:
+        return NO_COVERAGE_TEXT.format(city=str(e) or origin)
 
 
 async def run_external(tool: ExternalTool, emit: Callable[[ToolActivity], None]) -> str:

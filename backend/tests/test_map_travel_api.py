@@ -5,7 +5,8 @@ from app.main import app
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
 from test_itinerary_api import ITINERARY, post_chat, tool_call_response
-from test_map_api import amap, call, setup_map
+from test_map_api import call, setup_map
+from tencent_fakes import tencent_map
 
 ROUTE = call("get_route", {"city": "成都", "origin": "宽窄巷子", "destination": "武侯祠", "mode": "transit"})
 
@@ -31,7 +32,7 @@ def submitted_items(events) -> list[dict]:
 
 
 def run(responses: list, current: dict | None = None):
-    provider, _ = amap()
+    provider, _ = tencent_map()
     fake = ScriptedChatModel(responses)
     client = make_client(fake)
     setup_map(provider)
@@ -104,7 +105,7 @@ def run_without_maps(responses: list):
 
     fake = ScriptedChatModel(responses)
     client = make_client(fake)
-    app.dependency_overrides[get_map_provider] = lambda: None  # 没有配置高德 Key
+    app.dependency_overrides[get_map_provider] = lambda: None  # 没有配置地图 Key
     return parse_sse(post_chat(client).text), fake
 
 

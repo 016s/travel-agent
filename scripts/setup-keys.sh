@@ -245,7 +245,7 @@ ENV_FILE="${WIZARD_ENV_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ba
 
 TOTAL_STAGES=3
 
-banner "Voyage:配置 DeepSeek、高德与天气通"
+banner "Voyage:配置 DeepSeek、腾讯地图与天气通"
 
 stage "DeepSeek:模型 API Key"
 say "聊天用的模型。Key 只会写进 backend/.env(已被 git 忽略)。"
@@ -262,23 +262,25 @@ fi
 note "LLM_BASE_URL / LLM_MODEL 也是必填项,没有默认值,向导不会替你填:请手动写进 backend/.env(见 README 的环境变量表)。"
 pause "按 Enter 继续"
 
-stage "高德:Web 服务 Key"
-say "景点搜索、路程耗时,以及国内城市天气用的地图服务。"
-open_url "https://console.amap.com/dev/key/app"
-step "登录高德开放平台(没有账号先注册并完成开发者认证)。"
-step "「应用管理 → 我的应用」,创建一个新应用(名称随意)。"
-step "在该应用下点「添加 Key」,「服务平台」选择「Web 服务」,提交。"
+stage "腾讯地图:WebService Key"
+say "景点搜索、周边搜索、路程耗时、跨城交通,以及国内城市天气用的地图服务。"
+open_url "https://lbs.qq.com/dev/console/key/add"
+step "登录腾讯位置服务控制台(没有账号先注册)。"
+step "「应用管理 → 我的应用」,创建一个应用(名称随意),然后「添加 Key」。"
+step "在 Key 的设置里勾选启用「WebServiceAPI」。"
+step "到「配额管理 → 账户额度」给这个 Key 分配调用额度(只创建 Key 不会自动有额度)。"
 step "复制生成的 Key。"
-note "如果界面和上面描述不一致,以高德控制台当前页面为准:要的是「Web 服务」类型的 Key。"
-if ask_required AMAP_API_KEY "粘贴高德 Web 服务 Key:"; then
-  write_env AMAP_API_KEY "$AMAP_API_KEY"
+note "个人开发者额度:地点搜索每天 200 次,其余大多数接口每天 6000 次,并发 5。"
+note "如果控制台给这个 Key 开了「签名校验」,还要把 Secret Key 手动写进 backend/.env 的 TENCENT_MAP_SK(见 README)。"
+if ask_required TENCENT_MAP_KEY "粘贴腾讯地图 WebService Key:"; then
+  write_env TENCENT_MAP_KEY "$TENCENT_MAP_KEY"
 else
-  warn "没有输入高德 Key,已跳过(没有写入任何内容)"
-  SKIPPED+=("高德 Web 服务 Key:重新运行 bash scripts/setup-keys.sh 补上")
+  warn "没有输入腾讯地图 Key,已跳过(没有写入任何内容)"
+  SKIPPED+=("腾讯地图 WebService Key:重新运行 bash scripts/setup-keys.sh 补上")
 fi
 
 stage "天气通:MCP 服务地址"
-say "天气预报的主要来源(中国境内,最多未来 15 天)。不配也能用:天气会退到高德天气,只剩今天起 4 天。"
+say "天气预报的主要来源(中国境内,最多未来 15 天)。不配也能用:天气会退到腾讯天气,只剩今天起 7 天。"
 say "这个地址里带着访问凭证,和 Key 一样只会写进 backend/.env,输入时不会回显。"
 open_url "https://market.aliyun.com/search?k=天气通"
 step "登录阿里云,在云市场搜索「天气通」,开通 MCP 服务(有免费试用额度)。"
@@ -289,7 +291,7 @@ if ask_required_url WEATHER_MCP_URL "粘贴天气通 MCP 地址:"; then
   write_env WEATHER_MCP_URL "$WEATHER_MCP_URL"
 else
   warn "没有输入有效的天气通地址,已跳过(没有写入任何内容)"
-  SKIPPED+=("天气通 MCP 地址:重新运行 bash scripts/setup-keys.sh 补上;在此之前天气只能用高德天气(今天起 4 天)")
+  SKIPPED+=("天气通 MCP 地址:重新运行 bash scripts/setup-keys.sh 补上;在此之前天气只能用腾讯天气(今天起 7 天)")
 fi
 
 finish

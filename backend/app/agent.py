@@ -11,7 +11,7 @@
   例外:改动让路程不准了、模型请求 refresh_routes 时,转到 refresh 节点,由它告诉模型要查哪些路段,
   再进入 model/tools 循环用 get_route 重新查询、提交更新后的行程。
 - model 节点:拼系统提示、按轮次决定提供哪些工具、调用聊天模型。
-- tools 节点:按调用顺序逐个执行(高德有限流,活动提示的顺序也要稳定),结果写成 ToolMessage。
+- tools 节点:按调用顺序逐个执行(地图服务有限流,活动提示的顺序也要稳定),结果写成 ToolMessage。
 - 查询(天气、景点、路线)最多 MAX_LOOKUP_ROUNDS 轮;之后只允许提交行程并回复。
 
 对外只有 run_agent:驱动图并把输出翻译成 TextDelta / ToolActivity / ItineraryUpdate 事件,
@@ -43,7 +43,14 @@ from pydantic import BaseModel
 
 from .itinerary import UPDATE_ITINERARY_TOOL, DayWeather, Itinerary
 from .llm.types import LLMError, ToolSpec
-from .maps import GET_ROUTE_TOOL, SEARCH_PLACES_TOOL, MapProvider
+from .maps import (
+    GET_INTERCITY_ROUTE_TOOL,
+    GET_ROUTE_TOOL,
+    GET_TRAVEL_MATRIX_TOOL,
+    SEARCH_NEARBY_TOOL,
+    SEARCH_PLACES_TOOL,
+    MapProvider,
+)
 from .notes import (
     NOTES_RULE,
     SAVE_INFERENCE_TOOL,
@@ -90,6 +97,9 @@ SYSTEM_PROMPT = (
     "把结果填进条目的 place、transport、travel_minutes,source 填 map;"
     "source=map 条目的 transport 和 travel_minutes 只能填 get_route 查到的值,没查到就留空,"
     "不要自己估算(系统会清掉没有查询依据的数字);"
+    "安排吃住时,用 search_nearby 找景点周边的餐厅、酒店;一天的景点较多、拿不准先后顺序时,"
+    "用 get_travel_matrix 一次查出它们两两之间的耗时,按顺路程度排序(条目的路程仍要用 get_route 查);"
+    "多城市行程里,城市之间怎么走用 get_intercity_route,告诉用户车次和票价时提醒以购票平台为准;"
     "工具返回无实时地图数据时:地点在境内(如台湾)就用你自己的知识规划,source 填 model 并把条目的 "
     "no_map_data 设为 true,回复里说明这部分没有实时地图数据;地点在境外就按上面的规则婉拒;"
     "地图查询失败时,在回复里说明缺少地图数据,不要编造路程耗时。"
@@ -318,7 +328,17 @@ def _offered_tools(
     return [
         *always,
         *([GET_WEATHER_TOOL] if ctx.weather else []),
-        *([SEARCH_PLACES_TOOL, GET_ROUTE_TOOL] if ctx.maps else []),
+        *(
+            [
+                SEARCH_PLACES_TOOL,
+                SEARCH_NEARBY_TOOL,
+                GET_ROUTE_TOOL,
+                GET_TRAVEL_MATRIX_TOOL,
+                GET_INTERCITY_ROUTE_TOOL,
+            ]
+            if ctx.maps
+            else []
+        ),
         *([WEB_SEARCH_TOOL, FETCH_PAGE_TOOL] if ctx.web_search else []),
     ]
 
@@ -368,7 +388,7 @@ def _require_complete_tool_calls(response: AIMessage) -> None:
 async def sync_changes(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     """点「同步」的短路径:把改动之后的行程和改动说明交给模型,让它回一两句理解。
 
-    不提供 update_itinerary 和查询工具(不自己改行程、不查天气和高德)。可用的只有两个:
+    不提供 update_itinerary 和查询工具(不自己改行程、不查天气和地图)。可用的只有两个:
     - save_inference:记一条推测笔记,在这里执行一次;
     - refresh_routes:模型认为改动让路程不准了,请求转到 refresh 节点重新查询(见 prepare_refresh)。
       只在配了地图、且确实有路段可能不准时才提供。

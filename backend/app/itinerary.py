@@ -55,7 +55,7 @@ class ItineraryItem(BaseModel):
     transport: str | None = None
     travel_minutes: int | None = Field(default=None, ge=0)
     source: Source
-    # 没有实时地图数据的条目(如台湾、没配高德):内容来自模型知识,面板上会标注"无实时地图数据"
+    # 没有实时地图数据的条目(如台湾、没配地图 Key):内容来自模型知识,面板上会标注"无实时地图数据"
     no_map_data: bool = False
     # 以下两个是用户在面板里编辑留下的标记,由服务端维护,不让模型填写(见 with_user_marks):
     # user_edited = 条目是用户手动写或改过的;stale = 用户改动后,条目里的路程等工具数据可能已不准

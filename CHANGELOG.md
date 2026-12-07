@@ -6,8 +6,13 @@
 
 - 导出 PDF(#20):封面、每天一页、时段分组;标「待更新」的条目写「未核对」,没有来源的现实信息写「未确认」;偏好笔记不导出。由后端 `POST /api/export/pdf` 用 reportlab 生成,中文字体(Noto Sans SC 子集,OFL 许可)嵌在文件里。图片和路线地图的位置已留好,后续工单加入。
 
+- 新增三个地图工具:`search_nearby`(某个地点 1 公里内的餐厅、酒店、厕所等,带距离)、`get_travel_matrix`(一次查最多 8 个地点两两之间的耗时,用来排一天的顺序)、`get_intercity_route`(两个城市之间的火车等公共交通:车次、发到时间、票价)。`get_route` 增加骑行;驾车带高速过路费,公交带预估票价。
+- 天气会提示此刻的气象预警(暴雨、大雾、高温等)。
+
 ### 变更
 
+- **地图服务从高德换成腾讯位置服务**(见 ADR-0006)。需要在 `backend/.env` 里新增 `TENCENT_MAP_KEY`(并在控制台启用 WebServiceAPI、给 Key 分配额度);`AMAP_API_KEY` 不再被读取。如果控制台给 Key 开了签名校验,还要填 `TENCENT_MAP_SK`。`scripts/setup-keys.sh` 和冒烟脚本(`python -m smoke.tencent_map`)同步改了。个人开发者的地点搜索每天只有 200 次。
+- 天气通的兜底来源从高德天气换成腾讯天气:今天起 7 天(原来 4 天)。
 - 面板头部的「复制 Markdown」「下载 Markdown」合并成一个「导出」按钮,鼠标放上去展开「导出 PDF」「下载 Markdown」两项;不再提供复制到剪贴板。
 
 - 模型层改用 LangChain 的 `ChatDeepSeek`(取代 1.0.0 里基于 httpx 的自写聊天模型),只接 DeepSeek,见 ADR-0004。

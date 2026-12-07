@@ -6,8 +6,8 @@
      人工看:理解是否准确;是否记了「推测」笔记、记得是否合理(随手改字不该记)。
   2. 带着未同步改动直接发消息(自动同步):同样的改动之后,用户说「再帮我加一个晚上的安排」。
      检查:agent 提交了新行程,且用户加的「人民公园」还在(用户改过的条目不被擅自改动)。
-  3. 点「同步」且换了地点、路程待更新(需要 AMAP_API_KEY,没配就跳过这一段):
-     检查:模型请求了刷新、真的查了高德、提交了更新后的行程,「人民公园」仍标用户改过。
+  3. 点「同步」且换了地点、路程待更新(需要 TENCENT_MAP_KEY,没配就跳过这一段):
+     检查:模型请求了刷新、真的查了腾讯地图、提交了更新后的行程,「人民公园」仍标用户改过。
      人工看:更新后的路程是否合理,「待更新」是否已清除。
 """
 
@@ -21,7 +21,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from app.agent import TextDelta, run_agent
 from app.itinerary import Itinerary
 from app.llm import LLMConfig, build_chat_model
-from app.maps import AmapProvider
+from app.maps import TencentMapProvider
 from app.notes import NoteBook, NoteSaved
 from app.store import ConversationStore
 from app.sync import describe_changes
@@ -124,11 +124,14 @@ async def main() -> None:
             ok(f"带改动发消息 -> 提交了新行程,「人民公园」保留。行程:{' / '.join(places)}")
             ok(f"回复:{reply.strip()[:120]}")
 
-            # 3. 点「同步」且改动影响了路程:模型应当请求刷新,查高德后提交更新的路程(需要 AMAP_API_KEY)
-            if not os.environ.get("AMAP_API_KEY", "").strip():
-                print("跳过:未配置 AMAP_API_KEY,不检查刷新路程。")
+            # 3. 点「同步」且改动影响了路程:模型应当请求刷新,查腾讯地图后提交更新的路程(需要 TENCENT_MAP_KEY)
+            if not os.environ.get("TENCENT_MAP_KEY", "").strip():
+                print("跳过:未配置 TENCENT_MAP_KEY,不检查刷新路程。")
             else:
-                maps = AmapProvider(os.environ["AMAP_API_KEY"])
+                maps = TencentMapProvider(
+                    os.environ["TENCENT_MAP_KEY"].strip(),
+                    secret_key=os.environ.get("TENCENT_MAP_SK", "").strip() or None,
+                )
                 changes = describe_changes(ROUTES_KNOWN, ROUTES_EDITED)
                 print("刷新路程场景的改动说明:")
                 for c in changes:

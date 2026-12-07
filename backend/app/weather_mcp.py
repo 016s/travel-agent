@@ -16,7 +16,7 @@ from typing import Any, Protocol
 from mcp import Client
 
 from .httpdiag import describe_http_error, redact
-from .maps import AmapProvider, MapError
+from .maps import MapError, TencentMapProvider
 from .weather import (
     DayForecast,
     Forecast,
@@ -122,16 +122,16 @@ def _place(city_info: object, fallback: str) -> str:
 AreaResolver = Callable[[str], Awaitable[str | None]]
 
 
-def amap_resolver(amap: AmapProvider) -> AreaResolver:
-    """用高德把城市名解析成行政区划代码。
+def tencent_resolver(maps: TencentMapProvider) -> AreaResolver:
+    """用腾讯地图的行政区划搜索把城市名解析成行政区划代码。
 
     天气通按名称查有歧义:"西安"返回吉林的西安区,"朝阳"返回北京朝阳区,服务不报错,只是给错的天气。
-    按行政区划代码查就没有歧义。高德认不出来或者出错时返回 None,调用方退回按名称查。
+    按行政区划代码查就没有歧义。腾讯认不出来或者出错时返回 None,调用方退回按名称查。
     """
 
     async def resolve(city: str) -> str | None:
         try:
-            return (await amap.locate_city(city)).adcode
+            return (await maps.locate_city(city)).adcode
         except MapError:  # 含 NoCoverageError:境外、或者不是一个城市
             return None
 

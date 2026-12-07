@@ -31,7 +31,7 @@ export type ItineraryItem = {
   transport?: string
   travel_minutes?: number
   source: Source
-  /** 没有实时地图数据的条目(如台湾、没配高德),内容来自模型知识 */
+  /** 没有实时地图数据的条目(如台湾、没配腾讯地图 Key),内容来自模型知识 */
   no_map_data?: boolean
   /** 用户在面板里改过或新增的条目,内容是自由文本,不做格式校验(ADR-0005) */
   user_edited?: boolean

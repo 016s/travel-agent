@@ -38,20 +38,20 @@ def real_env_file_is_never_touched():
 
 
 LLM_KEY = "test-llm-key-aaaa"
-AMAP_KEY = "test-amap-key-bbbb"
+TENCENT_KEY = "test-tencent-key-bbbb"
 MCP_URL = "http://gateway.example.com/mcp/test-token-cccc="
-ENV_NAMES = ("LLM_API_KEY", "AMAP_API_KEY", "WEATHER_MCP_URL")
+ENV_NAMES = ("LLM_API_KEY", "TENCENT_MAP_KEY", "WEATHER_MCP_URL")
 
 
 def answers(
-    llm: list[str] | None = None, amap: list[str] | None = None, mcp: list[str] | None = None
+    llm: list[str] | None = None, tencent: list[str] | None = None, mcp: list[str] | None = None
 ) -> list[str]:
     """按向导的三个阶段拼出输入:开场 banner 的"按 Enter 继续",DeepSeek 的输入加结尾的
-    "按 Enter 继续",高德的输入,天气通的输入。某一项写了成功的值只需要一次输入;
+    "按 Enter 继续",腾讯地图的输入,天气通的输入。某一项写了成功的值只需要一次输入;
     全空要 3 次,向导才放弃(缺省就是 3 次空)。"""
     lines = [""]
     lines += (llm if llm is not None else [""] * 3) + [""]
-    lines += amap if amap is not None else [""] * 3
+    lines += tencent if tencent is not None else [""] * 3
     lines += mcp if mcp is not None else [""] * 3
     return lines
 
@@ -98,11 +98,11 @@ def key_lines(written: str) -> dict[str, str]:
     return {k: v.strip("'") for k, v in pairs}
 
 
-ALL_THREE = {"LLM_API_KEY": LLM_KEY, "AMAP_API_KEY": AMAP_KEY, "WEATHER_MCP_URL": MCP_URL}
+ALL_THREE = {"LLM_API_KEY": LLM_KEY, "TENCENT_MAP_KEY": TENCENT_KEY, "WEATHER_MCP_URL": MCP_URL}
 
 
 def test_typing_all_three_writes_all_three(tmp_path):
-    result, written, opened = run_wizard(tmp_path, answers([LLM_KEY], [AMAP_KEY], [MCP_URL]))
+    result, written, opened = run_wizard(tmp_path, answers([LLM_KEY], [TENCENT_KEY], [MCP_URL]))
 
     assert result.returncode == 0
     assert key_lines(written) == ALL_THREE
@@ -124,13 +124,13 @@ def test_skipped_items_are_listed_as_still_to_do_with_how_to_fix(tmp_path):
     assert "没有输入" in out  # 追问时的提示
     assert "still to do by hand" in out
     todo = out.split("still to do by hand")[1]
-    assert "DeepSeek" in todo and "高德" in todo and "天气通" in todo
+    assert "DeepSeek" in todo and "腾讯地图" in todo and "天气通" in todo
     assert "setup-keys.sh" in todo
 
 
 def test_empty_input_is_asked_again_and_a_later_value_is_accepted(tmp_path):
-    # DeepSeek:空、空、第三次填写;高德和天气通:正常填写
-    result, written, _ = run_wizard(tmp_path, answers(["", "", LLM_KEY], [AMAP_KEY], [MCP_URL]))
+    # DeepSeek:空、空、第三次填写;腾讯地图和天气通:正常填写
+    result, written, _ = run_wizard(tmp_path, answers(["", "", LLM_KEY], [TENCENT_KEY], [MCP_URL]))
 
     assert result.returncode == 0
     assert key_lines(written) == ALL_THREE
@@ -139,9 +139,9 @@ def test_empty_input_is_asked_again_and_a_later_value_is_accepted(tmp_path):
 
 def test_after_three_empty_answers_the_wizard_moves_on_to_the_next_item(tmp_path):
     # DeepSeek 三次全空被跳过,后面两项仍然可以正常配置
-    result, written, _ = run_wizard(tmp_path, answers(["", "", ""], [AMAP_KEY], [MCP_URL]))
+    result, written, _ = run_wizard(tmp_path, answers(["", "", ""], [TENCENT_KEY], [MCP_URL]))
 
-    assert key_lines(written) == {"AMAP_API_KEY": AMAP_KEY, "WEATHER_MCP_URL": MCP_URL}
+    assert key_lines(written) == {"TENCENT_MAP_KEY": TENCENT_KEY, "WEATHER_MCP_URL": MCP_URL}
     assert "DeepSeek" in result.stdout.split("still to do by hand")[1]
 
 
@@ -155,14 +155,14 @@ def test_whitespace_only_input_counts_as_empty(tmp_path):
 
 def test_surrounding_whitespace_is_stripped_from_a_pasted_value(tmp_path):
     _, written, _ = run_wizard(
-        tmp_path, answers([f"  {LLM_KEY}  "], [f"{AMAP_KEY} "], [f" {MCP_URL}  "])
+        tmp_path, answers([f"  {LLM_KEY}  "], [f"{TENCENT_KEY} "], [f" {MCP_URL}  "])
     )
 
     assert key_lines(written) == ALL_THREE
 
 
 def test_pressing_enter_keeps_values_that_are_already_configured(tmp_path):
-    existing = f"LLM_API_KEY='{LLM_KEY}'\nAMAP_API_KEY='{AMAP_KEY}'\nWEATHER_MCP_URL='{MCP_URL}'\n"
+    existing = f"LLM_API_KEY='{LLM_KEY}'\nTENCENT_MAP_KEY='{TENCENT_KEY}'\nWEATHER_MCP_URL='{MCP_URL}'\n"
 
     result, written, _ = run_wizard(tmp_path, [""] * 12, existing_env=existing)
 
@@ -172,7 +172,7 @@ def test_pressing_enter_keeps_values_that_are_already_configured(tmp_path):
 
 def test_an_existing_empty_value_is_not_kept_silently(tmp_path):
     # 上一次(旧版向导)留下的空值:回车不能算"保留当前值"
-    existing = "LLM_API_KEY=''\nAMAP_API_KEY=''\nWEATHER_MCP_URL=''\n"
+    existing = "LLM_API_KEY=''\nTENCENT_MAP_KEY=''\nWEATHER_MCP_URL=''\n"
 
     result, written, _ = run_wizard(tmp_path, [""] * 30, existing_env=existing)
 
@@ -196,14 +196,14 @@ def test_a_bare_carriage_return_is_treated_as_empty_input(tmp_path):
 
 def test_carriage_return_after_a_pasted_value_is_stripped(tmp_path):
     _, written, _ = run_wizard(
-        tmp_path, answers([LLM_KEY + CR], [AMAP_KEY + CR], [MCP_URL + CR])
+        tmp_path, answers([LLM_KEY + CR], [TENCENT_KEY + CR], [MCP_URL + CR])
     )
 
     assert key_lines(written) == ALL_THREE
 
 
 def test_the_weather_mcp_address_is_asked_for_and_never_echoed(tmp_path):
-    result, written, opened = run_wizard(tmp_path, answers([LLM_KEY], [AMAP_KEY], [MCP_URL]))
+    result, written, opened = run_wizard(tmp_path, answers([LLM_KEY], [TENCENT_KEY], [MCP_URL]))
 
     assert key_lines(written)["WEATHER_MCP_URL"] == MCP_URL
     assert "天气通" in result.stdout
@@ -212,17 +212,17 @@ def test_the_weather_mcp_address_is_asked_for_and_never_echoed(tmp_path):
 
 
 def test_skipping_the_weather_mcp_address_is_allowed_and_the_consequence_is_stated(tmp_path):
-    result, written, _ = run_wizard(tmp_path, answers([LLM_KEY], [AMAP_KEY], ["", "", ""]))
+    result, written, _ = run_wizard(tmp_path, answers([LLM_KEY], [TENCENT_KEY], ["", "", ""]))
 
-    assert key_lines(written) == {"LLM_API_KEY": LLM_KEY, "AMAP_API_KEY": AMAP_KEY}
+    assert key_lines(written) == {"LLM_API_KEY": LLM_KEY, "TENCENT_MAP_KEY": TENCENT_KEY}
     todo = result.stdout.split("still to do by hand")[1]
-    assert "天气通" in todo and "DeepSeek" not in todo and "高德 Web" not in todo
-    assert "高德天气" in todo  # 说明跳过的后果:天气只剩今天起 4 天
+    assert "天气通" in todo and "DeepSeek" not in todo and "腾讯地图" not in todo
+    assert "腾讯天气" in todo  # 说明跳过的后果:天气只剩今天起 7 天
 
 
 def test_an_address_that_is_not_an_http_url_is_asked_again(tmp_path):
     result, written, _ = run_wizard(
-        tmp_path, answers([LLM_KEY], [AMAP_KEY], ["not-a-url", MCP_URL])
+        tmp_path, answers([LLM_KEY], [TENCENT_KEY], ["not-a-url", MCP_URL])
     )
 
     assert key_lines(written)["WEATHER_MCP_URL"] == MCP_URL

@@ -8,9 +8,9 @@ import os
 
 from mcp import Client
 
-from app.maps import AmapProvider
+from app.maps import TencentMapProvider
 from app.weather import WeatherError, WeatherNotCovered, WeatherOutOfRange
-from app.weather_mcp import McpToolClient, McpWeatherProvider, amap_resolver
+from app.weather_mcp import McpToolClient, McpWeatherProvider, tencent_resolver
 
 from ._common import fail, ok, require_env
 
@@ -35,11 +35,16 @@ async def main() -> None:
         first, last = forecast.days[0], forecast.days[-1]
         ok(f"{city}({forecast.place}):{first.date} {first.summary} {first.temp_min}~{first.temp_max}℃ … {last.date} {last.summary}")
 
-    # 和某个区县重名的城市:按名称查会给错的地方(西安 -> 吉林),按行政区划代码才对。需要高德 Key
-    if os.environ.get("AMAP_API_KEY", "").strip():
+    # 和某个区县重名的城市:按名称查会给错的地方(西安 -> 吉林),按行政区划代码才对。需要腾讯地图 Key
+    if os.environ.get("TENCENT_MAP_KEY", "").strip():
         by_code = McpWeatherProvider(
             McpToolClient(os.environ["WEATHER_MCP_URL"].strip()),
-            resolve=amap_resolver(AmapProvider(os.environ["AMAP_API_KEY"].strip())),
+            resolve=tencent_resolver(
+                TencentMapProvider(
+                    os.environ["TENCENT_MAP_KEY"].strip(),
+                    secret_key=os.environ.get("TENCENT_MAP_SK", "").strip() or None,
+                )
+            ),
         )
         for city, province in (("西安", "陕西"), ("朝阳", "辽宁"), ("香港", "香港")):
             try:
@@ -50,7 +55,7 @@ async def main() -> None:
                 fail(f"{city}:查到的是「{forecast.place}」,应当在{province}")
             ok(f"{city}(按行政区划代码):{forecast.place}")
     else:
-        print("跳过同名城市检查:未配置 AMAP_API_KEY")
+        print("跳过同名城市检查:未配置 TENCENT_MAP_KEY")
 
     try:
         await provider.forecast("东京", None, 3)

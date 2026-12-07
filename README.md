@@ -6,19 +6,36 @@
 
 1. 克隆仓库,安装前置要求里的 conda 与 Node.js。
 2. 创建后端环境:`cd backend && conda env create -f environment.yml`。
-3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek Key、高德 Key 和天气通 MCP 地址(最后一项可以跳过,天气会退到高德天气),脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。某一项没有输入时会重新追问,连续 3 次仍为空就跳过这一项(不会写入空值),结束时列出跳过的项,之后重新运行即可补上;已配置的 Key 直接按回车就保留。
+3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek Key、腾讯地图 Key 和天气通 MCP 地址(最后一项可以跳过,天气会退到腾讯天气),脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。某一项没有输入时会重新追问,连续 3 次仍为空就跳过这一项(不会写入空值),结束时列出跳过的项,之后重新运行即可补上;已配置的 Key 直接按回车就保留。
 4. 启动后端:`cd backend && conda activate travel-agent && uvicorn app.main:app --reload --port 8000`。
 5. 启动前端(另开终端):`cd frontend && npm install && npm run dev`,打开 <http://localhost:5173>。
-6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报(出发日期在未来 15 天内),景点和路程耗时来自高德。
+6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报(出发日期在未来 15 天内),景点和路程耗时来自腾讯地图。
 7. (可选)验证真实服务是否通了,见下文「冒烟测试」。
 
 外部服务都是可选的,缺哪个就少哪项能力,应用仍可使用:
 
-- **没有高德 Key:** 不提供地图工具,行程按模型知识规划,条目都标"无实时地图数据";天气只能靠天气通。
-- **没有 `WEATHER_MCP_URL`:** 天气用高德天气,只能查今天起 4 天。
+- **没有腾讯地图 Key:** 不提供地图工具,行程按模型知识规划,条目都标"无实时地图数据";天气只能靠天气通。
+- **没有 `WEATHER_MCP_URL`:** 天气用腾讯天气,只能查今天起 7 天。
 - **两个都没有:** 不提供天气工具,行程里没有天气预报。
 
-天气来源:配置了 `WEATHER_MCP_URL` 时用天气通 MCP(中国境内含港澳台,最多未来 15 天),它失败时用高德天气兜底(今天起 4 天)。两者都只覆盖国内。
+天气来源:配置了 `WEATHER_MCP_URL` 时用天气通 MCP(中国境内含港澳台,最多未来 15 天),它失败时用腾讯天气兜底(今天起 7 天)。两者都只覆盖国内。
+
+## 地图能力(腾讯地图)
+
+地图、景点、路程和国内天气来自[腾讯位置服务 WebService API](https://lbs.qq.com/service/webService/webServiceGuide/overview)(接口说明整理在 `腾讯地图Web服务API_Markdown/`)。Key 的申请:到[控制台](https://lbs.qq.com/dev/console/key/add)创建应用和 Key,在 Key 的设置里启用 **WebServiceAPI**,再到「配额管理 → 账户额度」给这个 Key **分配额度**(只创建 Key 不会自动有额度)。如果给 Key 开了「签名校验」,把它的 Secret Key 写进 `TENCENT_MAP_SK`。
+
+助手能用的地图工具:
+
+| 工具 | 用途 |
+| --- | --- |
+| `search_places` | 在城市里搜景点、餐厅、酒店 |
+| `search_nearby` | 搜某个地点 1 公里内的餐厅、酒店、厕所、停车场等,带距离 |
+| `get_route` | 两地之间步行 / 公交地铁 / 驾车 / 骑行的耗时和距离(驾车带过路费、公交带票价) |
+| `get_travel_matrix` | 一次查几个地点(最多 8 个)两两之间的耗时,用来排一天的先后顺序 |
+| `get_intercity_route` | 两个城市之间的火车等公共交通:车次、发到时间、票价 |
+| `get_weather` | 逐日天气预报(腾讯天气,今天起 7 天;此刻的气象预警会一并提示) |
+
+个人开发者的额度很紧:**地点搜索每天 200 次**(`search_places`、`search_nearby` 共用),路线、距离矩阵、地理编码、关键词提示、天气等大多数接口每天 6000 次,**每秒并发 5**。距离矩阵按起终点的对数计量(8 个地点是 64 对)。额度用完时工具会如实告诉助手,行程会按模型知识继续。跨城交通等能力个人 Key 不一定有权限,查不到时助手会改用联网搜索或请用户自己确认。台湾使用另一套坐标系,仍按"无实时地图数据"处理。
 
 ## 前置要求
 
@@ -63,14 +80,14 @@ pytest
 ```bash
 python -m smoke.deepseek     # 需要 LLM_API_KEY
 python -m smoke.weather_mcp  # 需要 WEATHER_MCP_URL
-python -m smoke.amap         # 需要 AMAP_API_KEY
+python -m smoke.tencent_map  # 需要 TENCENT_MAP_KEY(也会人工检查周边搜索、耗时矩阵、跨城交通)
 ```
 
 后端依赖只在 `backend/environment.yml` 中维护。新增或修改依赖后,执行 `conda env update -f environment.yml --prune`。pytest 配置在 `backend/pytest.ini`。
 
 ### 后端架构
 
-对话由一个 [LangGraph](https://langchain-ai.github.io/langgraph/) 状态图驱动(`backend/app/agent.py`):`model` 节点调用聊天模型,模型要调用工具就进入 `tools` 节点,执行完把结果回传给模型,直到模型给出最终回复。查询类工具(天气、景点、路线)最多用 6 轮,之后只允许提交行程。
+对话由一个 [LangGraph](https://langchain-ai.github.io/langgraph/) 状态图驱动(`backend/app/agent.py`):`model` 节点调用聊天模型,模型要调用工具就进入 `tools` 节点,执行完把结果回传给模型,直到模型给出最终回复。查询类工具(天气、景点、周边、路线、耗时矩阵、跨城交通、联网搜索)最多用 6 轮,之后只允许提交行程。
 
 ```mermaid
 graph TD;
@@ -114,6 +131,7 @@ npm run lint
 | `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
 | `backend/.env` | `LLM_MODEL` | 模型名(必填,如 `deepseek-chat`) |
 | `backend/.env` | `WEATHER_MCP_URL` | 天气通 MCP 服务地址(阿里云市场/百炼开通后得到的 streamableHttp 地址,带访问凭证,不要提交;修改后需重启后端) |
-| `backend/.env` | `AMAP_API_KEY` | 高德地图 Key(景点、路程,以及国内城市的天气;修改后需重启后端) |
+| `backend/.env` | `TENCENT_MAP_KEY` | 腾讯地图 WebService Key(景点、周边、路程、跨城交通,以及国内城市的天气;修改后需重启后端) |
+| `backend/.env` | `TENCENT_MAP_SK` | 可选。只有在腾讯位置服务控制台给这个 Key 开了「签名校验」才需要,填它的 Secret Key,不要提交 |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
 | `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |

@@ -1,11 +1,21 @@
-"""地图能力:MapProvider 接口、高德实现,以及让模型查景点和路程的工具。
+"""地图能力:MapProvider 接口、腾讯地图实现,以及让模型查景点、路程、周边、跨城交通的工具。
 
-高德只覆盖中国大陆(港澳有数据,台湾没有景点数据),本项目是国内旅游助理,不接境外地图。"""
+数据来自腾讯位置服务 WebService API(接口说明见仓库根目录的「腾讯地图Web服务API_Markdown」)。
+本项目是国内旅游助理,不接境外地图;台湾使用另一套坐标系,按「没有实时地图数据」处理。
+
+和高德不同的几点,改这里时要小心:
+- 坐标一律是 GCJ-02,字符串写成「纬度,经度」(高德是「经度,纬度」)。
+- 路线规划的 duration 单位是分钟,距离矩阵的 duration 单位是秒。
+- 个人开发者的额度很紧:地点搜索每天 200 次,而关键词提示、地理编码、路线、天气各 6000 次,
+  每秒并发 5。所以把地名解析成坐标用关键词提示(额度大),只有「搜景点」「搜周边」才用地点搜索。
+"""
 
 import asyncio
+import hashlib
 import logging
+import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 import httpx
@@ -15,8 +25,19 @@ from .llm import ToolSpec
 
 logger = logging.getLogger(__name__)
 
-Mode = Literal["walking", "transit", "driving"]
-MODE_LABEL: dict[str, str] = {"walking": "步行", "transit": "公交/地铁", "driving": "驾车"}
+Mode = Literal["walking", "transit", "driving", "bicycling"]
+MODE_LABEL: dict[str, str] = {
+    "walking": "步行",
+    "transit": "公交/地铁",
+    "driving": "驾车",
+    "bicycling": "骑行",
+}
+# 距离矩阵支持的方式(没有公交)
+MatrixMode = Literal["driving", "walking", "bicycling"]
+MATRIX_MODES = ("driving", "walking", "bicycling")
+MATRIX_MAX_PLACES = 8  # 8 个地点 = 64 对,按对数计量,个人每天 6000 对
+NEARBY_MAX_RADIUS = 1000  # 地点搜索的周边半径上限(米)
+SOURCE_NAME = "腾讯地图数据"
 
 
 class MapError(Exception):
@@ -24,11 +45,11 @@ class MapError(Exception):
 
     def __init__(self, message: str, code: str | None = None) -> None:
         super().__init__(message)
-        self.code = code  # 高德 infocode,例如 "10021"
+        self.code = code  # 腾讯返回的 status,例如 "121"
 
 
 class NoCoverageError(MapError):
-    """目的地没有地图数据:境外,或境内但高德没有数据的地方(如台湾)。"""
+    """目的地没有地图数据:境外,或境内但没有数据的地方(如台湾)。"""
 
 
 @dataclass
@@ -36,7 +57,10 @@ class Place:
     name: str
     address: str
     category: str
-    location: str  # "经度,纬度"
+    location: str  # "纬度,经度"
+    poi_id: str = ""
+    tel: str = ""
+    distance_m: int | None = None  # 周边搜索时到中心点的直线距离
 
 
 @dataclass
@@ -44,33 +68,88 @@ class Route:
     mode: Mode
     minutes: int
     distance_m: int
+    toll_yuan: float | None = None  # 驾车:高速过路费
+    fare_yuan: float | None = None  # 公交/地铁:预估票价
+
+
+@dataclass
+class TravelMatrix:
+    mode: MatrixMode
+    names: list[str]
+    # minutes[i][j] 是 names[i] 到 names[j] 的耗时(分钟);算不出来(附近没有路)时为 None
+    minutes: list[list[int | None]]
+    meters: list[list[int | None]]
+
+
+@dataclass
+class IntercityOption:
+    minutes: int
+    distance_m: int
+    price_yuan: float | None
+    legs: list[str]  # 每一段的文字说明,如「火车 G8501 成都东→重庆北 08:12→09:50」
+
+
+@dataclass
+class Nearby:
+    center: str  # 中心地点名
+    places: list[Place]
 
 
 class MapProvider(Protocol):
     async def search_places(self, city: str, keyword: str) -> list[Place]: ...
 
+    async def search_nearby(self, city: str, place: str, keyword: str, radius: int) -> Nearby: ...
+
     async def route(self, city: str, origin: str, destination: str, mode: Mode) -> Route: ...
+
+    async def travel_matrix(self, city: str, places: list[str], mode: MatrixMode) -> TravelMatrix: ...
+
+    async def intercity(self, origin_city: str, destination_city: str) -> list[IntercityOption]: ...
 
 
 SEARCH_PLACES_TOOL = ToolSpec(
     name="search_places",
     description=(
-        "在中国境内城市搜索景点、餐厅等地点(高德地图数据)。"
+        "在中国境内城市搜索景点、餐厅、酒店等地点(腾讯地图数据)。"
         "台湾等没有数据的地方,以及境外城市,会返回无实时地图数据。"
     ),
     parameters={
         "type": "object",
         "properties": {
             "city": {"type": "string", "description": "城市名,例如 成都"},
-            "keyword": {"type": "string", "description": "搜索关键词,例如 景点、火锅、博物馆"},
+            "keyword": {"type": "string", "description": "搜索关键词,只能写一个,例如 景点、火锅、博物馆"},
         },
         "required": ["city", "keyword"],
     },
 )
 
+SEARCH_NEARBY_TOOL = ToolSpec(
+    name="search_nearby",
+    description=(
+        "搜索某个地点周边的餐厅、酒店、厕所、停车场等(腾讯地图数据),结果带到中心点的距离。"
+        "用于安排「景点附近吃什么、住哪里」。只搜 1 公里以内,更远的请用 search_places。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "city": {"type": "string", "description": "城市名,例如 成都"},
+            "place": {"type": "string", "description": "中心地点名,例如 宽窄巷子"},
+            "keyword": {"type": "string", "description": "要找的东西,只能写一个,例如 火锅、酒店、公共厕所"},
+            "radius": {
+                "type": "integer",
+                "description": f"搜索半径(米),缺省和最大都是 {NEARBY_MAX_RADIUS}",
+            },
+        },
+        "required": ["city", "place", "keyword"],
+    },
+)
+
 GET_ROUTE_TOOL = ToolSpec(
     name="get_route",
-    description="查询同一城市内两个地点之间的路程耗时(高德地图数据),用于填写条目的 transport 和 travel_minutes。",
+    description=(
+        "查询同一城市内两个地点之间的路程耗时(腾讯地图数据),用于填写条目的 transport 和 travel_minutes。"
+        "驾车会附带高速过路费,公交/地铁会附带预估票价。"
+    ),
     parameters={
         "type": "object",
         "properties": {
@@ -79,11 +158,56 @@ GET_ROUTE_TOOL = ToolSpec(
             "destination": {"type": "string", "description": "终点地名"},
             "mode": {
                 "type": "string",
-                "enum": ["walking", "transit", "driving"],
+                "enum": ["walking", "transit", "driving", "bicycling"],
                 "description": "出行方式,缺省 transit",
             },
         },
         "required": ["city", "origin", "destination"],
+    },
+)
+
+GET_TRAVEL_MATRIX_TOOL = ToolSpec(
+    name="get_travel_matrix",
+    description=(
+        "一次查出同一城市里几个地点两两之间的耗时和距离(腾讯地图数据),用来判断一天里先去哪个、后去哪个更顺路。"
+        f"最多 {MATRIX_MAX_PLACES} 个地点。注意:这里不含公交,条目的 transport 和 travel_minutes "
+        "仍要用 get_route 查,这个工具只用来排顺序。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "city": {"type": "string", "description": "城市名"},
+            "places": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": MATRIX_MAX_PLACES,
+                "description": "地点名列表",
+            },
+            "mode": {
+                "type": "string",
+                "enum": list(MATRIX_MODES),
+                "description": "出行方式,缺省 driving",
+            },
+        },
+        "required": ["city", "places"],
+    },
+)
+
+GET_INTERCITY_ROUTE_TOOL = ToolSpec(
+    name="get_intercity_route",
+    description=(
+        "查询两个城市之间的公共交通(火车、长途换乘),返回车次、发到时间、耗时和票价(腾讯地图数据)。"
+        "用于多城市行程里安排城市之间怎么走。同一城市内的路程用 get_route。"
+        "车次和票价会变,告诉用户时请提醒以购票平台为准。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "origin_city": {"type": "string", "description": "出发城市,例如 成都"},
+            "destination_city": {"type": "string", "description": "到达城市,例如 重庆"},
+        },
+        "required": ["origin_city", "destination_city"],
     },
 )
 
@@ -95,48 +219,202 @@ NO_COVERAGE_TEXT = (
 )
 
 
+def _leaf(category: str) -> str:
+    """腾讯的分类写成「美食:中餐厅:火锅店」,给模型看最具体的一级。"""
+    return category.split(":")[-1] if category else ""
+
+
 def format_places(city: str, places: list[Place]) -> str:
     if not places:
-        return f"在{city}没有搜到相关地点(数据来源:高德地图)。"
-    lines = [f"{city}的搜索结果(数据来源:高德地图数据,这些条目的 source 填 map):"]
-    lines += [f"- {p.name}({p.category}),{p.address}" for p in places]
+        return f"在{city}没有搜到相关地点(数据来源:{SOURCE_NAME})。"
+    lines = [f"{city}的搜索结果(数据来源:{SOURCE_NAME},这些条目的 source 填 map):"]
+    lines += [f"- {p.name}({_leaf(p.category)}),{p.address}" for p in places]
+    return "\n".join(lines)
+
+
+def format_nearby(city: str, keyword: str, radius: int, nearby: Nearby) -> str:
+    if not nearby.places:
+        return (
+            f"在「{nearby.center}」周边 {radius} 米内没有搜到「{keyword}」(数据来源:{SOURCE_NAME})。"
+            "可以换个关键词,或用 search_places 搜整个城市。"
+        )
+    lines = [
+        f"「{nearby.center}」周边 {radius} 米内的{keyword}(数据来源:{SOURCE_NAME},这些条目的 source 填 map):"
+    ]
+    for p in nearby.places:
+        away = f",距离约 {p.distance_m} 米" if p.distance_m is not None else ""
+        phone = f",电话 {p.tel}" if p.tel else ""
+        lines.append(f"- {p.name}({_leaf(p.category)}),{p.address}{away}{phone}")
     return "\n".join(lines)
 
 
 def format_route(origin: str, destination: str, route: Route) -> str:
+    extra = ""
+    if route.toll_yuan:
+        extra = f",高速过路费约 {route.toll_yuan:g} 元"
+    elif route.fare_yuan:
+        extra = f",预估票价约 {route.fare_yuan:g} 元"
     return (
         f"{origin} → {destination}:{MODE_LABEL[route.mode]},约 {route.minutes} 分钟,"
-        f"{route.distance_m} 米(数据来源:高德地图数据,条目 source 填 map)。"
+        f"{route.distance_m} 米{extra}(数据来源:{SOURCE_NAME},条目 source 填 map)。"
     )
 
 
-# 地理编码结果里 level 属于这些,才是"一个城市";境外地名常被解析成国内同名的
-# 村庄/乡镇/兴趣点(东京→广西某村,大阪→内蒙古某镇),这些要当作无覆盖。
-CITY_LEVELS = {"省", "市", "区县"}
-# 触发"每秒请求数超限"时短暂等待后重试(个人 Key 的并发额度很低)
-RATE_LIMIT_CODES = {"10021", "10019"}
-GEOCODE_ENGINE_ERROR = "30001"  # 境外地名(巴黎、纽约……)会返回它,等同于查不到
+def _distance_text(meters: int) -> str:
+    return f"{meters / 1000:.1f} 公里" if meters >= 1000 else f"{meters} 米"
+
+
+def format_matrix(city: str, matrix: TravelMatrix) -> str:
+    lines = [
+        f"{city}里这几个地点两两之间的{MODE_LABEL[matrix.mode]}耗时(数据来源:{SOURCE_NAME}),"
+        "只用来判断顺路程度、安排先后顺序;条目的路程仍要用 get_route 查:"
+    ]
+    n = len(matrix.names)
+    for i in range(n):
+        parts = []
+        for j in range(n):
+            if i == j:
+                continue
+            minutes, meters = matrix.minutes[i][j], matrix.meters[i][j]
+            if minutes is None:
+                parts.append(f"{matrix.names[j]}(附近没有路,直线约 {_distance_text(meters or 0)})")
+            else:
+                parts.append(f"{matrix.names[j]} {minutes} 分钟/{_distance_text(meters or 0)}")
+        lines.append(f"- 从「{matrix.names[i]}」出发:" + ";".join(parts))
+    return "\n".join(lines)
+
+
+def _hours(minutes: int) -> str:
+    return f"{minutes // 60} 小时 {minutes % 60} 分钟" if minutes >= 60 else f"{minutes} 分钟"
+
+
+def format_intercity(origin: str, destination: str, options: list[IntercityOption]) -> str:
+    if not options:
+        return (
+            f"没有查到{origin}到{destination}的公共交通方案(数据来源:{SOURCE_NAME})。"
+            "可以用 web_search 查车次,或者请用户自己确认。"
+        )
+    lines = [
+        f"{origin}到{destination}的公共交通方案(数据来源:{SOURCE_NAME};车次和票价会变,"
+        "告诉用户时提醒以购票平台为准):"
+    ]
+    for n, option in enumerate(options, 1):
+        price = f",票价约 {option.price_yuan:g} 元" if option.price_yuan else ""
+        lines.append(f"方案{n}:全程约 {_hours(option.minutes)}{price}")
+        lines += [f"  - {leg}" for leg in option.legs]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------
+# 腾讯地图的返回码(WebService API 状态码说明)
+
+RATE_LIMIT_CODES = {"120"}  # 每秒请求量到上限:稍等重试
+QUOTA_CODES = {"121"}  # 每日调用量到上限
+# Key 无效、没开 WebService、功能没授权、签名/来源/IP 不对:都是部署配置问题,不是用户能处理的
+CONFIG_CODES = {"110", "111", "112", "113", "160", "161", "190", "199", "301", "311"}
+NO_RESULT_CODES = {"347", "387", "393"}  # 查询没有结果
+
+# 路线规划失败的原因(给模型和用户看得懂的话)
+ROUTE_FAILURES = {
+    "326": "两地距离太近,不需要专门的路线(步行即可)",
+    "374": "两地距离太近、坐标不合法或没有道路相连,没有查到可用的路线",
+    "373": "两地距离太远,这种出行方式规划不了",
+    "327": "起点附近没有公交站",
+    "344": "附近没有火车站",
+    "328": "两地之间没有可达的公交路线",
+    "329": "两地之间没有可达的火车路线",
+    "335": "这个城市暂不支持公交查询,可以改用打车或步行",
+    "377": "没有查到可用的驾车路线",
+    "378": "没有查到可用的步行路线",
+    "379": "没有查到可用的公交路线",
+    "384": "没有查到可用的骑行路线",
+}
+CITY_ADCODE = re.compile(r"\d{6}")
+TAIWAN_PREFIX = "71"  # 台湾:用另一套坐标系,按没有实时地图数据处理
+
+
+def sign(path: str, params: dict[str, object], secret_key: str) -> str:
+    """WebService 的签名校验:md5(路径 + "?" + 按参数名升序拼的原始参数 + SK),小写 32 位。
+
+    参数用原始值(不做 URL 编码);值里有 # % & 时,文档的方案二是先把这三个字符编码再算。
+    路径要和实际请求的一致(末尾有没有 / 都行,但必须一致)。"""
+
+    def raw(value: object) -> str:
+        return str(value).replace("%", "%25").replace("#", "%23").replace("&", "%26")
+
+    query = "&".join(f"{k}={raw(params[k])}" for k in sorted(params) if k != "sig")
+    return hashlib.md5(f"{path}?{query}{secret_key}".encode()).hexdigest()
 
 
 @dataclass
 class CityLocation:
-    location: str  # "经度,纬度"
+    location: str  # "纬度,经度",行政区的中心点
     adcode: str
-    address: str  # 实际解析到的地点,如 "四川省成都市"
-    level: str = "市"
+    address: str  # 全称,如 "成都市"
+    name: str = ""
+
+    @property
+    def is_province(self) -> bool:
+        return self.adcode[2:] == "0000"
+
+    @property
+    def is_district(self) -> bool:
+        """区县(不含省直辖县):搜索时限制在这个区县里,而不是整个市。"""
+        return self.adcode[4:] != "00" and self.adcode[2:4] != "90"
 
     @property
     def region_prefix(self) -> str:
         """区域内地点的 adcode 都以它开头:省/直辖市取前 2 位,市和区县取前 4 位(区县可查整个市)。"""
-        return self.adcode[:2] if self.level == "省" else self.adcode[:4]
+        return self.adcode[:2] if self.is_province else self.adcode[:4]
 
     def contains(self, adcode: object) -> bool:
         """地点的 adcode 是否在这个区域内。没有 adcode 时无法判断,按在区域内处理。"""
-        return not isinstance(adcode, str) or not adcode or adcode.startswith(self.region_prefix)
+        text = str(adcode) if adcode not in (None, "") else ""
+        return not text or text.startswith(self.region_prefix)
 
 
-class AmapProvider:
-    BASE = "https://restapi.amap.com"
+@dataclass
+class Located:
+    """一个解析好的地点:坐标,以及腾讯的 POI ID(有它时规划路线会走景区、园区的出入口)。"""
+
+    name: str
+    location: str  # "纬度,经度"
+    poi_id: str = ""
+
+
+def _latlng(obj: object) -> str:
+    if not isinstance(obj, dict) or obj.get("lat") is None or obj.get("lng") is None:
+        raise ValueError("缺少坐标")
+    return f"{obj['lat']},{obj['lng']}"
+
+
+def _adcode_of(item: dict) -> object:
+    info = item.get("ad_info")
+    return (info.get("adcode") if isinstance(info, dict) else None) or item.get("adcode")
+
+
+def _place(item: dict) -> Place:
+    address = item.get("address")
+    distance = item.get("_distance")
+    tel = item.get("tel")
+    return Place(
+        name=str(item.get("title", "")),
+        address=address if isinstance(address, str) else "",
+        category=str(item.get("category", "")),
+        location=_latlng(item.get("location")),
+        poi_id=str(item.get("id") or ""),
+        tel=tel if isinstance(tel, str) and tel.lower() != "null" else "",
+        distance_m=round(distance) if isinstance(distance, (int, float)) else None,
+    )
+
+
+def _is_poi(item: dict) -> bool:
+    """0 普通地点,1 公交站,2 地铁站 才是能去的地方;3 公交线路、4 行政区划不是。"""
+    return item.get("type") in (None, 0, 1, 2)
+
+
+class TencentMapProvider:
+    BASE = "https://apis.map.qq.com"
     MAX_ATTEMPTS = 3
 
     def __init__(
@@ -144,17 +422,19 @@ class AmapProvider:
         api_key: str,
         client: httpx.AsyncClient | None = None,
         retry_delay: float = 0.6,
-        min_interval: float = 0.35,
+        min_interval: float = 0.25,
+        secret_key: str | None = None,
     ) -> None:
         self._key = api_key
+        self._secret = secret_key or None  # 控制台里给这个 Key 开了「签名校验」才需要
         self._client = client or httpx.AsyncClient(timeout=10)
         self._retry_delay = retry_delay
-        # 个人 Key 的每秒额度很低,请求之间留出间隔,而不是撞上限流再重试
+        # 个人 Key 每秒并发只有 5,请求之间留出间隔,而不是撞上限流再重试
         self._min_interval = min_interval
         self._gate = asyncio.Lock()
         self._last_request = 0.0
         self._cities: dict[str, CityLocation] = {}  # 城市名 -> 定位,避免重复请求
-        self._places: dict[tuple[str, str], str] = {}  # (城市, 地点名) -> 坐标
+        self._places: dict[tuple[str, str], Located] = {}  # (城市 adcode, 地点名) -> 坐标
 
     async def _throttle(self) -> None:
         async with self._gate:
@@ -163,104 +443,328 @@ class AmapProvider:
                 await asyncio.sleep(wait)
             self._last_request = time.monotonic()
 
-    async def get(self, path: str, params: dict) -> dict:
-        """调用高德接口并返回 JSON。失败时记录原因(不含 key)并抛 MapError。"""
+    async def get(self, path: str, params: dict[str, object]) -> dict:
+        """调用腾讯接口并返回 JSON(status 为 0)。失败时记录原因(不含 key)并抛 MapError,
+        code 是腾讯的 status;网络问题 code 为 None。"""
+        full: dict[str, object] = {**params, "key": self._key}
+        if self._secret:
+            full["sig"] = sign(path, full, self._secret)
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
             await self._throttle()
             try:
-                response = await self._client.get(
-                    f"{self.BASE}{path}", params={**params, "key": self._key}
-                )
+                response = await self._client.get(f"{self.BASE}{path}", params=full)
                 response.raise_for_status()
                 data = response.json()
             except (httpx.HTTPError, ValueError) as e:
                 # 不带上原始异常文本:里面的 URL 含有 key
-                logger.warning("高德请求失败 %s:%s", path, describe_http_error(e))
+                logger.warning("腾讯地图请求失败 %s:%s", path, describe_http_error(e))
                 raise MapError("地图服务暂时不可用") from None
-            if data.get("status") == "1":
+            if not isinstance(data, dict):
+                raise MapError("地图服务返回了无法解析的数据")
+            status = str(data.get("status"))
+            if status == "0":
                 return data
-            code = str(data.get("infocode") or "")
-            logger.warning("高德返回错误 %s:%s(%s)", path, data.get("info"), code)
-            if code in RATE_LIMIT_CODES and attempt < self.MAX_ATTEMPTS:
-                await asyncio.sleep(self._retry_delay * attempt)
-                continue
-            raise MapError("地图服务返回错误,请稍后重试", code=code)
+            logger.warning("腾讯地图返回错误 %s:%s(%s)", path, data.get("message"), status)
+            if status in RATE_LIMIT_CODES:
+                if attempt < self.MAX_ATTEMPTS:
+                    await asyncio.sleep(self._retry_delay * attempt)
+                    continue
+                raise MapError("地图服务请求太频繁,请稍后重试", code=status)
+            if status in QUOTA_CODES:
+                raise MapError("地图服务今天的调用额度已用完", code=status)
+            if status in CONFIG_CODES:
+                raise MapError("地图服务没有配置好或没有开通这项功能", code=status)
+            raise MapError("地图服务返回错误,请稍后重试", code=status)
         raise AssertionError("unreachable")  # pragma: no cover
 
     async def locate_city(self, city: str) -> CityLocation:
-        """定位一个城市;不是中国大陆的城市(含境外同名的小地方)抛 NoCoverageError。"""
+        """定位一个城市(或省、区县);不是中国大陆的(含境外同名的小地方、台湾)抛 NoCoverageError。
+
+        用行政区划搜索:它只匹配行政区,不会像地址解析那样把「东京」解析成国内某个同名的村。
+        同名时的取舍见下面的 rank。"""
         if city in self._cities:
             return self._cities[city]
         try:
-            data = await self.get("/v3/geocode/geo", {"address": city})
+            data = await self.get("/ws/district/v1/search", {"keyword": city})
         except MapError as e:
-            if e.code == GEOCODE_ENGINE_ERROR:
+            if e.code in NO_RESULT_CODES:
                 raise NoCoverageError(city) from None
             raise
-        geocodes = data.get("geocodes") or []
-        first = geocodes[0] if geocodes else {}
-        adcode = first.get("adcode")
-        if first.get("level") not in CITY_LEVELS or not isinstance(adcode, str) or not adcode:
+        groups = data.get("result") or []
+        candidates = [
+            item
+            for group in groups
+            for item in (group if isinstance(group, list) else [group])
+            if isinstance(item, dict)
+            and CITY_ADCODE.fullmatch(str(item.get("id", "")))  # 6 位才是省市区县,更长的是乡镇街道
+            and city.strip() in {str(item.get("name", "")), str(item.get("fullname", ""))}
+            | {str(item.get("fullname", "")).rstrip("省市区县")}
+        ]
+        if not candidates:
             raise NoCoverageError(city)
+
+        def rank(item: dict) -> int:
+            # 同名时市优先(模型传来的 city 多半指城市:吉林 -> 吉林市),其次省,最后区县
+            # (西安 -> 西安市,而不是辽源的西安区)
+            code = str(item["id"])
+            return 1 if code[2:] == "0000" else 0 if code[4:] == "00" else 2
+
+        best = min(candidates, key=rank)
+        adcode = str(best["id"])
+        if adcode.startswith(TAIWAN_PREFIX):
+            raise NoCoverageError(city)
+        try:
+            location = _latlng(best.get("location"))
+        except ValueError:
+            raise NoCoverageError(city) from None
         located = CityLocation(
-            location=first["location"],
+            location=location,
             adcode=adcode,
-            address=first.get("formatted_address") or city,
-            level=first["level"],
+            address=str(best.get("fullname") or best.get("name") or city),
+            name=str(best.get("name") or city),
         )
         self._cities[city] = located
         return located
 
-    async def _locate_place(self, city: CityLocation, name: str) -> str:
-        """返回城市内某个地点(景点、地标)的坐标;解析到别的区域的同名地点视为找不到。"""
+    async def _locate_place(self, city: CityLocation, name: str) -> Located:
+        """返回城市内某个地点(景点、地标)的坐标和 POI ID;解析到别的区域的同名地点视为找不到。
+
+        先用关键词提示(额度大,专门解析地名),不行再用地址解析(要求可信度不低)。"""
         key = (city.adcode, name)
         if key in self._places:
             return self._places[key]
-        data = await self.get("/v3/geocode/geo", {"address": name, "city": city.adcode})
-        geocodes = data.get("geocodes") or []
-        if not geocodes or not city.contains(geocodes[0].get("adcode")):
+        found: Located | None = None
+        try:
+            data = await self.get(
+                "/ws/place/v1/suggestion",
+                {"keyword": name, "region": city.adcode, "region_fix": 1, "page_index": 1, "page_size": 5},
+            )
+            for item in data.get("data") or []:
+                if isinstance(item, dict) and _is_poi(item) and city.contains(_adcode_of(item)):
+                    try:
+                        found = Located(name, _latlng(item.get("location")), str(item.get("id") or ""))
+                    except ValueError:
+                        continue
+                    break
+        except MapError as e:
+            # 没结果,或者这个接口的额度用完、没有授权:换地址解析(它的额度是单独计的)再试一次
+            if e.code not in NO_RESULT_CODES | QUOTA_CODES | {"113"}:
+                raise
+        if found is None:
+            found = await self._geocode(city, name)
+        self._places[key] = found
+        return found
+
+    async def _geocode(self, city: CityLocation, name: str) -> Located:
+        try:
+            data = await self.get("/ws/geocoder/v1/", {"address": f"{city.address}{name}"})
+        except MapError as e:
+            if e.code in NO_RESULT_CODES or e.code in {"300", "306", "310", "320", "330", "348", "395"}:
+                raise MapError(f"找不到地点「{name}」") from None
+            raise
+        result = data.get("result") or {}
+        reliability = result.get("reliability")
+        in_city = city.contains((result.get("ad_info") or {}).get("adcode"))
+        try:
+            location = _latlng(result.get("location"))
+        except ValueError:
+            raise MapError(f"找不到地点「{name}」") from None
+        # 可信度 1~10,不到 7 说明地址没解析准;解析到别的区域的同名地点也不要
+        if not in_city or not isinstance(reliability, (int, float)) or reliability < 7:
             raise MapError(f"找不到地点「{name}」")
-        self._places[key] = geocodes[0]["location"]
-        return geocodes[0]["location"]
+        return Located(name, location)
 
     async def search_places(self, city: str, keyword: str) -> list[Place]:
         located = await self.locate_city(city)
-        data = await self.get(
-            "/v5/place/text",
-            {"keywords": keyword, "region": city, "city_limit": "true", "page_size": 8},
-        )
-        pois = data.get("pois") or []
-        # 高德没有台湾等地区的兴趣点数据,会悄悄回退成别处的结果(搜台北返回北京的故宫),
-        # 只保留真正在所查区域内的;全都不在,说明这个区域没有地图数据
-        inside = [p for p in pois if located.contains(p.get("adcode"))]
+        # auto_extend:区县限制在区县内(2),其余只在本地区内(0);默认的 1 会在没结果时扩大到别的城市。
+        # 给了中心点,「酒店」「超市」这类泛词会优先就近
+        extend = "2" if located.is_district else "0"
+        near = "" if located.is_province else f",{located.location}"
+        try:
+            data = await self.get(
+                "/ws/place/v1/search",
+                {
+                    "keyword": keyword,
+                    "boundary": f"region({located.adcode},{extend}{near})",
+                    "page_size": 10,
+                    "page_index": 1,
+                },
+            )
+        except MapError as e:
+            if e.code in NO_RESULT_CODES:
+                return []
+            raise
+        pois = [p for p in data.get("data") or [] if isinstance(p, dict) and _is_poi(p)]
+        # 防御:只保留真正在所查区域内的;全都不在,说明这个区域没有地图数据
+        inside = [p for p in pois if located.contains(_adcode_of(p))]
         if pois and not inside:
             raise NoCoverageError(city)
-        return [
-            Place(
-                name=p.get("name", ""),
-                address=p.get("address") if isinstance(p.get("address"), str) else "",
-                category=str(p.get("type", "")).split(";")[0],
-                location=p.get("location", ""),
+        return self._places_from(inside)
+
+    @staticmethod
+    def _places_from(items: list[dict]) -> list[Place]:
+        places: list[Place] = []
+        for item in items:
+            try:
+                places.append(_place(item))
+            except ValueError:
+                continue  # 没有坐标的条目没法用
+        return places
+
+    async def search_nearby(self, city: str, place: str, keyword: str, radius: int) -> Nearby:
+        located = await self.locate_city(city)
+        center = await self._locate_place(located, place)
+        radius = max(10, min(radius, NEARBY_MAX_RADIUS))
+        try:
+            data = await self.get(
+                "/ws/place/v1/search",
+                {
+                    "keyword": keyword,
+                    # 最后的 0 是不自动扩大范围:默认会一路扩到全城,结果就不是「周边」了
+                    "boundary": f"nearby({center.location},{radius},0)",
+                    "orderby": "_distance",
+                    "page_size": 10,
+                    "page_index": 1,
+                },
             )
-            for p in inside
-        ]
+        except MapError as e:
+            if e.code in NO_RESULT_CODES:
+                return Nearby(center.name, [])
+            raise
+        items = [p for p in data.get("data") or [] if isinstance(p, dict) and _is_poi(p)]
+        return Nearby(center.name, self._places_from(items))
 
     async def route(self, city: str, origin: str, destination: str, mode: Mode) -> Route:
         located = await self.locate_city(city)  # 先确认城市在覆盖范围内
         o = await self._locate_place(located, origin)
         d = await self._locate_place(located, destination)
-        params = {"origin": o, "destination": d}
+        return await self._route_between(o, d, mode)
+
+    async def _route_between(self, o: Located, d: Located, mode: Mode) -> Route:
+        params: dict[str, object] = {"from": o.location, "to": d.location}
+        # 景区、园区的 POI ID 能让路线走到出入口,而不是区域中心点
+        if o.poi_id:
+            params["from_poi"] = o.poi_id
+        if d.poi_id:
+            params["to_poi"] = d.poi_id
+        if mode == "driving":
+            params["no_step"] = 1  # 只要耗时和距离,不要逐段的路线引导
+        if mode == "transit":
+            params["price_unit"] = 1  # 价格统一成「分」(默认遇到火车是元、否则是分)
         try:
-            if mode == "transit":
-                data = await self.get("/v3/direction/transit/integrated", {**params, "city": city})
-                best = data["route"]["transits"][0]
-            else:
-                data = await self.get(f"/v3/direction/{mode}", params)
-                best = data["route"]["paths"][0]
+            data = await self.get(f"/ws/direction/v1/{mode}/", params)
+        except MapError as e:
+            if e.code in ROUTE_FAILURES or e.code in NO_RESULT_CODES:
+                raise MapError(ROUTE_FAILURES.get(e.code or "", "没有查到可用的路线"), code=e.code) from None
+            raise
+        return self._parse_route(data, mode)
+
+    @staticmethod
+    def _parse_route(data: dict, mode: Mode) -> Route:
+        try:
+            best = data["result"]["routes"][0]
+            toll = best.get("toll") if mode == "driving" else None
+            price = best.get("price") if mode == "transit" else None
             return Route(
                 mode=mode,
-                minutes=round(int(best["duration"]) / 60),
-                distance_m=int(best["distance"]),
+                minutes=round(float(best["duration"])),  # 路线规划的 duration 是分钟
+                distance_m=round(float(best["distance"])),
+                toll_yuan=float(toll) if isinstance(toll, (int, float)) and toll > 0 else None,
+                fare_yuan=price / 100 if isinstance(price, (int, float)) and price > 0 else None,  # 单位:分
             )
         except (KeyError, IndexError, TypeError, ValueError):
             raise MapError("没有查到可用的路线") from None
+
+    async def travel_matrix(self, city: str, places: list[str], mode: MatrixMode) -> TravelMatrix:
+        names = list(dict.fromkeys(p.strip() for p in places if p and p.strip()))  # 去掉空的和重复的
+        if len(names) < 2:
+            raise ValueError("至少要给出两个不同的地点")
+        if len(names) > MATRIX_MAX_PLACES:
+            raise ValueError(f"最多一次查 {MATRIX_MAX_PLACES} 个地点,请分批或精简")
+        if mode not in MATRIX_MODES:
+            raise ValueError(f"距离矩阵不支持出行方式 {mode},可选:{'、'.join(MATRIX_MODES)}")
+        located = await self.locate_city(city)
+        points = [await self._locate_place(located, name) for name in names]
+        coords = ";".join(p.location for p in points)
+        try:
+            data = await self.get(
+                "/ws/distance/v1/matrix", {"mode": mode, "from": coords, "to": coords}
+            )
+        except MapError as e:
+            if e.code in {"333", "396", "397"}:
+                raise MapError("有的地点附近没有道路,算不出路面距离") from None
+            raise
+        return self._parse_matrix(data, mode, names)
+
+    @staticmethod
+    def _parse_matrix(data: dict, mode: MatrixMode, names: list[str]) -> TravelMatrix:
+        try:
+            rows = data["result"]["rows"]
+            minutes: list[list[int | None]] = []
+            meters: list[list[int | None]] = []
+            for i in range(len(names)):
+                m_row: list[int | None] = []
+                d_row: list[int | None] = []
+                for j in range(len(names)):
+                    element = rows[i]["elements"][j]
+                    distance = element.get("distance")
+                    duration = element.get("duration")  # 距离矩阵的 duration 是秒
+                    d_row.append(round(distance) if isinstance(distance, (int, float)) else None)
+                    # status 为 4 是附近没有路:distance 是直线距离,没有 duration
+                    ok = not element.get("status") and isinstance(duration, (int, float))
+                    m_row.append(round(duration / 60) if ok else None)
+                minutes.append(m_row)
+                meters.append(d_row)
+            return TravelMatrix(mode, names, minutes, meters)
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise MapError("没有查到这些地点之间的路程") from None
+
+    async def intercity(self, origin_city: str, destination_city: str) -> list[IntercityOption]:
+        a = await self.locate_city(origin_city)
+        b = await self.locate_city(destination_city)
+        try:
+            data = await self.get(
+                "/ws/direction/v1/transit/",
+                {"from": a.location, "to": b.location, "price_unit": 1, "policy": "RECOMMEND"},
+            )
+        except MapError as e:
+            if e.code in ROUTE_FAILURES or e.code in NO_RESULT_CODES:
+                return []  # 查不到:由调用方告诉模型换个办法(联网查车次)
+            raise
+        options: list[IntercityOption] = []
+        for route in (data.get("result") or {}).get("routes") or []:
+            try:
+                options.append(self._parse_intercity(route))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue  # 个别方案的数据不完整,跳过它,不影响别的方案
+            if len(options) == 3:
+                break
+        return options
+
+    @staticmethod
+    def _parse_intercity(route: dict) -> IntercityOption:
+        legs: list[str] = []
+        for step in route.get("steps") or []:
+            if step.get("mode") == "WALKING":
+                meters = round(step.get("distance") or 0)
+                if meters >= 300:  # 站内换乘的几十米不值得一提
+                    legs.append(f"步行约 {_distance_text(meters)}")
+                continue
+            line = (step.get("lines") or [{}])[0]
+            vehicle = {"RAIL": "火车", "SUBWAY": "地铁", "BUS": "公交"}.get(str(line.get("vehicle")), "公共交通")
+            title = str(line.get("title") or "")
+            frm = (line.get("geton") or {}).get("title") or "?"
+            to = (line.get("getoff") or {}).get("title") or "?"
+            when = ""
+            if line.get("departure_time") and line.get("arrival_time"):
+                days = line.get("days_count") or 1
+                arrive = f"{line['arrival_time']}" + (f"(+{days - 1} 天)" if days > 1 else "")
+                when = f" {line['departure_time']}→{arrive}"
+            legs.append(f"{vehicle} {title} {frm}→{to}{when}".replace("  ", " "))
+        price = route.get("price")
+        return IntercityOption(
+            minutes=round(float(route["duration"])),
+            distance_m=round(float(route["distance"])),
+            price_yuan=price / 100 if isinstance(price, (int, float)) and price > 0 else None,
+            legs=legs,
+        )
