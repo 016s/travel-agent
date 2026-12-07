@@ -102,6 +102,17 @@ graph TD;
 - 工具的执行逻辑在 `app/tools.py`;提交行程时,每天的天气和路程耗时由服务端按本轮查到的数据填写或校验,不信任模型转抄。
 - 会话历史仍由前端每轮完整发送、由 `ConversationStore` 保存,没有用 LangGraph 的 checkpointer。取舍见 [ADR-0002](docs/adr/0002-langgraph-agent-runtime.md)。
 
+#### 用 LangGraph Studio 可视化调试
+
+仓库根目录的 `langgraph.json` 把图交给 [LangGraph Studio](https://langchain-ai.github.io/langgraph/concepts/langgraph_studio/):可以看图的结构、单步执行、查看每个节点前后的状态。
+
+```bash
+pip install "langgraph-cli[inmem]"   # 已记在 backend/environment.yml 里,用 conda env update 也行
+langgraph dev                        # 在仓库根目录运行,地址 http://127.0.0.1:2024
+```
+
+入口是 `backend/studio.py`:它按 `backend/.env` 造出模型、地图、天气、联网搜索(和聊天接口用的是同一批,额度也是同一份),所以 Studio 里的每一次运行都会真的调用模型和地图接口。和线上聊天不同的是:没有偏好笔记(它属于某个保存的会话);输入是图的状态(`messages`、`itinerary`、`sync`、`changes` 等),不是聊天接口的请求体。LangSmith 追踪在 `langgraph.json` 里显式关闭,对话内容不会发往第三方。`langgraph dev` 运行时产生的本地数据在 `.langgraph_api/`,已被 git 忽略。
+
 ## 前端
 
 ```bash

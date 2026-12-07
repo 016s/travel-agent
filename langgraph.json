@@ -1,0 +1,10 @@
+{
+  "dependencies": ["./backend"],
+  "graphs": {
+    "travel_agent": "./backend/studio.py:graph"
+  },
+  "env": {
+    "LANGSMITH_TRACING": "false"
+  },
+  "python_version": "3.12"
+}

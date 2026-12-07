@@ -21,7 +21,7 @@
 
 import json
 import operator
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Any, TypedDict
@@ -36,6 +36,8 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_core.runnables import RunnableConfig
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.runtime import Runtime
@@ -536,13 +538,30 @@ def _after_tools(state: AgentState) -> str:
     return "model" if state["rounds"] < MAX_TOOL_ROUNDS else END
 
 
-def build_graph():
-    graph = StateGraph(AgentState, context_schema=AgentContext)
-    graph.add_node("model", call_model)
-    graph.add_node("tools", run_tools)
-    graph.add_node("sync", sync_changes)
+def build_graph(context_factory: Callable[[], AgentContext] | None = None):
+    """编译 agent 图。
+
+    平时(context_factory 为空):依赖由调用方在每次运行时通过 context= 传入,见 run_agent。
+    LangGraph Studio 用的是另一种:调试界面只能传 JSON,造不出模型、地图这类对象,所以给一个
+    context_factory,每个节点执行时现造一份上下文(见 backend/studio.py)。图的结构只有这一份。
+    """
+
+    def node(fn):
+        if context_factory is None:
+            return fn
+
+        async def with_context(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+            return await fn(state, Runtime(context=context_factory(), stream_writer=get_stream_writer()))
+
+        with_context.__name__ = fn.__name__
+        return with_context
+
+    graph = StateGraph(AgentState, context_schema=None if context_factory else AgentContext)
+    graph.add_node("model", node(call_model))
+    graph.add_node("tools", node(run_tools))
+    graph.add_node("sync", node(sync_changes))
     graph.add_conditional_edges(START, _route_start, ["model", "sync"])
-    graph.add_node("refresh", prepare_refresh)
+    graph.add_node("refresh", node(prepare_refresh))
     graph.add_conditional_edges("sync", _after_sync, ["refresh", END])
     graph.add_edge("refresh", "model")
     graph.add_conditional_edges("model", _after_model, ["tools", END])

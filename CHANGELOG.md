@@ -8,6 +8,7 @@
 
 - 新增三个地图工具:`search_nearby`(某个地点 1 公里内的餐厅、酒店、厕所等,带距离)、`get_travel_matrix`(一次查最多 6 个地点两两之间的耗时,用来排一天的顺序;个人 Key 并发只有 5 对,会自动分批)、`get_intercity_route`(两个城市之间的火车等公共交通:车次、发到时间、票价)。`get_route` 增加骑行;驾车带高速过路费,公交带预估票价。
 - 天气会提示此刻的气象预警(暴雨、大雾、高温等)。
+- 支持用 LangGraph Studio 可视化调试 agent 图:仓库根目录新增 `langgraph.json`,入口是 `backend/studio.py`(自己按 `backend/.env` 造模型、地图等依赖;没有偏好笔记)。运行 `langgraph dev` 前需要 `pip install "langgraph-cli[inmem]"`。LangSmith 追踪显式关闭。
 
 ### 变更
 
