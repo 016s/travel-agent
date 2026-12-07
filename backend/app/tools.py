@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ValidationError
 
@@ -37,11 +38,14 @@ from .maps import (
     format_route,
 )
 from .websearch import (
+    FETCH_PAGE_TOOL,
     WEB_SEARCH_TOOL,
     SearchError,
     SearchResult,
     WebSearch,
+    format_page,
     format_results,
+    is_official,
     search_official_first,
 )
 from .weather import (
@@ -108,6 +112,20 @@ def external_tool(
             fetch=lambda: _fetch_web(web_search, query, facts),
             on_failure="这次没能查证,相关的开放时间、门票、闭馆信息在条目的 facts 里写「未确认」,不要凭印象填。",
         )
+    if name == FETCH_PAGE_TOOL.name and web_search is not None:
+        url = str(args.get("url") or "").strip()
+        try:
+            start = int(args.get("start") or 0)
+        except (TypeError, ValueError):
+            start = 0
+        host = urlparse(url).hostname or url[:30]
+        return ExternalTool(
+            name=name,
+            label=f"正在读取网页:{host}",
+            subject="网页原文",
+            fetch=lambda: _fetch_page(web_search, url, start, facts),
+            on_failure="读不到原文时,以搜索结果的摘要为准;摘要不足以确认的信息,在条目的 facts 里写「未确认」。",
+        )
     if name == GET_WEATHER_TOOL.name and weather is not None:
         return ExternalTool(
             name=name,
@@ -160,10 +178,31 @@ async def _fetch_weather(
 async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts) -> str:
     if not query:
         raise ValueError("搜索词不能为空")
-    results = await search_official_first(web_search, query)
+    shown = query[:80]
+    try:
+        results = await search_official_first(web_search, query)
+    except SearchError as e:
+        # 记下失败的搜索词和原因类型(不含密钥),方便之后看哪类查询经常失败
+        logger.info("联网搜索失败 查询=%r 原因=%s", shown, e.kind)
+        raise
+    logger.info(
+        "联网搜索 查询=%r 结果 %d 条 官方 %d 条 最高相关度 %.1f",
+        shown,
+        len(results),
+        sum(is_official(r.url) for r in results),
+        max((r.relevance for r in results), default=0.0),
+    )
     for r in results:
         facts.sources[r.url] = r  # 记下本轮搜到过的链接,提交行程时只认这些
     return format_results(query, results)
+
+
+async def _fetch_page(web_search: WebSearch, url: str, start: int, facts: TurnFacts) -> str:
+    # 只读本轮 web_search 返回过的链接:来源校验也只认这些,不让模型借抓取工具去任意网址
+    if url not in facts.sources:
+        raise ValueError("只能读本轮 web_search 搜到过的链接,请先用 web_search 搜,再读结果里的链接")
+    page = await web_search.fetch(url)
+    return format_page(page, url, start)
 
 
 async def _fetch_places(maps: MapProvider, city: str, keyword: str) -> str:

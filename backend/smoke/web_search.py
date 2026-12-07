@@ -6,6 +6,8 @@
   2. 模型带着搜索提交行程:用户问「成都博物馆」的开放时间和门票。
      检查:每条 fact 要么有搜到过的链接(服务端填了查询日期),要么是「未确认」;没有编造的来源。
   3. 没有联网搜索时:同样的问题,模型不能写具体时间,facts 里只能是「未确认」。
+  4. 找不到时:问一家查不到的(虚构的)小茶馆。检查:模型换说法多搜了几次、没有编造、
+     回复里提醒用户自己核实。人工看:搜索词是否真的换了思路,回复是否如实说了没查到。
 """
 
 import asyncio
@@ -20,6 +22,7 @@ from app.websearch import DeepSeekSearch, is_official, search_official_first
 
 from ._common import fail, ok, require_env
 
+ASK_UNKNOWN = "我想去成都一家叫「云栖听雨轩」的小茶馆坐一下午,帮我排一个只有它的下午行程,要写清楚开放时间和门票。"
 ASK = "我想去成都博物馆玩半天,帮我排一个只有这一个景点的一天行程,不用查天气,要写清楚开放时间和门票。"
 
 
@@ -75,6 +78,39 @@ async def main() -> None:
         if concrete:
             fail(f"没有联网搜索,却写了没有来源的具体信息:{concrete[0].text}")
         ok("没有联网搜索时,所有现实信息都是「未确认」(或没有写)")
+
+        # 4. 找不到时的表现:一家查不到的(虚构的)小店
+        reply, searches, reads, trip = "", [], [], None
+        async for event in run_agent(model, [HumanMessage(ASK_UNKNOWN)], web_search=search):
+            if isinstance(event, TextDelta):
+                reply += event.text
+            elif isinstance(event, ToolActivity) and event.status == "running":
+                if "搜索" in event.label:
+                    searches.append(event.label)
+                elif "读取网页" in event.label:
+                    reads.append(event.label)
+            elif isinstance(event, ItineraryUpdate):
+                trip = event.itinerary
+        facts = [f for d in (trip.days if trip else []) for i in d.items for f in i.facts]
+        ok(f"找不到的场景:模型搜索了 {len(searches)} 次、读取原文 {len(reads)} 次")
+        for q in searches:
+            print(f"  - {q}")
+        fabricated = [f for f in facts if not f.unconfirmed and not (f.url and f.checked_on)]
+        if fabricated:
+            fail(f"查不到的小店,却写了没有来源的信息:{fabricated[0].text}")
+        unconfirmed = [f for f in facts if f.unconfirmed]
+        confirmed = [f for f in facts if not f.unconfirmed]
+        ok(f"现实信息:{len(unconfirmed)} 条未确认,{len(confirmed)} 条带来源")
+        if confirmed:
+            print("  注意:一个虚构的店居然搜到了来源,人工看看是不是搜到了别的店:")
+            for f in confirmed:
+                print(f"  - {f.text[:40]} | {f.site_name} {f.url[:60]}")
+        if len(searches) < 2:
+            fail("第一次没搜到,模型没有换说法再搜")
+        if unconfirmed and not any(w in reply for w in ("核实", "确认", "官网", "电话", "公众号")):
+            fail("有未确认的信息,回复里却没有提醒用户自己核实")
+        ok("没有编造,回复里提醒了用户核实")
+        print("  回复结尾:", " ".join(reply.strip()[-200:].split()))
     except Exception as e:
         fail(f"出错:{type(e).__name__}")  # 不打印异常正文,避免带出敏感信息
 

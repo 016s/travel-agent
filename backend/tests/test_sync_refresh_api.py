@@ -266,7 +266,7 @@ def test_during_a_route_refresh_the_prompt_does_not_mention_web_search_and_a_str
 
     refresh_prompt = fake.calls[1][0].content  # 刷新那一轮的系统提示
     assert "web_search" not in refresh_prompt and "联网搜索当前不可用" not in refresh_prompt
-    assert "web_search" not in fake.tools_offered[1]
+    assert "web_search" not in fake.tools_offered[1] and "fetch_page" not in fake.tools_offered[1]
     assert searched == []  # 模型硬调了也没有真的去搜
     stray_result = [m.content for m in fake.calls[2] if getattr(m, "name", None) == "web_search"]
     assert stray_result and "只更新路程" in stray_result[-1]
