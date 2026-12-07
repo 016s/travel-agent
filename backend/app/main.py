@@ -27,6 +27,7 @@ from .llm import (
 )
 from .maps import AmapProvider, MapProvider
 from .notes import NoteBook, NoteSaved
+from .pdf_export import itinerary_to_pdf
 from .sync import describe_changes
 from .websearch import DeepSeekSearch, WebSearch
 from .httpdiag import redact
@@ -56,6 +57,12 @@ app.add_middleware(
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/export/pdf")
+def export_pdf(itinerary: Itinerary) -> Response:
+    """把面板上的行程排成 PDF 返回。行程由前端直接传来(面板上可能有还没保存的改动),这里不读库。"""
+    return Response(itinerary_to_pdf(itinerary), media_type="application/pdf")
 
 
 _model: BaseChatModel | None = None

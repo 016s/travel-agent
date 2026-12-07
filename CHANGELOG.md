@@ -2,7 +2,13 @@
 
 ## 未发布
 
+### 功能
+
+- 导出 PDF(#20):封面、每天一页、时段分组;标「待更新」的条目写「未核对」,没有来源的现实信息写「未确认」;偏好笔记和画像不导出。由后端 `POST /api/export/pdf` 用 reportlab 生成,中文字体(Noto Sans SC 子集,OFL 许可)嵌在文件里。图片和路线地图的位置已留好,后续工单加入。
+
 ### 变更
+
+- 面板头部的「复制 Markdown」「下载 Markdown」合并成一个「导出」按钮,鼠标放上去展开「导出 PDF」「下载 Markdown」两项;不再提供复制到剪贴板。
 
 - 模型层改用 LangChain 的 `ChatDeepSeek`(取代 1.0.0 里基于 httpx 的自写聊天模型),只接 DeepSeek,见 ADR-0004。
 - `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 三个环境变量全部必填、没有默认值,缺哪个会一次性列出。1.0.0 里「默认 DeepSeek(`deepseek-flash`)」的说法不再成立。`scripts/setup-keys.sh` 只会写入 `LLM_API_KEY`,另外两个要手动写进 `backend/.env`。

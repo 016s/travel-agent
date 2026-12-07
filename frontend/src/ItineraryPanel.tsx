@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 
-import { copyItineraryMarkdown, downloadItineraryMarkdown } from './exportActions'
+import { downloadItineraryMarkdown, downloadItineraryPdf } from './exportActions'
 import { FORECAST_WINDOW_DAYS, PERIODS, PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
 import type { Fact, Itinerary, ItineraryItem, Period } from './itinerary'
 import { addItem, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
@@ -273,7 +273,7 @@ export default function ItineraryPanel({
 }) {
   const [editing, setEditing] = useState<ItemRef | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   // 行程被换掉(撤销、助手推来新行程)后,正在编辑的下标可能已经指向别的条目
   const [seen, setSeen] = useState(itinerary)
   if (seen !== itinerary) {
@@ -281,14 +281,14 @@ export default function ItineraryPanel({
     setEditing(null)
   }
 
-  async function copyMarkdown(it: Itinerary) {
+  async function exportPdf(it: Itinerary) {
+    setExportingPdf(true)
     try {
-      await copyItineraryMarkdown(it)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      // 剪贴板不可用:用户还可以用"下载"
-      window.alert('复制失败,请改用「下载 Markdown」')
+      await downloadItineraryPdf(it)
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : '导出 PDF 失败')
+    } finally {
+      setExportingPdf(false)
     }
   }
 
@@ -378,22 +378,30 @@ export default function ItineraryPanel({
           >
             同步
           </button>
-          <button
-            type="button"
-            className="btn btn-tool"
-            title="把当前行程复制为 Markdown"
-            onClick={() => copyMarkdown(itinerary)}
-          >
-            {copied ? '已复制' : '复制 Markdown'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-tool"
-            title="把当前行程下载为 Markdown 文件"
-            onClick={() => downloadItineraryMarkdown(itinerary)}
-          >
-            下载 Markdown
-          </button>
+          {/* 导出:鼠标放上去(或键盘聚焦)时展开两个选项,平时只占一个按钮的位置 */}
+          <span className="export-menu">
+            <button type="button" className="btn btn-tool" aria-haspopup="menu" disabled={exportingPdf}>
+              {exportingPdf ? '导出中…' : '导出'}
+            </button>
+            <span className="export-options" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                title="把当前行程下载为 PDF 文件"
+                onClick={() => exportPdf(itinerary)}
+              >
+                导出 PDF
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                title="把当前行程下载为 Markdown 文件"
+                onClick={() => downloadItineraryMarkdown(itinerary)}
+              >
+                下载 Markdown
+              </button>
+            </span>
+          </span>
           {itinerary.days.length > 0 ? `${itinerary.days.length} 天` : '草稿中'}
         </span>
       </header>

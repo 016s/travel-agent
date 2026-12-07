@@ -329,3 +329,41 @@ test('没有联网查证过的条目标「未查证」;查证过的、用户自�
   expect(unchecked[0].closest('li')).toHaveAttribute('data-place', '没查过的')
   expect(unchecked[0]).toHaveAttribute('title', expect.stringContaining('出行前请自行确认'))
 })
+
+test('导出是一个按钮,里面有导出 PDF 和下载 Markdown 两个选项,没有复制 Markdown', () => {
+  render(<ItineraryPanel itinerary={itinerary} />)
+  expect(screen.getByRole('button', { name: '导出' })).toBeInTheDocument()
+  const menu = screen.getByRole('menu')
+  expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['导出 PDF', '下载 Markdown'])
+  expect(screen.queryByText(/复制/)).not.toBeInTheDocument()
+})
+
+test('导出 PDF:把面板上的行程发给后端,下载返回的文件', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(new Blob(['%PDF-1.4']), { status: 200 }))
+  vi.stubGlobal('fetch', fetchMock)
+  URL.createObjectURL = vi.fn(() => 'blob:x')
+  URL.revokeObjectURL = vi.fn()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  render(<ItineraryPanel itinerary={itinerary} />)
+
+  await userEvent.click(screen.getByRole('menuitem', { name: '导出 PDF' }))
+
+  await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+  const [url, init] = fetchMock.mock.calls[0]
+  expect(url).toMatch(/\/api\/export\/pdf$/)
+  expect(JSON.parse(init.body).destination).toBe('成都')
+  vi.unstubAllGlobals()
+  click.mockRestore()
+})
+
+test('导出 PDF 失败时提示用户', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x', { status: 500 })))
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+  render(<ItineraryPanel itinerary={itinerary} />)
+
+  await userEvent.click(screen.getByRole('menuitem', { name: '导出 PDF' }))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('导出 PDF 失败(HTTP 500)'))
+  vi.unstubAllGlobals()
+  alert.mockRestore()
+})

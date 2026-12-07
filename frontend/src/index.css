@@ -1237,6 +1237,50 @@ button {
   font-size: 11px;
 }
 
+/* 导出:一个按钮,鼠标放上去或键盘聚焦时在下方展开两个选项(选项紧贴按钮,指针移过去不会中断悬停) */
+.export-menu {
+  position: relative;
+  display: inline-block;
+}
+
+.export-options {
+  position: absolute;
+  top: 100%;
+  right: 10px;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  min-width: 112px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.export-menu:hover .export-options,
+.export-menu:focus-within .export-options {
+  display: flex;
+}
+
+.export-options button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-options button:hover,
+.export-options button:focus-visible {
+  background: var(--line);
+}
+
 .item-actions {
   display: flex;
   gap: 8px;
