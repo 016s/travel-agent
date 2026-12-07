@@ -52,6 +52,10 @@ class NoCoverageError(MapError):
     """目的地没有地图数据:境外,或境内但没有数据的地方(如台湾)。"""
 
 
+class AreaTooBroadError(MapError):
+    """查询范围太大,换成更具体的地方就能查(如省)。消息直接告诉模型怎么改,不当成「没有数据」。"""
+
+
 @dataclass
 class Place:
     name: str
@@ -331,6 +335,8 @@ ROUTE_FAILURES = {
 }
 CITY_ADCODE = re.compile(r"\d{6}")
 TAIWAN_PREFIX = "71"  # 台湾:用另一套坐标系,按没有实时地图数据处理
+# 直辖市和港澳:行政区划代码和省一样(110000),但能像城市一样搜索;普通的省不行(真实接口返回 0 个结果)
+CITY_LIKE_PROVINCES = {"11", "12", "31", "50", "81", "82"}
 
 
 def sign(path: str, params: dict[str, object], secret_key: str) -> str:
@@ -356,6 +362,11 @@ class CityLocation:
     @property
     def is_province(self) -> bool:
         return self.adcode[2:] == "0000"
+
+    @property
+    def is_broad(self) -> bool:
+        """普通的省:地点搜索不支持省级范围(接口什么都不返回),要换成省内的城市。"""
+        return self.is_province and self.adcode[:2] not in CITY_LIKE_PROVINCES
 
     @property
     def is_district(self) -> bool:
@@ -576,6 +587,11 @@ class TencentMapProvider:
 
     async def search_places(self, city: str, keyword: str) -> list[Place]:
         located = await self.locate_city(city)
+        if located.is_broad:
+            raise AreaTooBroadError(
+                f"「{city}」是省级区域,地图搜索只能在城市里进行。请改成省内要去的具体城市"
+                "(例如省会或景点所在的城市)再搜索,不要说成没有数据"
+            )
         # auto_extend:区县限制在区县内(2),其余只在本地区内(0);默认的 1 会在没结果时扩大到别的城市。
         # 给了中心点,「酒店」「超市」这类泛词会优先就近
         extend = "2" if located.is_district else "0"
@@ -756,10 +772,12 @@ class TencentMapProvider:
             frm = (line.get("geton") or {}).get("title") or "?"
             to = (line.get("getoff") or {}).get("title") or "?"
             when = ""
-            if line.get("departure_time") and line.get("arrival_time"):
-                days = line.get("days_count") or 1
-                arrive = f"{line['arrival_time']}" + (f"(+{days - 1} 天)" if days > 1 else "")
-                when = f" {line['departure_time']}→{arrive}"
+            # 到达时间的字段名:文档写 arrival_time,真实返回是 arrive_time,两个都认。
+            # days_count 文档和真实取值对不上(同日到达时真实返回 0),所以跨夜靠比较发到时间判断
+            depart = str(line.get("departure_time") or "")
+            arrive = str(line.get("arrival_time") or line.get("arrive_time") or "")
+            if depart and arrive:
+                when = f" {depart}→{arrive}" + ("(次日)" if arrive < depart else "")
             legs.append(f"{vehicle} {title} {frm}→{to}{when}".replace("  ", " "))
         price = route.get("price")
         return IntercityOption(

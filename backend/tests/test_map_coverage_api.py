@@ -80,11 +80,10 @@ def test_an_overseas_name_is_not_given_a_domestic_places_weather():
         ("北京", city("110000", "北京", "北京市", 39.9, 116.4), 110105),
         ("成都", city("510100", "成都", "成都市", 30.57, 104.06), 510105),
         ("都江堰", city("510181", "都江堰", "都江堰市", 31.0, 103.6), 510181),
-        ("四川", city("510000", "四川", "四川省", 30.6, 102.7), 510105),
         ("香港", city("810000", "香港", "香港特别行政区", 22.3, 114.2), 810005),
     ],
 )
-def test_mainland_hong_kong_province_city_and_county_names_are_covered(name, found, poi_adcode):
+def test_mainland_municipality_hong_kong_city_and_county_names_are_covered(name, found, poi_adcode):
     body = {**POIS, "data": [poi("某景点", 30.6, 104.0, ad_info={"adcode": poi_adcode})]}
     provider, _ = tencent_map({"/ws/district/v1/search": district_search(found), "/ws/place/v1/search": body})
 
@@ -250,13 +249,17 @@ def test_a_district_search_is_limited_to_that_district_not_the_whole_city():
     assert boundary.startswith("region(510181,2,")  # 2:限制在当前区县,不自动扩大
 
 
-def test_a_province_search_does_not_pass_a_center_point():
+def test_a_province_cannot_be_searched_so_the_model_is_told_to_pick_a_city_not_that_there_is_no_data():
+    # 真实接口:省级范围的地点搜索什么都不返回(直辖市、港澳可以)
     provider, seen = tencent_map({"/ws/district/v1/search": district_search(city("510000", "四川", "四川省", 30.6, 102.7))})
 
-    chat([search("四川"), "好"], provider)
+    events, fake = chat([search("四川"), "好"], provider)
 
-    boundary = next(r for r in seen if r.url.path == "/ws/place/v1/search").url.params["boundary"]
-    assert boundary == "region(510000,0)"
+    result = fake.calls[1][-1].content
+    assert tool_events(events)[-1]["status"] == "error"
+    assert "省级区域" in result and "具体城市" in result
+    assert "缺少" not in result  # 不是没有数据,不要让模型这么回复用户
+    assert count(seen, "/ws/place/v1/search") == 0
 
 
 def test_route_endpoints_found_outside_the_region_are_rejected():

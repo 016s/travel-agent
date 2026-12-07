@@ -38,6 +38,7 @@ from .maps import (
     SEARCH_PLACES_TOOL,
     MapError,
     MapProvider,
+    AreaTooBroadError,
     NoCoverageError,
     format_intercity,
     format_matrix,
@@ -308,10 +309,10 @@ async def run_external(tool: ExternalTool, emit: Callable[[ToolActivity], None])
     missing = f"请继续回复用户,并明确说明缺少{tool.subject}数据,不要编造这部分内容。{tool.on_failure}"
     try:
         text = await tool.fetch()
-    except WeatherDateInPast as e:
+    except (WeatherDateInPast, AreaTooBroadError) as e:
         logger.warning("工具 %s 失败:%s", tool.name, e)
         emit(activity("error"))
-        return f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期重查
+        return f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期、换成具体城市重查
     except (WeatherError, MapError, SearchError, ValueError) as e:
         logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
         emit(activity("error"))

@@ -432,8 +432,8 @@ INTERCITY = {
                                 "geton": {"title": "成都东"},
                                 "getoff": {"title": "重庆北"},
                                 "departure_time": "08:12",
-                                "arrival_time": "09:50",
-                                "days_count": 1,
+                                "arrive_time": "09:50",
+                                "days_count": 0,
                             }
                         ],
                     },
@@ -469,7 +469,21 @@ async def test_intercity_options_list_trains_with_times_and_the_fare_in_yuan():
     assert params["price_unit"] == "1" and params["policy"] == "RECOMMEND"
 
 
-async def test_an_overnight_train_shows_the_extra_days():
+async def test_the_arrival_time_is_read_from_either_field_name_the_real_service_uses_arrive_time():
+    # 文档写 arrival_time,真实返回是 arrive_time;同日到达时 days_count 真实返回 0
+    def one(**times):
+        line = {"vehicle": "RAIL", "title": "G8617", "geton": {"title": "成都东"}, "getoff": {"title": "沙坪坝"}, "days_count": 0, **times}
+        return {"status": 0, "result": {"routes": [{"distance": 1, "duration": 63, "steps": [{"mode": "TRANSIT", "lines": [line]}]}]}}
+
+    for field in ("arrive_time", "arrival_time"):
+        provider, _ = tencent_map({"/ws/district/v1/search": two_cities, "/ws/direction/v1/transit/": one(departure_time="12:20", **{field: "13:23"})})
+
+        options = await provider.intercity("成都", "重庆")
+
+        assert options[0].legs == ["火车 G8617 成都东→沙坪坝 12:20→13:23"]
+
+
+async def test_an_overnight_train_is_marked_as_arriving_the_next_day():
     body = {
         "status": 0,
         "result": {
@@ -487,8 +501,8 @@ async def test_an_overnight_train_shows_the_extra_days():
                                     "geton": {"title": "成都"},
                                     "getoff": {"title": "北京西"},
                                     "departure_time": "22:00",
-                                    "arrival_time": "13:00",
-                                    "days_count": 2,
+                                    "arrive_time": "13:00",
+                                    "days_count": 0,
                                 }
                             ],
                         }
@@ -501,7 +515,7 @@ async def test_an_overnight_train_shows_the_extra_days():
 
     options = await provider.intercity("成都", "重庆")
 
-    assert options[0].legs == ["火车 K1 成都→北京西 22:00→13:00(+1 天)"]
+    assert options[0].legs == ["火车 K1 成都→北京西 22:00→13:00(次日)"]
     assert "15 小时 0 分钟" in format_intercity("成都", "北京", options)
 
 
