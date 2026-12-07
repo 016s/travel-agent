@@ -9,7 +9,7 @@ import json
 import httpx
 
 from fakes import ScriptedChatModel, tool_reply
-from app.main import app, get_web_search
+from app.main import app, get_chat_model, get_web_search
 from app.websearch import DeepSeekSearch
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
@@ -916,3 +916,220 @@ def test_the_prompt_teaches_how_to_widen_a_search_and_how_to_report_what_was_not
     # 找不到时:如实说明查过什么、可能的原因、可选的下一步,不隐瞒、不硬下结论
     for idea in ("没有找到能确认", "换关键词", "官网入口", "不要隐瞒", "不要把旧信息当成最新"):
         assert idea in system
+
+
+# ---------- 来源跟着条目走:改述不丢、提示词里不带链接 ----------
+
+
+def post_with(client, current: dict, fake: ScriptedChatModel, text: str = "继续"):
+    app.dependency_overrides[get_chat_model] = lambda: fake
+    return parse_sse(client.post("/api/chat", json={"messages": [{"role": "user", "content": text}], "itinerary": current}).text)
+
+
+def facts_by_kind(events) -> dict[str, dict]:
+    return {f["kind"]: f for f in submitted_facts(events)}
+
+
+def test_a_reworded_fact_for_the_same_place_keeps_the_original_wording_and_source():
+    # 下一轮模型把来源换了个说法(没有重新搜索),不能因此被降成未确认
+    reworded = trip_with(fact("opening_hours", "全天开放", SOURCED["url"]))
+    client = make_client(ScriptedChatModel([tool_call_response(reworded), "好"]))
+
+    events = post_with(client, trip_with(SOURCED), ScriptedChatModel([tool_call_response(reworded), "好"]))
+
+    f = facts_by_kind(events)["opening_hours"]
+    assert f["text"] == SOURCED["text"] and f["url"] == SOURCED["url"] and f["checked_on"] == "2026-11-01"
+
+
+def test_a_fact_the_model_writes_without_a_real_source_never_replaces_a_verified_one_of_the_same_kind():
+    submitted = trip_with(fact("opening_hours", "8:00-9:00(瞎写的)", "https://made-up.example.com/x"), fact("ticket_price", "60 元"))
+    client = make_client(ScriptedChatModel([tool_call_response(submitted), "好"]))
+
+    events = post_with(client, trip_with(SOURCED), ScriptedChatModel([tool_call_response(submitted), "好"]))
+
+    by_kind = facts_by_kind(events)
+    assert by_kind["opening_hours"]["text"] == SOURCED["text"] and by_kind["opening_hours"]["url"] == SOURCED["url"]
+    assert by_kind["ticket_price"]["unconfirmed"] is True  # 原来没有的那一项,没来源就是未确认
+
+
+def test_a_fresh_search_replaces_the_old_source_for_the_same_kind():
+    search, _ = search_service([("宽窄巷子", [hit("https://www.new-source.com/p", site_name="新来源", summary="每日 9:00-20:00 开放")])])
+    use(search)
+    submitted = trip_with(fact("opening_hours", "每日 9:00-20:00", "https://www.new-source.com/p"))
+    fake = ScriptedChatModel([search_call("宽窄巷子 开放时间"), tool_call_response(submitted, "u1"), "好"])
+    client = make_client(fake)
+
+    events = post_with(client, trip_with(SOURCED), fake)
+
+    assert len(submitted_facts(events)) == 1  # 新旧两条不会并存:新搜到的替换原来的
+    f = facts_by_kind(events)["opening_hours"]
+    assert f["url"] == "https://www.new-source.com/p" and f["text"] == "每日 9:00-20:00"
+
+
+def test_the_prompt_shows_facts_compactly_without_links_and_says_the_server_keeps_them():
+    fake = ScriptedChatModel(["好"])
+    client = make_client(fake)
+
+    post_with(client, trip_with(SOURCED, fact("closure", "未确认", unconfirmed=True)), fake)
+
+    system = fake.calls[0][0].content
+    assert SOURCED["text"] in system  # 内容让模型看得到
+    for noise in (SOURCED["url"], SOURCED["site_name"], SOURCED["checked_on"], SOURCED["page_date"]):
+        assert noise not in system  # 链接、站名、日期不进提示词:7 天的行程里它们会让提示词变成 6 倍长
+    assert "服务端会保留" in system
+
+
+def test_the_prompt_has_no_facts_sentence_when_there_are_no_facts():
+    fake = ScriptedChatModel(["好"])
+    client = make_client(fake)
+
+    post_with(client, trip_with(), fake)
+
+    assert "服务端会保留" not in fake.calls[0][0].content
+
+
+def test_a_seven_day_trip_with_sourced_facts_stays_close_to_its_size_without_them():
+    from app.agent import _system_prompt
+    from app.itinerary import Itinerary
+
+    def seven_days(with_facts: bool) -> Itinerary:
+        days = []
+        for d in range(7):
+            items = []
+            for i in range(4):
+                it = {"period": "morning", "place": f"景点第{d * 4 + i}号", "description": "一句话", "source": "model"}
+                if with_facts:
+                    it["facts"] = [{**SOURCED, "kind": k, "url": f"https://www.chengdu.gov.cn/cdsrmzf/{d}{i}/content_6d4f06bc7c5e4b8e8a1c.shtml"} for k in ("opening_hours", "ticket_price", "closure")]
+                items.append(it)
+            days.append({"day": d + 1, "items": items})
+        return Itinerary.model_validate({"destination": "成都", "assumptions": [], "days": days})
+
+    plain = len(_system_prompt(seven_days(False)))
+    sourced = len(_system_prompt(seven_days(True)))
+    assert sourced < plain * 3  # 以前是 5.9 倍
+
+
+# ---------- 页面是否真的支持那句话:来源里找不到数字就提醒核对 ----------
+
+
+def test_numbers_the_source_does_not_contain_are_flagged_for_checking():
+    search, _ = search_service([("宽窄巷子", [hit("https://www.kzxz.com/info", summary="每日开放时间 8:00-18:00,门票 60 元")])])
+    use(search)
+    submitted = trip_with(
+        fact("opening_hours", "每日 8:00-18:00", "https://www.kzxz.com/info"),  # 来源里都有
+        fact("ticket_price", "门票 80 元", "https://www.kzxz.com/info"),  # 80 在来源里找不到
+        fact("closure", "每周一闭馆", "https://www.kzxz.com/info"),  # 没有数字,没法核对
+    )
+    fake = ScriptedChatModel([search_call("宽窄巷子 开放时间"), tool_call_response(submitted, "u1"), "好"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    by_kind = facts_by_kind(events)
+    assert "needs_check" not in by_kind["opening_hours"]
+    assert by_kind["ticket_price"]["needs_check"] is True
+    assert "needs_check" not in by_kind["closure"]
+
+
+def test_a_time_written_a_different_way_is_not_flagged():
+    search, _ = search_service([("宽窄巷子", [hit("https://www.kzxz.com/info", summary="每天上午09:00开门,下午17:30停止入场")])])
+    use(search)
+    submitted = trip_with(fact("opening_hours", "9:00-17:30", "https://www.kzxz.com/info"))
+    fake = ScriptedChatModel([search_call("宽窄巷子 开放时间"), tool_call_response(submitted, "u1"), "好"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert "needs_check" not in facts_by_kind(events)["opening_hours"]  # 09:00 和 9:00 是同一个数
+
+
+def test_the_zero_in_a_time_like_9_00_does_not_count_as_a_number_to_look_for():
+    # 来源写「9点」没写「9:00」,这里的 00 不该被当成"找不到的数字"
+    search, _ = search_service([("宽窄巷子", [hit("https://www.kzxz.com/info", summary="每天 9点开门,17:30 停止入场")])])
+    use(search)
+    submitted = trip_with(fact("opening_hours", "9:00-17:30", "https://www.kzxz.com/info"))
+    fake = ScriptedChatModel([search_call("宽窄巷子 开放时间"), tool_call_response(submitted, "u1"), "好"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert "needs_check" not in facts_by_kind(events)["opening_hours"]
+
+
+def test_numbers_found_in_the_page_text_that_fetch_page_read_are_not_flagged():
+    search, _, _ = service([("成都", [hit(PAGE_URL, summary="开放时间见原文")])], {PAGE_URL: {"title": "须知", "content": "每日 8:00-22:00 开放"}})
+    use(search)
+    submitted = trip_with(fact("opening_hours", "每日 8:00-22:00", PAGE_URL))
+    fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), fetch_call(PAGE_URL), tool_call_response(submitted, "u1"), "好"])
+    client = make_client(fake)
+
+    events = parse_sse(post_chat(client).text)
+
+    assert "needs_check" not in facts_by_kind(events)["opening_hours"]  # 摘要里没有,但读过的原文里有
+
+
+def test_the_flag_is_decided_by_the_server_and_kept_on_later_turns():
+    search, _ = search_service([("宽窄巷子", [hit("https://www.kzxz.com/info", summary="门票 60 元")])])
+    use(search)
+    submitted = trip_with({**fact("ticket_price", "门票 80 元", "https://www.kzxz.com/info"), "needs_check": False})  # 模型自己写"不用核对"没用
+    fake = ScriptedChatModel([search_call("宽窄巷子 门票"), tool_call_response(submitted, "u1"), "好"])
+    client = make_client(fake)
+    flagged = facts_by_kind(parse_sse(post_chat(client).text))["ticket_price"]
+    assert flagged["needs_check"] is True
+
+    # 下一轮不重新搜索,模型重提行程:原来的提醒还在
+    app.dependency_overrides[get_web_search] = lambda: None
+    again = trip_with(fact("ticket_price", "门票 80 元", "https://www.kzxz.com/info"))
+    events = post_with(make_client(ScriptedChatModel(["x"])), trip_with(flagged), ScriptedChatModel([tool_call_response(again), "好"]))
+    assert facts_by_kind(events)["ticket_price"]["needs_check"] is True
+
+
+# ---------- 搜索接口不存在(比如 LLM_BASE_URL 是个没转发搜索的代理) ----------
+
+
+def test_a_search_endpoint_that_does_not_exist_is_reported_as_a_config_problem_and_not_retried():
+    attempts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    search = searcher(handler, [])
+    use(search)
+    fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
+    client = make_client(fake)
+
+    parse_sse(post_chat(client).text)
+
+    text = result_text(fake, 1)
+    assert "代理" in text and "LLM_BASE_URL" in text and "不要再搜索" in text and "未确认" in text
+    assert "网页抓不到" not in text and "抓不到" not in text  # 不是"网页找不到",是接口不存在
+    assert len(attempts) == 1  # 没有重试,也没有再换一种搜法白白多发请求
+    assert search.unsupported is True
+
+
+def test_money_and_auth_problems_also_stop_after_one_request_instead_of_trying_the_open_web():
+    for status in (402, 401):
+        attempts: list[int] = []
+
+        def handler(request: httpx.Request, status=status) -> httpx.Response:
+            attempts.append(1)
+            return httpx.Response(status, json={})
+
+        use(searcher(handler, []))
+        fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
+        parse_sse(make_client(fake).post("/api/chat", json={"messages": [{"role": "user", "content": "x"}]}).text)
+
+        assert len(attempts) == 1, status  # 先搜官方失败了,不再拿同样会失败的请求去搜全网
+
+
+def test_once_the_endpoint_is_known_to_be_missing_the_tool_is_no_longer_offered(monkeypatch):
+    import app.main as main_module
+
+    search = DeepSeekSearch("https://proxy.example.com", "k")
+    monkeypatch.setattr(main_module, "_web_search", search)
+    assert main_module.get_web_search() is search
+
+    search.unsupported = True
+
+    assert main_module.get_web_search() is None  # 之后每一轮都当没配联网搜索:提示词会告诉模型"不可用"

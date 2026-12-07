@@ -26,7 +26,7 @@ function factLine(fact: Fact): string {
   // 链接里的括号和空白会截断 Markdown 链接,转成百分号编码(encodeURIComponent 不编码括号,要自己来)
   const encode = (c: string) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
   const where = isWebUrl(fact.url) ? `[${site}](${fact.url.replace(/[()\s]/g, encode)})` : site
-  const parts = [...(fact.official ? ['官方'] : []), where, factProvenance(fact)]
+  const parts = [...(fact.official ? ['官方'] : []), where, factProvenance(fact), ...(fact.needs_check ? ['数字待核对'] : [])]
   return `${label}:${esc(fact.text)}(${parts.join(' · ')})`
 }
 

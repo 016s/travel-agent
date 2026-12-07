@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator, model_serializer
 
 from .llm import ToolSpec
-from .websearch import SearchResult, is_official
+from .websearch import SearchResult, is_official, numbers_not_in
 
 Period = Literal["morning", "afternoon", "evening"]
 # map = 地图数据,weather = 天气服务,model = 模型知识
@@ -31,6 +31,7 @@ class Fact(BaseModel):
     page_date: str | None = None  # 来源页面的发布日期
     checked_on: str | None = None  # 我们查询的日期
     official: bool | None = None  # 来源是否官方(景区官网、政府网站等)
+    needs_check: bool | None = None  # 来源的摘要和读过的原文里找不到这句话里的数字:请用户点开来源核对
     unconfirmed: bool | None = None  # 没有可靠来源
 
     @model_serializer(mode="wrap")
@@ -221,40 +222,37 @@ UNCONFIRMED_TEXT = "未确认"
 
 
 def with_verified_facts(
-    itinerary: "Itinerary", sources: dict[str, SearchResult], today: str, current: "Itinerary | None"
+    itinerary: "Itinerary",
+    sources: dict[str, SearchResult],
+    today: str,
+    current: "Itinerary | None",
+    pages: dict[str, str] | None = None,
 ) -> "Itinerary":
-    """条目上的现实信息只认来源:链接必须是本轮 web_search 搜到过的(sources),或者面板上已有行程里
-    同一个地点、同一个链接、同样内容的(编辑时不必重新搜索)。站点名、页面日期、是否官方由搜索结果填,
-    查询日期用 today。其余一律改成「未确认」:清掉链接和日期,内容也换成「未确认」,
-    不保留模型编的数字(否则下一轮它又会把这些数字当事实看到)。
-
-    模型整份重新提交行程时常常漏抄 facts:同一个地点在面板行程里有来源的现实信息、而这次提交的条目
-    一条都没带,就原样带回来(同一个地点出现多次时按先后一一对应)。用户换了地点的条目没有这个地点,
-    不会被带回。"""
-    carried = {
-        (item.place, fact.url, fact.text): fact
-        for day in (current.days if current else [])
-        for item in day.items
-        for fact in item.facts
-        if fact.url and not fact.unconfirmed
-    }
+    """条目上的现实信息只认来源。同一个条目、同一种信息(开放时间、门票、闭馆)按这个顺序取:
+    1. 本轮 web_search 搜到过的链接:站点名、页面日期、是否官方由搜索结果填,查询日期用 today;
+    2. 面板行程里同一个地点原来就核实过的:原样保留(原来的写法、来源、查询日期都不动)。
+       模型整份重提行程时常常漏抄、或者把它换个说法,这都不算数,以原来核实过的为准;
+    3. 都没有:改成「未确认」,清掉链接和日期,内容也换成「未确认」,不保留模型编的数字
+       (否则下一轮它又会把这些数字当事实看到)。
+    用户换了地点的条目在面板行程里没有这个地点,原来的来源不会被带过去。
+    同一个地点出现多次时,按先后顺序一一对应。"""
     by_place: dict[str, list[list[Fact]]] = {}
     for day in current.days if current else []:
         for item in day.items:
-            if any(f.url and not f.unconfirmed for f in item.facts):
-                by_place.setdefault(item.place, []).append(item.facts)
+            sourced = [f for f in item.facts if f.url and not f.unconfirmed]
+            if sourced:
+                by_place.setdefault(item.place, []).append(sourced)
     days = []
     for day in itinerary.days:
         items = []
         for item in day.items:
-            if not item.facts and by_place.get(item.place):
-                items.append(item.model_copy(update={"facts": by_place[item.place].pop(0)}))
-                continue
-            facts = []
+            kept = by_place[item.place].pop(0) if by_place.get(item.place) else []
+            fresh: list[Fact] = []
             for fact in item.facts:
                 found = sources.get(fact.url) if fact.url else None
                 if found is not None:
-                    facts.append(
+                    evidence = (found.title, found.summary, found.snippet, (pages or {}).get(found.url, ""))
+                    fresh.append(
                         Fact(
                             kind=fact.kind,
                             text=fact.text,
@@ -263,12 +261,16 @@ def with_verified_facts(
                             page_date=found.date,
                             checked_on=today,
                             official=True if is_official(found.url) else None,
+                            needs_check=True if numbers_not_in(fact.text, *evidence) else None,
                         )
                     )
-                elif (item.place, fact.url, fact.text) in carried:
-                    facts.append(carried[(item.place, fact.url, fact.text)])
-                else:
-                    facts.append(Fact(kind=fact.kind, text=UNCONFIRMED_TEXT, unconfirmed=True))
+            covered = {f.kind for f in fresh} | {f.kind for f in kept}
+            unconfirmed: list[Fact] = []
+            for fact in item.facts:
+                if fact.kind not in covered and fact.kind not in {u.kind for u in unconfirmed}:
+                    unconfirmed.append(Fact(kind=fact.kind, text=UNCONFIRMED_TEXT, unconfirmed=True))
+            fresh_kinds = {f.kind for f in fresh}
+            facts = [f for f in kept if f.kind not in fresh_kinds] + fresh + unconfirmed
             items.append(item.model_copy(update={"facts": facts}))
         days.append(day.model_copy(update={"items": items}))
     return itinerary.model_copy(update={"days": days})
@@ -324,7 +326,7 @@ def _tool_parameters() -> dict:
     for mark in ("user_edited", "stale"):
         schema["$defs"]["ItineraryItem"]["properties"].pop(mark, None)
     # 现实信息的来源由服务端按搜索结果填(见 with_verified_facts),模型只写类型、内容和链接
-    for field in ("site_name", "page_date", "checked_on", "official", "unconfirmed"):
+    for field in ("site_name", "page_date", "checked_on", "official", "unconfirmed", "needs_check"):
         schema["$defs"]["Fact"]["properties"].pop(field, None)
     return schema
 

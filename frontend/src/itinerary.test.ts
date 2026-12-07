@@ -154,3 +154,28 @@ test('没有现实信息的条目没有 facts 字段;畸形的 facts 被拒绝',
   const bad = { ...base, days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'model', facts: [{ kind: 'weather', text: 'x' }] }] }] }
   expect(() => parseItinerary(bad)).toThrow()
 })
+
+test('解析现实信息的「数字待核对」标记,没有时不带这个字段', () => {
+  const it = parseItinerary({
+    destination: '成都',
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: 'p',
+            source: 'model',
+            facts: [
+              { kind: 'ticket_price', text: '80 元', url: 'https://a.com', needs_check: true },
+              { kind: 'closure', text: '周一闭馆', url: 'https://a.com' },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const [flagged, plain] = it.days[0].items[0].facts!
+  expect(flagged.needs_check).toBe(true)
+  expect('needs_check' in plain).toBe(false)
+})

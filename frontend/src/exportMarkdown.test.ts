@@ -300,3 +300,25 @@ test('来源链接里的括号和空格不会截断 Markdown 链接', () => {
   }
   expect(itineraryToMarkdown(it)).toContain('[站](https://example.com/a%28b%29%20c)')
 })
+
+test('来源里找不到数字的现实信息,导出里标「数字待核对」', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: 'x',
+            description: '',
+            source: 'model',
+            facts: [{ kind: 'ticket_price', text: '80 元', url: 'https://a.com/x', site_name: '甲', checked_on: '2026-12-07', needs_check: true }],
+          },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toContain('门票:80 元([甲](https://a.com/x) · 页面日期未知 · 查询于 2026-12-07 · 数字待核对)')
+})

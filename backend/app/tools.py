@@ -80,6 +80,7 @@ class TurnFacts:
     route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
     routes: dict[str, set[int]] = field(default_factory=dict)  # 终点 -> get_route 返回过的耗时,清「待更新」用
     sources: dict[str, SearchResult] = field(default_factory=dict)  # 链接 -> 本轮 web_search 搜到过的结果
+    pages: dict[str, str] = field(default_factory=dict)  # 链接 -> 本轮 fetch_page 读过的原文,核对数字用
 
 
 @dataclass
@@ -202,6 +203,7 @@ async def _fetch_page(web_search: WebSearch, url: str, start: int, facts: TurnFa
     if url not in facts.sources:
         raise ValueError("只能读本轮 web_search 搜到过的链接,请先用 web_search 搜,再读结果里的链接")
     page = await web_search.fetch(url)
+    facts.pages[url] = page.content  # 只在本轮内存里用来核对数字,不存库
     return format_page(page, url, start)
 
 
@@ -298,7 +300,9 @@ def submit_itinerary(
     # 面板编辑留下的标记(用户改过、待更新、自定义时段)只在同一趟行程里带过去
     itinerary = with_user_marks(itinerary, current if same_trip else None)
     itinerary = with_stale_cleared(itinerary, facts.routes)
-    itinerary = with_verified_facts(itinerary, facts.sources, date.today().isoformat(), current if same_trip else None)
+    itinerary = with_verified_facts(
+        itinerary, facts.sources, date.today().isoformat(), current if same_trip else None, facts.pages
+    )
     if not maps_available:
         itinerary = without_map_claims(itinerary)
     return ItineraryUpdate(itinerary=itinerary), "行程已更新"

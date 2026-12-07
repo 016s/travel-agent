@@ -19,6 +19,7 @@
 两种输出在同一条流里按产生顺序交错。
 """
 
+import json
 import operator
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -175,6 +176,7 @@ class AgentState(TypedDict, total=False):
     route_minutes: Annotated[set[int], operator.or_]
     routes: Annotated[dict[str, set[int]], operator.or_]  # 终点 -> 本轮 get_route 查到过的耗时
     sources: Annotated[dict[str, SearchResult], operator.or_]  # 链接 -> 本轮 web_search 搜到过的结果
+    pages: Annotated[dict[str, str], operator.or_]  # 链接 -> 本轮 fetch_page 读过的原文
 
 
 @dataclass
@@ -217,6 +219,27 @@ def trim_history(
     while len(kept) > 1 and kept[0].type != "human":
         kept.pop(0)
     return kept, len(kept) < len(history)
+
+
+FACTS_KEPT_NOTE = (
+    "条目里的 facts 是已经核实过来源的现实信息(来源链接等由服务端另外保存,这里不显示)。"
+    "提交行程时不用重新写它们:你没写、写错或换了说法,服务端会保留原来核实过的;"
+    "只有这次重新联网查过,才写新的 facts。"
+)
+
+
+def _itinerary_for_prompt(itinerary: Itinerary) -> str:
+    """写进系统提示的当前行程。facts 只留种类和内容:链接、站点名、日期会让 7 天的行程变成
+    原来的 6 倍长(每一轮都要带),而模型用不着它们,来源由服务端保管(见 with_verified_facts)。"""
+    data = itinerary.model_dump(mode="json", exclude_none=True)
+    for day in data["days"]:
+        for item in day["items"]:
+            if "facts" in item:
+                item["facts"] = [
+                    {"kind": f["kind"], "text": f["text"], **({"unconfirmed": True} if f.get("unconfirmed") else {})}
+                    for f in item["facts"]
+                ]
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _system_prompt(
@@ -263,8 +286,10 @@ def _system_prompt(
         f"{base}\n\n"
         "当前行程(用户面板上正在显示的内容,修改时在此基础上调整,未被要求改动的部分保持不变):"
         f"{marks}\n"
-        f"{current.model_dump_json(exclude_none=True)}"
+        f"{_itinerary_for_prompt(current)}"
     )
+    if any(item.facts for day in current.days for item in day.items):
+        prompt += "\n" + FACTS_KEPT_NOTE
     # 点「同步」时改动说明放在对话末尾的通知里,这里只在"带着改动发消息"时写
     if changes and not sync:
         prompt += "\n\n" + CHANGES_SECTION.format(changes=format_changes(changes))
@@ -439,6 +464,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         route_minutes=set(state.get("route_minutes") or ()),
         routes={dest: set(minutes) for dest, minutes in (state.get("routes") or {}).items()},
         sources=dict(state.get("sources") or {}),
+        pages=dict(state.get("pages") or {}),
     )
     results: list[ToolMessage] = []
     # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
@@ -476,6 +502,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         "route_minutes": facts.route_minutes,
         "routes": facts.routes,
         "sources": facts.sources,
+        "pages": facts.pages,
     }
 
 

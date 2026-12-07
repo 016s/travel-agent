@@ -9,6 +9,7 @@ Search 接口只覆盖有结果的请求计费(每千次 5 元),所以不做无�
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -118,9 +119,14 @@ class DeepSeekSearch:
         self._key = api_key
         self._client = client or httpx.AsyncClient(timeout=20)
         self._sleep = sleep  # 退避重试的等待;测试里换成不真等的
+        # 搜索接口本身不存在(404/405/501):多半是 LLM_BASE_URL 指向的代理没转发搜索接口。
+        # 这是配置问题,重试和换搜法都没用;记下来,之后不再提供联网搜索(见 main.get_web_search)
+        self.unsupported = False
 
     async def search(self, query: str, count: int = RESULTS_PER_SEARCH) -> list[SearchResult]:
-        data = await self._post(self._url, {"query": query[:128], "count": count}, "联网搜索")
+        data = await self._post(
+            self._url, {"query": query[:128], "count": count}, "联网搜索", missing_means_unsupported=True
+        )
         try:
             rows = data["results"]
         except (KeyError, TypeError) as e:
@@ -134,7 +140,7 @@ class DeepSeekSearch:
         except (KeyError, TypeError, AttributeError) as e:
             raise SearchError("读取网页返回的内容无法解析", "bad_response") from e
 
-    async def _post(self, url: str, body: dict, what: str) -> dict:
+    async def _post(self, url: str, body: dict, what: str, missing_means_unsupported: bool = False) -> dict:
         """发一次请求,临时性的失败(限流、服务出错、超时、连不上)退避重试,其他的直接报错。"""
         attempt = 0
         while True:
@@ -158,7 +164,15 @@ class DeepSeekSearch:
                         raise SearchError(f"{what}返回的内容无法解析", "bad_response") from e
                 logger.warning("%s返回 HTTP %s", what, response.status_code)
                 status = response.status_code
-                error = _failure(_kind_of(status), what, status, retried=attempt > 0)
+                kind = "unsupported" if missing_means_unsupported and status in (404, 405, 501) else _kind_of(status)
+                if kind == "unsupported" and not self.unsupported:
+                    self.unsupported = True
+                    logger.warning(
+                        "联网搜索接口返回 HTTP %s:LLM_BASE_URL 指向的地址可能没有转发 %s,已停用联网搜索",
+                        status,
+                        SEARCH_PATH,
+                    )
+                error = _failure(kind, what, status, retried=attempt > 0)
                 can_retry = status in _RETRY_STATUSES and attempt < len(RETRY_DELAYS)
                 cause = None
             if not can_retry:
@@ -197,6 +211,11 @@ def _failure(kind: str, what: str, status: int, retried: bool) -> SearchError:
     again = "(已重试仍失败)" if retried else ""
     if kind == "quota":
         text = f"{what}的账号余额不足,这是配置问题,这次不要再搜索了"
+    elif kind == "unsupported":
+        text = (
+            f"{what}的接口不存在(HTTP {status})。配置的模型地址 LLM_BASE_URL 可能是个代理,没有转发搜索接口,"
+            "这是配置问题,这次不要再搜索了。相关信息写「未确认」,并在回复里告诉用户联网搜索目前没有配置好"
+        )
     elif kind == "auth":
         text = f"{what}认证失败,请检查后端配置的 API Key,这次不要再搜索了"
     elif kind == "rate_limit":
@@ -343,6 +362,15 @@ def official_query(query: str) -> str:
     return query[: MAX_QUERY_CHARS - len(_OFFICIAL_SUFFIX)] + _OFFICIAL_SUFFIX
 
 
+def numbers_not_in(text: str, *evidence: str) -> bool:
+    """这句话里有没有数字在来源里找不到。只核对数字(时间、价格、日期、人数):它们最容易写错,
+    也最容易核对;没有数字的话(「每周一闭馆」)没法这样核对。09:00 和 9:00 当同一个数,0 不算。
+    只是提醒用户去核对,不是判断真假:来源的摘要只有几百字,数字可能在没摘出来的部分里。"""
+    wanted = {int(n) for n in re.findall(r"\d+", text)} - {0}
+    have = {int(n) for e in evidence for n in re.findall(r"\d+", e)}
+    return bool(wanted - have)
+
+
 STRONG_RELEVANCE = 1.5  # 接口自己的说法:相关度 ≥ 1.5 是优质结果
 MAX_MERGED_RESULTS = 8  # 官方和全网合并后最多给模型看这么多条,免得撑大上下文
 
@@ -356,7 +384,9 @@ async def search_official_first(web_search: WebSearch, query: str) -> list[Searc
         return await web_search.search(query)
     try:
         official = [r for r in await web_search.search(official_query(query)) if is_official(r.url)]
-    except SearchError:
+    except SearchError as e:
+        if e.kind in ("quota", "auth", "unsupported"):
+            raise  # 余额、认证、接口不存在不会因为换个搜法就好,不再白发一次请求
         official = []  # 官方搜索失败(限流、超时)不该让整次搜索落空:退回搜全网,全网也失败才报错
     if any(r.relevance >= STRONG_RELEVANCE for r in official):
         return official

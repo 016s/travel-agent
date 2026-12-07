@@ -124,6 +124,10 @@ def get_web_search() -> WebSearch | None:
         except ValueError:
             return None
         _web_search = DeepSeekSearch(config.base_url, config.api_key)
+    # 发现搜索接口不存在(代理没转发)之后不再提供:agent 的提示词会告诉模型联网搜索不可用,
+    # 不会每一轮都白搜一次、白失败一次。重启后端会重新试
+    if getattr(_web_search, "unsupported", False):
+        return None
     return _web_search
 
 

@@ -17,6 +17,8 @@ export type Fact = {
   checked_on?: string
   official?: boolean
   unconfirmed?: boolean
+  /** 来源的摘要和读过的原文里找不到这句话里的数字:请用户点开来源核对 */
+  needs_check?: boolean
 }
 
 export type ItineraryItem = {
@@ -116,6 +118,7 @@ function parseFact(raw: unknown): Fact {
     ...(typeof o.checked_on === 'string' && { checked_on: o.checked_on }),
     ...(o.official === true && { official: true }),
     ...(o.unconfirmed === true && { unconfirmed: true }),
+    ...(o.needs_check === true && { needs_check: true }),
   }
 }
 

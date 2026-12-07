@@ -54,6 +54,11 @@ function FactLine({ fact }: { fact: Fact }) {
         <span className="fact-kind">{label}</span>
         {fact.text}
         {fact.official && <span className="source source-official">官方</span>}
+        {fact.needs_check && (
+          <span className="source source-unconfirmed" title="来源的摘要里没有找到这里的数字,请点开来源核对">
+            数字待核对
+          </span>
+        )}
         <button
           type="button"
           className="source source-link"
@@ -531,6 +536,14 @@ export default function ItineraryPanel({
                                 <span className="source source-nomap">无实时地图数据</span>
                               )}
                             </>
+                          )}
+                          {!item.facts?.length && !item.user_edited && (
+                            <span
+                              className="source source-unconfirmed"
+                              title="开放时间、门票这类信息没有联网核实过,出行前请自行确认"
+                            >
+                              未查证
+                            </span>
                           )}
                           {item.stale && (
                             <span

@@ -274,3 +274,58 @@ test('来源链接只认 http(s),其他协议不渲染成链接', async () => {
   await userEvent.click(screen.getByRole('button', { name: /来源/ }))
   expect(screen.queryByRole('link')).toBeNull()
 })
+
+test('来源里找不到数字的现实信息,标「数字待核对」;其他的不标', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: '成都博物馆',
+            description: '',
+            source: 'model',
+            facts: [
+              { kind: 'ticket_price', text: '门票 80 元', url: 'https://a.com/x', site_name: '甲', checked_on: '2026-12-07', needs_check: true },
+              { kind: 'closure', text: '周一闭馆', url: 'https://a.com/x', site_name: '甲', checked_on: '2026-12-07' },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  render(<ItineraryPanel itinerary={it} />)
+  expect(screen.getAllByText('数字待核对')).toHaveLength(1)
+  expect(screen.getByText('数字待核对')).toHaveAttribute('title', expect.stringContaining('点开来源'))
+})
+
+test('没有联网查证过的条目标「未查证」;查证过的、用户自己写的不标', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '没查过的', description: '', source: 'model' },
+          {
+            period: 'afternoon',
+            place: '查过的',
+            description: '',
+            source: 'model',
+            facts: [{ kind: 'closure', text: '未确认', unconfirmed: true }], // 查了没查到,也是查证过的结果
+          },
+          { period: 'evening', place: '用户写的', description: '', source: 'model', user_edited: true },
+        ],
+      },
+    ],
+  }
+  render(<ItineraryPanel itinerary={it} />)
+  const unchecked = screen.getAllByText('未查证')
+  expect(unchecked).toHaveLength(1)
+  expect(unchecked[0].closest('li')).toHaveAttribute('data-place', '没查过的')
+  expect(unchecked[0]).toHaveAttribute('title', expect.stringContaining('出行前请自行确认'))
+})
