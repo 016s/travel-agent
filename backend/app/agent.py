@@ -69,10 +69,14 @@ from .sync import (
     REFRESH_ROUTES_TOOL,
     ROUTE_REFRESH_HINT,
     SYNC_INSTRUCTION,
+    TRAVEL_CONFLICT_NOTICE,
     USER_EDIT_RULE,
+    USER_TRAVEL_RULE,
     format_changes,
+    format_conflicts,
     format_targets,
     route_targets,
+    travel_conflicts,
 )
 from .tools import (
     ItineraryUpdate,
@@ -85,23 +89,46 @@ from .tools import (
 from .weather import GET_WEATHER_TOOL, WeatherProvider
 from .websearch import FETCH_PAGE_TOOL, WEB_SEARCH_TOOL, SearchResult, WebSearch
 
+# 助手的定位:主要做国内旅游规划,同时是通用 AI 助手(ADR-0007)。不要在这里把它限定成只能聊旅游,
+# 否则用户顺口问一句"苹果最新出到什么手机了",它会回答"我是旅游助手,不能完成这个任务"
+GENERAL_ASSISTANT_RULE = (
+    "你是 Voyage,一个通用的 AI 助手,最擅长的是中国境内的旅游规划。"
+    "旅游以外的问题(查资料、新闻、产品和价格、百科、写作、翻译、编程、计算等)也正常回答,"
+    "不要说「我只是旅游助手所以不能回答」。"
+)
+
+# 一个行程只含一个城市:天气、路线图、路程都按「一个目的地城市」查,多城市行程会让后几个城市的
+# 景点被当成第一个城市里的同名地点(洪崖洞被查成成都的某个地点)。用户想去几个城市时,不替他拼在一起
+ONE_CITY_RULE = (
+    "一个行程只规划一个城市(周边的景点可以算,比如都江堰、乐山属于成都的行程)。"
+    "用户想一次去几个城市时,不要把它们排进同一个行程、不要调用 update_itinerary 提交多城市行程:"
+    "先问他想先排哪一个,或者替他选出第一站(说明理由)并只规划它,"
+    "并告诉他其余的城市可以另开一个新对话继续规划。"
+)
+
 SYSTEM_PROMPT = (
-    "你是一个国内旅游规划助手,请用中文回答用户的问题。你只规划中国境内的行程(含港澳台)。"
-    "用户想去境外时:不要规划行程,不要调用 update_itinerary,友好地说明目前只支持国内行程,"
+    f"{GENERAL_ASSISTANT_RULE}请用中文回答用户的问题。你规划行程时只规划中国境内的行程(含港澳台)。"
+    "用户想让你规划境外行程时:不要规划行程,不要调用 update_itinerary,友好地说明目前只支持国内行程,"
     "并按他想要的风格(海岛、古城、美食、雪景等)推荐 2 到 3 个国内目的地,问他想不想改去其中一个。"
     "当用户想规划或修改行程时,调用 update_itinerary 工具提交完整的最新行程,"
-    "不要只在文字里描述行程;仅回答旅游问题(签证、交通、美食、风俗等)时不要调用该工具,行程保持不变。"
+    "不要只在文字里描述行程;仅回答旅游问题(签证、交通、美食、风俗等)或和行程无关的其他问题时,"
+    "不要调用该工具,行程保持不变。"
     "用户第一次提出行程需求时,不要先问一堆问题:立即按默认假设(天数、人数、预算档位、出发日期等)"
     "生成一版草稿,并把每条假设写进 assumptions 字段;随后在回复中简短列出这些假设并追问用户确认或更正。"
     "有具体日期时,先调用 get_weather 查询目的地天气,再提交行程;每天的天气由系统按日期自动填入行程,"
     "你不需要也不要自己写天气;查询失败或日期超出预报范围时,在回复里说明缺少天气数据。"
     "目的地在中国境内时,用 search_places 搜索景点、用 get_route 查询相邻地点之间的交通方式和耗时,"
-    "把结果填进条目的 place、transport、travel_minutes,source 填 map;"
-    "source=map 条目的 transport 和 travel_minutes 只能填 get_route 查到的值,没查到就留空,"
+    "把景点填进条目的 place,source 填 map;"
+    "每天的条目严格按上午、下午、晚上的顺序写,「下一个条目」就是按这个顺序排在它后面的那一个;"
+    "每个条目的 travel 写「从这个条目到当天下一个条目」的路程:from_place 写这个条目自己的地点,"
+    "to_place 写下一个条目的地点(两个都要写清楚,和条目的 place 一字不差),mode 是交通方式,"
+    "minutes 是 get_route 查到的耗时;当天最后一个条目没有下一个条目,不写 travel;"
+    "source=map 条目的 travel.minutes 只能填 get_route 查到的值,没查到就不写这个 travel,"
     "不要自己估算(系统会清掉没有查询依据的数字);"
     "安排吃住时,用 search_nearby 找景点周边的餐厅、酒店;一天的景点较多、拿不准先后顺序时,"
     "用 get_travel_matrix 一次查出它们两两之间的耗时,按顺路程度排序(条目的路程仍要用 get_route 查);"
-    "多城市行程里,城市之间怎么走用 get_intercity_route,告诉用户车次和票价时提醒以购票平台为准;"
+    f"{ONE_CITY_RULE}"
+    "用户只是问两个城市之间怎么去时,用 get_intercity_route 查,告诉他车次和票价时提醒以购票平台为准;"
     "工具返回无实时地图数据时:地点在境内(如台湾)就用你自己的知识规划,source 填 model 并把条目的 "
     "no_map_data 设为 true,回复里说明这部分没有实时地图数据;地点在境外就按上面的规则婉拒;"
     "地图查询失败时,在回复里说明缺少地图数据,不要编造路程耗时。"
@@ -121,12 +148,16 @@ WEATHER_UNAVAILABLE_NOTICE = (
     "并在回复里告诉用户这份行程没有天气预报。"
 )
 LOOKUPS_EXHAUSTED_NOTICE = (
-    "查询次数已用完,不要再查询。请基于已经查到的信息,立即调用 update_itinerary 提交完整行程,"
-    "然后回复用户;没有查到的数据(天气、路程耗时)如实说明缺失。"
+    "查询次数已用完,不要再查询。请基于已经查到的信息回复用户:如果这一轮在规划或修改行程,"
+    "先调用 update_itinerary 提交完整行程,再回复;如果只是在回答别的问题,直接回答,不要提交行程。"
+    "没有查到的数据(天气、路程耗时、搜索结果)如实说明缺失。"
 )
 LOOKUPS_EXHAUSTED_RESULT = "错误:查询次数已用完,请直接提交行程。"
 REFRESH_ONLY_ROUTES_RESULT = "错误:这一步只更新路程,只能用 get_route 查询路程并提交行程,不要调用别的工具。"
 WEB_SEARCH_RULE = (
+    # 一般问题:旅游以外的、需要最新信息的问题也联网查
+    "回答旅游以外的、需要最新信息的问题(新闻、新品、产品和价格、赛事、政策等)时,也先用 web_search 联网查,"
+    "general 填 true,再回答;回答里说明信息的来源和日期,查不到就如实说明,凭已有知识回答的要提醒可能不是最新的。"
     # 查什么、怎么写进条目
     "景点的开放时间、门票价格、闭馆或临时调整这类会变的现实信息,不能凭印象写。"
     "用 web_search 联网查,把查到的写进条目的 facts(kind 取 opening_hours / ticket_price / closure),"
@@ -154,6 +185,7 @@ WEB_SEARCH_RULE = (
 WEB_SEARCH_UNAVAILABLE_NOTICE = (
     "联网搜索当前不可用:开放时间、门票价格、闭馆这类现实信息你查不了,不要凭印象写具体数字或时间。"
     "条目的 facts 里如果要写这类信息,text 一律写「未确认」,并在回复里告诉用户这些没有核实、出行前请自行确认。"
+    "回答其他需要最新信息的问题时,也要说明你现在没法联网,凭已有知识回答的内容可能不是最新的。"
 )
 HISTORY_TRIMMED_NOTICE = (
     "更早的对话因为太长已经省略,你只看得到最近的部分。已确定的信息以上面的当前行程为准;"
@@ -186,7 +218,6 @@ class AgentState(TypedDict, total=False):
     # 本轮查到的事实,多次查询的结果合并起来
     weather: Annotated[dict[str, DayWeather], operator.or_]
     route_minutes: Annotated[set[int], operator.or_]
-    routes: Annotated[dict[str, set[int]], operator.or_]  # 终点 -> 本轮 get_route 查到过的耗时
     sources: Annotated[dict[str, SearchResult], operator.or_]  # 链接 -> 本轮 web_search 搜到过的结果
     pages: Annotated[dict[str, str], operator.or_]  # 链接 -> 本轮 fetch_page 读过的原文
 
@@ -281,16 +312,10 @@ def _system_prompt(
     if current is None:
         return base
     marks = ""
-    if any(
-        item.period_label or item.user_edited or item.stale
-        for day in current.days
-        for item in day.items
-    ):
+    if any(item.period_label or item.user_edited for day in current.days for item in day.items):
         marks = (
-            "\n条目上的 period_label 是用户自定义的时段名,请原样保留;"
-            "user_edited 表示这条是用户手动写或改过的;"
-            "stale 表示用户改动后,其中的路程等信息可能已不准。"
-            "提交行程时不需要填写 user_edited 和 stale。"
+            "\n条目上的 period_label 是旧数据遗留的时段显示名,请原样保留;"
+            "user_edited 表示这条是用户手动写或改过的。提交行程时不需要填写 user_edited。"
         )
         if any(item.user_edited for day in current.days for item in day.items):
             marks += USER_EDIT_RULE
@@ -302,6 +327,11 @@ def _system_prompt(
     )
     if any(item.facts for day in current.days for item in day.items):
         prompt += "\n" + FACTS_KEPT_NOTE
+    if any(item.travel and item.travel.user_edited for day in current.days for item in day.items):
+        prompt += "\n" + USER_TRAVEL_RULE
+    # 严重问题:用户手填的路程对不上了。不管这一轮有没有新改动、是不是点同步,每一轮都带着,直到解决
+    if conflicts := travel_conflicts(current):
+        prompt += "\n\n" + TRAVEL_CONFLICT_NOTICE.format(conflicts=format_conflicts(conflicts))
     # 点「同步」时改动说明放在对话末尾的通知里,这里只在"带着改动发消息"时写
     if changes and not sync:
         prompt += "\n\n" + CHANGES_SECTION.format(changes=format_changes(changes))
@@ -484,7 +514,6 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
     facts = TurnFacts(
         weather=dict(state.get("weather") or {}),
         route_minutes=set(state.get("route_minutes") or ()),
-        routes={dest: set(minutes) for dest, minutes in (state.get("routes") or {}).items()},
         sources=dict(state.get("sources") or {}),
         pages=dict(state.get("pages") or {}),
     )
@@ -522,7 +551,6 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         "messages": results,
         "weather": facts.weather,
         "route_minutes": facts.route_minutes,
-        "routes": facts.routes,
         "sources": facts.sources,
         "pages": facts.pages,
     }

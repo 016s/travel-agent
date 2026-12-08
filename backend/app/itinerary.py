@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator, model_serializer
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from .llm import ToolSpec
 from .websearch import SearchResult, is_official, numbers_not_in
@@ -15,6 +15,9 @@ Source = Literal["map", "weather", "model"]
 
 
 FactKind = Literal["opening_hours", "ticket_price", "closure"]
+
+# 每天的条目严格按这个顺序排:上午 → 下午 → 晚上(同一时段内保持原先后)。「下一个条目」才有确切含义
+PERIOD_ORDER: dict[str, int] = {"morning": 0, "afternoon": 1, "evening": 2}
 
 
 class Fact(BaseModel):
@@ -40,27 +43,54 @@ class Fact(BaseModel):
         return {k: v for k, v in data.items() if v is not None}
 
 
+class TravelLeg(BaseModel):
+    """从某个条目到当天下一个条目的路程,挂在起点条目上,明确写出从哪到哪。
+
+    只有 from_place 是这个条目自己的地点、to_place 是当天下一个条目的地点时,这段路程才有效(leg_state);
+    条目被拖走、改了地点、或者中间插进了新条目,就对不上了,面板标「待更新」。
+    user_edited 是用户亲手填的:服务端锁住,模型改不了(见 with_user_marks),不让模型填写。"""
+
+    from_place: str = Field(description="起点:就是这个条目自己的地点名")
+    to_place: str = Field(description="终点:当天下一个条目的地点名。和下一个条目的地点对不上,这段路程就作废")
+    mode: str | None = Field(default=None, description="交通方式,如「地铁」「步行」「打车」")
+    minutes: int | None = Field(default=None, ge=0, le=4320, description="大约多少分钟")
+    user_edited: bool | None = None
+
+    @field_validator("mode")
+    @classmethod
+    def _blank_mode_is_none(cls, v: str | None) -> str | None:
+        v = v.strip() if v else None
+        return v or None
+
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler):
+        data = handler(self)
+        return {k: v for k, v in data.items() if v is not None}
+
+
 class ItineraryItem(BaseModel):
     period: Period
-    # 用户在面板里起的时段名(如"夜宵")。有它的条目不参与上午/下午/晚上的自动排序,停在用户放的位置;
-    # period 仍须是三个之一,只为兼容。没有设置时整个字段不输出
+    # 旧数据遗留的自定义时段名(如"夜宵"),现在只用来显示,不影响排序,也不能再新建;
+    # period 仍是三个之一。没有设置时整个字段不输出
     period_label: str | None = Field(
         default=None,
-        description=(
-            "用户自定义的时段名,如「夜宵」。已有条目原样保留;新增条目除非用户明确要求自定义时段,不要填。"
-        ),
+        description="旧数据遗留的时段显示名。已有条目原样保留,新增条目不要填。",
     )
     place: str
     description: str = ""
-    transport: str | None = None
-    travel_minutes: int | None = Field(default=None, ge=0)
+    travel: TravelLeg | None = Field(
+        default=None,
+        description=(
+            "从这个条目到当天下一个条目的路程:from_place 写这个条目自己的地点,to_place 写下一个条目的地点,"
+            "mode 是交通方式,minutes 是大约多少分钟。当天最后一个条目没有下一个条目,不要写。"
+            "source=map 的条目,minutes 只能填 get_route 查到的值,没查到就不写这个字段"
+        ),
+    )
     source: Source
     # 没有实时地图数据的条目(如台湾、没配地图 Key):内容来自模型知识,面板上会标注"无实时地图数据"
     no_map_data: bool = False
-    # 以下两个是用户在面板里编辑留下的标记,由服务端维护,不让模型填写(见 with_user_marks):
-    # user_edited = 条目是用户手动写或改过的;stale = 用户改动后,条目里的路程等工具数据可能已不准
+    # 用户在面板里编辑留下的标记,由服务端维护,不让模型填写(见 with_user_marks):条目是用户手动写或改过的
     user_edited: bool | None = None
-    stale: bool | None = None
     # 开放时间、门票、闭馆等会变的现实信息。没有就不输出这个字段
     facts: list[Fact] = Field(
         default_factory=list,
@@ -76,11 +106,17 @@ class ItineraryItem(BaseModel):
         v = v.strip() if v else None
         return v or None
 
+    @field_validator("travel")
+    @classmethod
+    def _empty_leg_is_no_leg(cls, v: "TravelLeg | None") -> "TravelLeg | None":
+        """既没有交通方式也没有耗时的路程什么信息都没有,当作没有。"""
+        return v if v is not None and (v.mode is not None or v.minutes is not None) else None
+
     @model_serializer(mode="wrap")
     def _omit_unset_marks(self, handler):
         """没设置的面板标记不输出,这样没有用户改动的行程和以前的序列化结果完全一样。"""
         data = handler(self)
-        for key in ("period_label", "user_edited", "stale"):
+        for key in ("period_label", "user_edited", "travel"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("facts"):
@@ -102,6 +138,41 @@ class ItineraryDay(BaseModel):
     # 由服务端按日期从 get_weather 的结果填入;模型提交的值会被丢弃,查不到时为空
     weather: DayWeather | None = None
     items: list[ItineraryItem] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_old_travel(cls, data):
+        """旧数据里交通方式和耗时写在【到达】条目上(从前一个条目过来);现在挂在【起点】条目上,并写明从哪到哪。
+        只在条目里还有旧字段(transport、travel_minutes)时迁移;已经有新的 travel 就不覆盖。"""
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not any(
+            isinstance(i, dict) and ("transport" in i or "travel_minutes" in i) for i in items
+        ):
+            return data
+        moved = [dict(i) if isinstance(i, dict) else i for i in items]
+        for n in range(1, len(moved)):
+            here, before = moved[n], moved[n - 1]
+            if not (isinstance(here, dict) and isinstance(before, dict)):
+                continue
+            mode, minutes = here.get("transport"), here.get("travel_minutes")
+            if (mode or minutes is not None) and not before.get("travel"):
+                before["travel"] = {
+                    "from_place": before.get("place", ""),
+                    "to_place": here.get("place", ""),
+                    "mode": mode,
+                    "minutes": minutes,
+                }
+        for i in moved:
+            if isinstance(i, dict):
+                i.pop("transport", None)
+                i.pop("travel_minutes", None)
+        return {**data, "items": moved}
+
+    @model_validator(mode="after")
+    def _sort_by_period(self):
+        """严格按上午、下午、晚上排;同一时段保持原先后。旧的自定义时段名只是显示,不影响排序。"""
+        self.items = sorted(self.items, key=lambda i: PERIOD_ORDER[i.period])
+        return self
 
 
 class Itinerary(BaseModel):
@@ -159,36 +230,119 @@ def without_map_claims(itinerary: "Itinerary") -> "Itinerary":
     return itinerary.model_copy(update={"days": days})
 
 
+def leg_state(item: ItineraryItem, next_item: ItineraryItem | None) -> Literal["none", "ok", "broken"]:
+    """这个条目的路程现在是什么状态。none = 没有路程;ok = 起点是自己、终点是当天下一个条目;
+    broken = 有路程但对不上了(条目被拖走、改了地点、中间插进了新条目,或者已经是当天最后一站)。"""
+    leg = item.travel
+    if leg is None:
+        return "none"
+    if next_item is None:
+        return "broken"
+    fits = leg.from_place.strip() == item.place.strip() and leg.to_place.strip() == next_item.place.strip()
+    return "ok" if fits else "broken"
+
+
+def item_pairs(day: ItineraryDay) -> list[tuple[ItineraryItem, ItineraryItem | None]]:
+    """一天里每个条目和它的下一个条目(最后一个条目的下一个是 None)。"""
+    return list(zip(day.items, [*day.items[1:], None]))
+
+
+def _map_days(itinerary: "Itinerary", change) -> "Itinerary":
+    """对每个(条目, 下一个条目)调用 change,得到新的条目;返回新行程。"""
+    days = [
+        day.model_copy(update={"items": [change(item, nxt) for item, nxt in item_pairs(day)]})
+        for day in itinerary.days
+    ]
+    return itinerary.model_copy(update={"days": days})
+
+
 def with_verified_travel(
     itinerary: "Itinerary", route_minutes: set[int], current: "Itinerary | None"
 ) -> "Itinerary":
-    """source=map 的条目,交通方式和耗时必须来自地图查询,否则清空。
+    """source=map 的条目,路程的耗时必须来自地图查询,否则整段路程去掉。
 
-    可信的耗时有两种:本轮 get_route 返回的(route_minutes),以及面板上已有行程里
-    同一个地点、同样数值的(编辑时不必重新查询)。source=model 的条目本来就标明了
-    是模型知识,估算值保留。
+    可信的耗时有两种:本轮 get_route 返回的(route_minutes),以及面板上已有行程里同一段(起点、终点、
+    耗时都一样)的(编辑时不必重新查询)。source=model 的条目本来就标明了是模型知识,估算值保留。
+    只核对模型自己写的路程(提交流程里,用户手填的路程在这之后才由服务端按面板写回,见 with_user_marks)。
     """
     carried = {
-        (item.place, item.travel_minutes)
+        (i.travel.from_place, i.travel.to_place, i.travel.minutes)
         for day in (current.days if current else [])
-        for item in day.items
-        if item.source == "map" and item.travel_minutes is not None
+        for i in day.items
+        if i.travel is not None and i.travel.minutes is not None
     }
-    days = []
-    for day in itinerary.days:
-        items = []
+
+    def verify(item: ItineraryItem, _next: ItineraryItem | None) -> ItineraryItem:
+        leg = item.travel
+        unverified = (
+            leg is not None
+            and item.source == "map"
+            and leg.minutes is not None
+            and leg.minutes not in route_minutes
+            and (leg.from_place, leg.to_place, leg.minutes) not in carried
+        )
+        return item.model_copy(update={"travel": None}) if unverified else item
+
+    return _map_days(itinerary, verify)
+
+
+def without_claimed_locks(itinerary: "Itinerary") -> "Itinerary":
+    """模型写的路程里,user_edited 一律丢弃:只有用户自己能把路程标成手填的(锁),模型不能自封。"""
+
+    def strip(item: ItineraryItem, _next: ItineraryItem | None) -> ItineraryItem:
+        leg = item.travel
+        return item.model_copy(update={"travel": leg.model_copy(update={"user_edited": None})}) if leg else item
+
+    return _map_days(itinerary, strip)
+
+
+def with_checked_legs(itinerary: "Itinerary") -> "Itinerary":
+    """模型写的路程必须和它提交的前后条目对得上,对不上就去掉(它说的已经不是这两个地方之间的路了)。
+    只处理模型自己写的路程;用户手填的路程对不上时不去掉,那是用户的数据(见 with_user_marks、sync.travel_conflicts)。"""
+
+    def check(item: ItineraryItem, nxt: ItineraryItem | None) -> ItineraryItem:
+        if item.travel is not None and leg_state(item, nxt) != "ok":
+            return item.model_copy(update={"travel": None})
+        return item
+
+    return _map_days(itinerary, check)
+
+
+def _pair_with_current(itinerary: "Itinerary", current: "Itinerary | None") -> list[list[ItineraryItem | None]]:
+    """每个条目对应面板上的哪个旧条目:按"同一个地点"认,同一地点出现多次时按先后顺序一一对应。"""
+    pool: dict[str, list[ItineraryItem]] = {}
+    for day in current.days if current else []:
         for item in day.items:
-            unverified = (
-                item.source == "map"
-                and item.travel_minutes is not None
-                and item.travel_minutes not in route_minutes
-                and (item.place, item.travel_minutes) not in carried
-            )
-            items.append(
-                item.model_copy(update={"transport": None, "travel_minutes": None})
-                if unverified
-                else item
-            )
+            pool.setdefault(item.place, []).append(item)
+    paired = []
+    for day in itinerary.days:
+        row = []
+        for item in day.items:
+            matches = pool.get(item.place)
+            row.append(matches.pop(0) if matches else None)
+        paired.append(row)
+    return paired
+
+
+def with_travel_kept(itinerary: "Itinerary", current: "Itinerary | None") -> "Itinerary":
+    """模型漏写了路程,而面板上同一个条目有一段没锁、现在仍然对得上的,就沿用(像 _keep_basic_facts 一样,
+    长对话里模型容易忘了抄)。对不上的不沿用。用户手填的由 with_user_marks 处理。"""
+    olds = _pair_with_current(itinerary, current)
+    days = []
+    for day, row in zip(itinerary.days, olds):
+        items = []
+        for (item, nxt), old in zip(item_pairs(day), row):
+            leg = old.travel if old else None
+            if (
+                item.travel is None
+                and leg is not None
+                and not leg.user_edited
+                and nxt is not None
+                and leg.from_place.strip() == item.place.strip()
+                and leg.to_place.strip() == nxt.place.strip()
+            ):
+                item = item.model_copy(update={"travel": leg})
+            items.append(item)
         days.append(day.model_copy(update={"items": items}))
     return itinerary.model_copy(update={"days": days})
 
@@ -276,55 +430,49 @@ def with_verified_facts(
     return itinerary.model_copy(update={"days": days})
 
 
-def with_stale_cleared(itinerary: "Itinerary", routes: dict[str, set[int]]) -> "Itinerary":
-    """「待更新」的条目更新过了就不再待更新:这个条目的耗时是本轮 get_route 重新查到的
-    (routes:终点 -> 本轮查到过的耗时)。模型自己写的数字不算:没有查询依据的,「待更新」保留。"""
-    days = []
-    for day in itinerary.days:
-        items = []
-        for item in day.items:
-            refreshed = item.travel_minutes is not None and item.travel_minutes in routes.get(item.place, ())
-            items.append(item.model_copy(update={"stale": None}) if item.stale and refreshed else item)
-        days.append(day.model_copy(update={"items": items}))
-    return itinerary.model_copy(update={"days": days})
-
-
 def with_user_marks(itinerary: "Itinerary", current: "Itinerary | None") -> "Itinerary":
-    """面板编辑留下的标记以服务端为准:模型提交的行程里,user_edited / stale 一律丢弃,
+    """面板编辑留下的标记以服务端为准:模型提交的行程里,条目的 user_edited、路程的 user_edited 一律丢弃,
     再按"同一个地点"从当前行程里带回来;period_label 模型没写就沿用当前的,写了就用模型的。
 
+    用户手填的路程(锁住的):
+    - 在面板上仍然对得上:模型改不了,原样写回;
+    - 在面板上已经对不上(用户把条目拖走了等):模型可以换成新的,但这是严重问题,提示词要求它先问用户;
+      模型没写、或者它写的没有通过核对(估算没有查询依据、和它自己提交的前后条目对不上),
+      就保留用户那一段(标出来)。绝不能因为模型的一次提交,让用户的数据凭空消失。
+    判断"在面板上对不上"只看提交之前的面板,不看模型这次提交的布局,免得模型先挪条目、再借口对不上去改。
+    调用前,模型自己写的路程必须已经核对过(without_claimed_locks、with_verified_travel、with_checked_legs)。
+
     current 为 None(新行程,或目的地变了)时没有可带的,标记全部清空。
-    同一地点出现多次时按先后顺序一一对应,不会让一个标记被两个条目重复领走。
     """
-    pool: dict[str, list[ItineraryItem]] = {}
+    olds = _pair_with_current(itinerary, current)
+    old_state: dict[int, str] = {}
     for day in current.days if current else []:
-        for item in day.items:
-            pool.setdefault(item.place, []).append(item)
+        for item, nxt in item_pairs(day):
+            old_state[id(item)] = leg_state(item, nxt)
 
     days = []
-    for day in itinerary.days:
+    for day, row in zip(itinerary.days, olds):
         items = []
-        for item in day.items:
-            matches = pool.get(item.place)
-            old = matches.pop(0) if matches else None
-            update: dict = {
-                "user_edited": old.user_edited if old else None,
-                "stale": old.stale if old else None,
-            }
+        for item, old in zip(day.items, row):
+            update: dict = {"user_edited": old.user_edited if old else None}
             if old and item.period_label is None:
                 update["period_label"] = old.period_label
+            leg = item.travel.model_copy(update={"user_edited": None}) if item.travel else None
+            if old and old.travel and old.travel.user_edited and (old_state[id(old)] == "ok" or leg is None):
+                leg = old.travel
+            update["travel"] = leg
             items.append(item.model_copy(update=update))
         days.append(day.model_copy(update={"items": items}))
     return itinerary.model_copy(update={"days": days})
 
 
 def _tool_parameters() -> dict:
-    """update_itinerary 的参数 schema。weather、user_edited、stale 由服务端维护,不让模型看到这些字段。"""
+    """update_itinerary 的参数 schema。weather、user_edited(条目的和路程的)由服务端维护,不让模型看到这些字段。"""
     schema = Itinerary.model_json_schema()
     schema["$defs"]["ItineraryDay"]["properties"].pop("weather", None)
     schema["$defs"].pop("DayWeather", None)
-    for mark in ("user_edited", "stale"):
-        schema["$defs"]["ItineraryItem"]["properties"].pop(mark, None)
+    schema["$defs"]["ItineraryItem"]["properties"].pop("user_edited", None)
+    schema["$defs"]["TravelLeg"]["properties"].pop("user_edited", None)
     # 现实信息的来源由服务端按搜索结果填(见 with_verified_facts),模型只写类型、内容和链接
     for field in ("site_name", "page_date", "checked_on", "official", "unconfirmed", "needs_check"):
         schema["$defs"]["Fact"]["properties"].pop(field, None)
@@ -336,7 +484,9 @@ UPDATE_ITINERARY_TOOL = ToolSpec(
     description=(
         "创建或修改用户的行程。每次调用都传入完整的最新行程(会整体替换面板上的旧行程)。"
         "每个条目必须标明数据来源 source:map=地图数据,weather=天气服务,model=你自己的知识。"
-        "period 取 morning/afternoon/evening。每天的天气由系统自动填入,不需要你写。"
+        "period 取 morning/afternoon/evening;每天的条目按上午、下午、晚上的顺序写。"
+        "每个条目的 travel 写「从这个条目到当天下一个条目」的路程(from_place、to_place 都要写清楚),"
+        "当天最后一个条目不写。每天的天气由系统自动填入,不需要你写。"
     ),
     parameters=_tool_parameters(),
 )

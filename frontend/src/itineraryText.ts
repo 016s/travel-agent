@@ -1,23 +1,50 @@
 /** 行程条目、天气怎么用文字表达:面板显示和 Markdown 导出共用,改一处两边一起变。 */
 import { PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
-import type { DayWeather, Fact, ItineraryItem } from './itinerary'
+import type { DayWeather, Fact, ItineraryItem, TravelLeg } from './itinerary'
 
-/** 待更新的条目导出时显示为「未核对」(GLOSSARY) */
+/** 对不上现在前后条目的路程,导出时显示为「未核对」(GLOSSARY:待更新) */
 export const STALE_EXPORT_LABEL = '未核对'
 export const USER_EDITED_LABEL = '用户改过'
 
-/** 条目的时段名:自定义时段用用户起的名字 */
+/** 条目的时段名:旧数据里用户起过时段名的,显示那个名字(只用来显示,不影响排序) */
 export const periodName = (item: ItineraryItem): string => item.period_label ?? PERIOD_LABEL[item.period]
 
 /** 条目的来源标签:用户改过的内容出自用户,不再标地图/模型来源 */
 export const sourceName = (item: ItineraryItem): string =>
   item.user_edited ? USER_EDITED_LABEL : SOURCE_LABEL[item.source]
 
-/** 交通和路上耗时,如「地铁 · 25 分钟」;两样都没有返回 null */
-export function travelText(item: ItineraryItem): string | null {
-  const parts = [item.transport, item.travel_minutes != null ? `${item.travel_minutes} 分钟` : undefined]
+/** 一段路程的方式和耗时,如「地铁 · 25 分钟」;两样都没有返回 null */
+export function travelText(leg: TravelLeg): string | null {
+  const parts = [leg.mode, leg.minutes != null ? `${leg.minutes} 分钟` : undefined]
   const text = parts.filter(Boolean).join(' · ')
   return text || null
+}
+
+/**
+ * 路程和现在的前后条目对不对得上:
+ * none = 没有路程;ok = 起点是这个条目、终点是当天下一个条目;broken = 对不上(下一站换了、自己改了名、
+ * 现在是当天最后一站)。next 是这个条目按显示顺序的下一个条目。
+ */
+export type LegState = 'none' | 'ok' | 'broken'
+
+export function legState(item: ItineraryItem, next: ItineraryItem | undefined): LegState {
+  const leg = item.travel
+  if (!leg) return 'none'
+  const matches =
+    next !== undefined && leg.from_place.trim() === item.place.trim() && leg.to_place.trim() === next.place.trim()
+  return matches ? 'ok' : 'broken'
+}
+
+/**
+ * 路程要不要提醒用户:对不上的路程,没手填过的只是「待更新」(助手会重新查),
+ * 手填过的是「严重问题」(助手不能擅自改,要用户决定)。
+ */
+export type LegIssue = 'none' | 'ok' | 'outdated' | 'serious'
+
+export function legIssue(item: ItineraryItem, next: ItineraryItem | undefined): LegIssue {
+  const state = legState(item, next)
+  if (state !== 'broken') return state
+  return item.travel?.user_edited ? 'serious' : 'outdated'
 }
 
 /** 一天天气的几段文字:第一段永远是概况(天气服务给的原文),后面是气温、降水概率(缺的就不出现) */

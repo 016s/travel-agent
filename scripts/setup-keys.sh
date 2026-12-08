@@ -272,6 +272,7 @@ step "到「配额管理 → 账户额度」给这个 Key 分配调用额度(只
 step "复制生成的 Key。"
 note "个人开发者额度:地点搜索每天 200 次,其余大多数接口每天 6000 次,并发 5。"
 note "如果控制台给这个 Key 开了「签名校验」,还要把 Secret Key 手动写进 backend/.env 的 TENCENT_MAP_SK(见 README)。"
+note "想要行程面板里可拖动、缩放的路线图:另建一把 Key(不要勾选产品,在控制台设域名白名单 localhost),手动写进 backend/.env 的 TENCENT_MAP_JS_KEY;或配代理 TENCENT_MAP_JS_PROXY(见 README「每天的路线图」)。不配则用静态图。"
 if ask_required TENCENT_MAP_KEY "粘贴腾讯地图 WebService Key:"; then
   write_env TENCENT_MAP_KEY "$TENCENT_MAP_KEY"
 else

@@ -66,13 +66,24 @@ class WebSearch(Protocol):
 WEB_SEARCH_TOOL = ToolSpec(
     name="web_search",
     description=(
-        "联网搜索会变化的现实信息:景点的开放时间、门票价格、闭馆或临时调整的通知等。"
-        "返回每条结果的摘要、链接和日期。写进行程前先搜索;搜不到可靠来源时,这项信息要写「未确认」,"
-        "不能凭印象填。搜索词要具体,带上景点全名和要查的内容,例如「成都博物馆 开放时间 门票」。"
+        "联网搜索,返回每条结果的摘要、链接和日期。两种用法:"
+        "①查会变化的现实信息:景点的开放时间、门票价格、闭馆或临时调整的通知等。写进行程前先搜索;"
+        "搜不到可靠来源时,这项信息要写「未确认」,不能凭印象填。搜索词要具体,带上景点全名和要查的内容,"
+        "例如「成都博物馆 开放时间 门票」。"
+        "②回答一般问题需要的最新信息:新闻、新品、产品和价格、赛事、政策、百科等,general 填 true。"
     ),
     parameters={
         "type": "object",
-        "properties": {"query": {"type": "string", "description": "搜索词,不超过 60 个字"}},
+        "properties": {
+            "query": {"type": "string", "description": "搜索词,不超过 60 个字"},
+            "general": {
+                "type": "boolean",
+                "description": (
+                    "不是在查景点的开放时间、门票、闭馆这类需要官方来源的行程信息时填 true:"
+                    "直接搜一次全网,不优先政府网站,结果也不按「官方来源」的行程规则处理。缺省 false"
+                ),
+            },
+        },
         "required": ["query"],
     },
 )
@@ -261,10 +272,15 @@ def age_text(page_date: str | None, today: date) -> str:
     return f"约 {days // 365} 年前"
 
 
-def format_results(query: str, results: list[SearchResult]) -> str:
+def format_results(query: str, results: list[SearchResult], general: bool = False) -> str:
     """给模型看的搜索结果:每条一块,带链接、页面日期(和距今多久)、相关度。官方来源标「官方」;
     结果里一个官方来源都没有时明确告诉模型,它写进行程时就知道这些不是官方的。
     相关度和新旧只是判断的依据,取舍交给模型:它要自己看这条是不是在说要查的地方、够不够新。"""
+    if not results and general:
+        return (
+            f"搜索「{query}」没有找到结果。可能是搜索词太窄或太口语化,或者这个信息没有公开。"
+            "可以换一种说法再搜;仍然没有,就如实告诉用户没有查到,凭已有知识回答的要提醒这可能不是最新的。"
+        )
     if not results:
         return (
             f"搜索「{query}」没有找到结果。可能的原因:搜索词太窄或太口语化、关键词没对上、"
@@ -283,7 +299,7 @@ def format_results(query: str, results: list[SearchResult]) -> str:
             f"链接:{r.url}\n摘要:{r.summary}"
         )
     note = ""
-    if not any(is_official(r.url) for r in results):
+    if not general and not any(is_official(r.url) for r in results):
         note = "没有找到官方来源(政府网站、景区官网),以下都是非官方的;写进行程时在内容里说明是非官方来源。\n"
     note += quality_hints(results, today)
     return (

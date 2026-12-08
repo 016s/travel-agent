@@ -188,10 +188,23 @@ def _weather(request: httpx.Request) -> dict:
     return realtime_body() if request.url.params.get("type") == "now" else weather_body()
 
 
+# 一张 1x1 的真 PNG:静态图接口成功时返回的是图片本身,不是 JSON
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def static_map(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
+
+
 DEFAULTS: dict[str, object] = {
     "/ws/district/v1/search": CITY_SEARCH,
     "/ws/place/v1/suggestion": _suggestion,
     "/ws/place/v1/search": POIS,
+    "/ws/geocoder/v1/": {"status": 347, "message": "无结果", "request_id": "r1"},
+    "/ws/staticmap/v2/": static_map,
     "/ws/direction/v1/walking/": WALKING,
     "/ws/direction/v1/transit/": TRANSIT,
     "/ws/direction/v1/driving/": DRIVING,
@@ -219,7 +232,10 @@ def tencent_map(
         body = table.get(request.url.path)
         if body is None:
             raise AssertionError(f"未预期的请求 {request.url}")
-        return httpx.Response(200, json=body(request) if callable(body) else body)
+        result = body(request) if callable(body) else body
+        if isinstance(result, httpx.Response):
+            return result
+        return httpx.Response(200, json=result)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
     kwargs.setdefault("retry_delay", 0)

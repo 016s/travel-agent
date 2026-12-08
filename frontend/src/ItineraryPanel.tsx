@@ -1,22 +1,26 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 
+import DayRouteMap from './DayRouteMap'
 import { downloadItineraryMarkdown, downloadItineraryPdf } from './exportActions'
 import { FORECAST_WINDOW_DAYS, PERIODS, PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
 import type { Fact, Itinerary, ItineraryItem, Period } from './itinerary'
-import { addItem, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
-import type { DropTarget, ItemPatch, ItemRef, When } from './itineraryEdit'
+import { addItem, clearTravel, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
+import type { DropTarget, ItemPatch, ItemRef, TravelPatch, When } from './itineraryEdit'
 import {
   FACT_KIND_LABEL,
   USER_EDITED_LABEL,
   factProvenance,
   isWebUrl,
   periodName,
-  travelText,
   weatherParts,
 } from './itineraryText'
+import { routeMapKey, useRouteMaps } from './routeMap'
+import TravelRow from './TravelRow'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+// 路程耗时的上限(分钟):72 小时,够用又能拦住明显打错的数字
+const MAX_TRAVEL_MINUTES = 4320
 
 /** 这天没有天气时给用户看的说明:日期还太远就告诉他什么时候能查,否则只说没有数据。 */
 function weatherMissingText(date?: string): string {
@@ -34,6 +38,30 @@ function weatherMissingText(date?: string): string {
 }
 
 const nameOf = (item: ItineraryItem) => item.place || '未命名条目'
+
+/** 耗时输入框的内容是否合法:可以空着;填了就必须是 0~MAX_TRAVEL_MINUTES 的整数 */
+function validMinutes(raw: string): boolean {
+  const t = raw.trim()
+  if (t === '') return true
+  return /^\d+$/.test(t) && Number(t) <= MAX_TRAVEL_MINUTES
+}
+
+function parseMinutes(raw: string): number | null {
+  const t = raw.trim()
+  return t === '' ? null : Number(t)
+}
+
+/** 插入这个时段的新条目,它会排在哪个条目前面(没有就是会成为当天最后一个,路程就填不了)。
+ * 和 itineraryEdit.ts 里 slotFor 的插入位置算法一致,这里只是提前算一遍给「添加条目」表单用。 */
+function nextAfterInsert(dayItems: ItineraryItem[], period: Period): ItineraryItem | undefined {
+  const rank = (p: Period) => PERIODS.indexOf(p)
+  const sorted = displayOrder(dayItems)
+  let at = 0
+  sorted.forEach((item, i) => {
+    if (rank(item.period) <= rank(period)) at = i + 1
+  })
+  return sorted[at]
+}
 
 /** 条目上的一条现实信息:有来源就带「来源」小标记(点开看网站、链接、页面日期、查询日期),
  * 没有可靠来源就标「未确认」,不显示具体数字。 */
@@ -86,67 +114,91 @@ function FactLine({ fact }: { fact: Fact }) {
   )
 }
 
-/** 表单里的时段选择:上午/下午/晚上,或者自定义一个名字(自定义的条目不参与自动排序) */
-type WhenValue = { kind: Period | 'custom'; label: string }
-
-const whenValid = (w: WhenValue) => w.kind !== 'custom' || w.label.trim() !== ''
-
-function WhenField({ value, onChange }: { value: WhenValue; onChange: (w: WhenValue) => void }) {
+/** 表单里的时段选择:只有上午、下午、晚上 */
+function WhenField({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
   return (
     <div className="when-field">
-      <select
-        aria-label="时段"
-        value={value.kind}
-        onChange={(e) => onChange({ ...value, kind: e.target.value as WhenValue['kind'] })}
-      >
+      <select aria-label="时段" value={value} onChange={(e) => onChange(e.target.value as Period)}>
         {PERIODS.map((p) => (
           <option key={p} value={p}>
             {PERIOD_LABEL[p]}
           </option>
         ))}
-        <option value="custom">自定义…</option>
       </select>
-      {value.kind === 'custom' && (
-        <input
-          aria-label="自定义时段"
-          placeholder="如:夜宵、10:30"
-          maxLength={8}
-          autoFocus // 选了「自定义…」才会出现,光标直接落进去等用户输入
-          value={value.label}
-          onChange={(e) => onChange({ ...value, label: e.target.value })}
-        />
-      )}
     </div>
   )
 }
 
-/** 编辑一个条目的时段、地点和描述。地点不能为空(要去掉条目请用删除),描述随意。 */
+/** 出行方式、耗时的两个输入框,「到下一站」的说明;当天最后一站(没有下一个条目)时禁用并解释原因。
+ * mode/minutes 由外层状态管理,这里只负责展示和把改动交给外层(touched 回调用来判断「有没有真的改过」:
+ * 只改了地点/描述/时段、没碰这两个框时,已有的路程要原样保留,不能被悄悄重写成当前显示的值)。 */
+function TravelFields({
+  nextPlace,
+  mode,
+  minutes,
+  onChange,
+}: {
+  nextPlace: string | undefined
+  mode: string
+  minutes: string
+  onChange: (mode: string, minutes: string) => void
+}) {
+  const disabled = nextPlace === undefined
+  return (
+    <div className="travel-fields">
+      <p className="travel-fields-hint">
+        {disabled ? '这是当天最后一站,没有下一站可以填路程' : `到下一站「${nextPlace || '未命名条目'}」:`}
+      </p>
+      <input
+        aria-label="出行方式"
+        placeholder="如:地铁、步行"
+        value={mode}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value, minutes)}
+      />
+      <input
+        aria-label="耗时(分钟)"
+        type="number"
+        min={0}
+        max={MAX_TRAVEL_MINUTES}
+        step={1}
+        placeholder="分钟"
+        value={minutes}
+        disabled={disabled}
+        onChange={(e) => onChange(mode, e.target.value)}
+      />
+    </div>
+  )
+}
+
+/** 编辑一个条目的时段、地点、描述和到下一站的路程。地点不能为空(要去掉条目请用删除),描述随意。
+ * 只有真的碰过出行方式、耗时这两个框,保存时才会写入路程(没碰就保持原样,不会被悄悄锁成手填)。 */
 function ItemEditor({
   item,
+  next,
   onSave,
   onCancel,
 }: {
   item: ItineraryItem
+  /** 这个条目按显示顺序的下一个条目;没有就是当天最后一站 */
+  next: ItineraryItem | undefined
   onSave: (patch: ItemPatch) => void
   onCancel: () => void
 }) {
   const [place, setPlace] = useState(item.place)
   const [description, setDescription] = useState(item.description)
-  const [when, setWhen] = useState<WhenValue>(
-    item.period_label
-      ? { kind: 'custom', label: item.period_label }
-      : { kind: item.period, label: '' },
-  )
-  const valid = place.trim() !== '' && whenValid(when)
+  // 旧数据里自定义时段的条目,下拉里显示它兼容用的时段;保存后就变回普通时段
+  const [when, setWhen] = useState<Period>(item.period)
+  const [mode, setMode] = useState(item.travel?.mode ?? '')
+  const [minutes, setMinutes] = useState(item.travel?.minutes != null ? String(item.travel.minutes) : '')
+  const [travelTouched, setTravelTouched] = useState(false)
+  const valid = place.trim() !== '' && validMinutes(minutes)
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!valid) return
-    onSave({
-      place: place.trim(),
-      description: description.trim(),
-      ...(when.kind === 'custom' ? { label: when.label.trim() } : { period: when.kind }),
-    })
+    const travel: TravelPatch | undefined = travelTouched ? { mode, minutes: parseMinutes(minutes) } : undefined
+    onSave({ place: place.trim(), description: description.trim(), period: when, ...(travel && { travel }) })
   }
 
   return (
@@ -163,6 +215,16 @@ function ItemEditor({
         value={description}
         onChange={(e) => setDescription(e.target.value)}
       />
+      <TravelFields
+        nextPlace={next?.place}
+        mode={mode}
+        minutes={minutes}
+        onChange={(m, min) => {
+          setMode(m)
+          setMinutes(min)
+          setTravelTouched(true)
+        }}
+      />
       <div className="item-actions">
         <button type="submit" className="btn btn-primary" disabled={!valid}>
           保存
@@ -175,29 +237,39 @@ function ItemEditor({
   )
 }
 
-/** 在某一天新增一个条目:选时段(可自定义)、写标题,可以同时写正文(和编辑时的两个空一致)。 */
-function AddItem({ onAdd }: { onAdd: (when: When, place: string, description: string) => void }) {
+/** 在某一天新增一个条目:选时段(上午、下午、晚上)、写标题,可以同时写正文和到下一站的路程
+ * (和编辑时的空一致)。只有时段是必需的,其余都可以先空着,之后再补。 */
+function AddItem({
+  dayItems,
+  onAdd,
+}: {
+  dayItems: ItineraryItem[]
+  onAdd: (when: When, place: string, description: string, travel?: TravelPatch) => void
+}) {
   const [open, setOpen] = useState(false)
-  const [when, setWhen] = useState<WhenValue>({ kind: 'morning', label: '' })
+  const [when, setWhen] = useState<Period>('morning')
   const [place, setPlace] = useState('')
   const [description, setDescription] = useState('')
-  // 标题和正文都可以先空着,之后再补;只要求时段选好了(选"自定义…"时要写上时段名)
-  const valid = whenValid(when)
+  const [mode, setMode] = useState('')
+  const [minutes, setMinutes] = useState('')
+  const valid = validMinutes(minutes)
+  const next = nextAfterInsert(dayItems, when)
 
   function close() {
     setOpen(false)
     setPlace('')
     setDescription('')
+    setMode('')
+    setMinutes('')
   }
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!valid) return
-    onAdd(
-      when.kind === 'custom' ? { label: when.label.trim() } : { period: when.kind },
-      place.trim(),
-      description.trim(),
-    )
+    const minutesNum = parseMinutes(minutes)
+    const travel: TravelPatch | undefined = mode.trim() !== '' || minutesNum != null ? { mode, minutes: minutesNum } : undefined
+    // 标题和正文都可以先空着,之后再补;时段总是选着的
+    onAdd({ period: when }, place.trim(), description.trim(), travel)
     close()
   }
 
@@ -229,6 +301,15 @@ function AddItem({ onAdd }: { onAdd: (when: When, place: string, description: st
         value={description}
         onChange={(e) => setDescription(e.target.value)}
       />
+      <TravelFields
+        nextPlace={next?.place}
+        mode={mode}
+        minutes={minutes}
+        onChange={(m, min) => {
+          setMode(m)
+          setMinutes(min)
+        }}
+      />
       <div className="item-actions">
         <button type="submit" className="btn btn-primary" disabled={!valid}>
           添加
@@ -244,11 +325,22 @@ function AddItem({ onAdd }: { onAdd: (when: When, place: string, description: st
 /** 正在拖动的条目:from 是被拖的条目,x/y 是指针位置,over 是指针此刻落在哪个缝隙上 */
 type Drag = { from: ItemRef; x: number; y: number; over: DropTarget | null }
 
-/** 指针下面是哪个缝隙(拖动时每个条目的上半和下半、空的一天,各有一个带 data-gap-* 的区域) */
+/** 指针下面是哪个缝隙(拖动时每个条目的上半和下半、空的一天,各有一个带 data-gap-* 的区域)。
+ * 指针在某一天的范围里、但不在任何感应区上(标题旁边、条目之间的空隙、「添加条目」那里)时,
+ * 按指针高度算:在哪个条目中线之上就是它前面的缝隙,都不是就是最后一个缝隙。
+ * 条目最终放在哪由 moveItem 按时段范围决定(跨天时归并到那天自己的时段范围里)。 */
 function gapAt(x: number, y: number): DropTarget | null {
-  const zone = document.elementFromPoint?.(x, y)?.closest<HTMLElement>('[data-gap-day]')
-  if (!zone) return null
-  return { day: Number(zone.dataset.gapDay), gap: Number(zone.dataset.gapIndex) }
+  const hit = document.elementFromPoint?.(x, y)
+  const zone = hit?.closest<HTMLElement>('[data-gap-day]')
+  if (zone) return { day: Number(zone.dataset.gapDay), gap: Number(zone.dataset.gapIndex) }
+  const section = hit?.closest<HTMLElement>('[data-day-index]')
+  if (!section) return null
+  const rows = Array.from(section.querySelector('ul')?.children ?? [])
+  const above = rows.findIndex((row) => {
+    const box = row.getBoundingClientRect()
+    return y < box.top + box.height / 2
+  })
+  return { day: Number(section.dataset.dayIndex), gap: above === -1 ? rows.length : above }
 }
 
 /**
@@ -274,6 +366,7 @@ export default function ItineraryPanel({
   const [editing, setEditing] = useState<ItemRef | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const [exportingPdf, setExportingPdf] = useState(false)
+  const routeMaps = useRouteMaps()
   // 行程被换掉(撤销、助手推来新行程)后,正在编辑的下标可能已经指向别的条目
   const [seen, setSeen] = useState(itinerary)
   if (seen !== itinerary) {
@@ -387,7 +480,7 @@ export default function ItineraryPanel({
               <button
                 type="button"
                 role="menuitem"
-                title="把当前行程下载为 PDF 文件"
+                title="把当前行程导出为 PDF 文件"
                 onClick={() => exportPdf(itinerary)}
               >
                 导出 PDF
@@ -395,10 +488,10 @@ export default function ItineraryPanel({
               <button
                 type="button"
                 role="menuitem"
-                title="把当前行程下载为 Markdown 文件"
+                title="把当前行程导出为 Markdown 文件"
                 onClick={() => downloadItineraryMarkdown(itinerary)}
               >
-                下载 Markdown
+                导出 Markdown
               </button>
             </span>
           </span>
@@ -432,10 +525,17 @@ export default function ItineraryPanel({
         <div className="days">
           {itinerary.days.map((day, dayIndex) => {
             const items = displayOrder(day.items)
+            // 路线图按面板上显示的顺序发地名;状态按「目的地 + 第几天」存,换了行程就是全新的
+            const places = items.map((item) => item.place.trim())
+            const mapId = `${itinerary.destination}#${day.day}`
+            const mapKey = routeMapKey(itinerary.destination, places)
+            const dayMap = routeMaps.maps[mapId]
+            const numbered = dayMap?.key === mapKey ? dayMap.result : null
             return (
               <section
                 key={day.day}
                 aria-label={`第 ${day.day} 天`}
+                data-day-index={dayIndex}
                 className={`itinerary-day${dayIndex === 0 ? ' is-first' : ''}`}
               >
                 <h4>
@@ -453,9 +553,22 @@ export default function ItineraryPanel({
                     <span>{weatherMissingText(day.date)}</span>
                   </p>
                 )}
+                {places.some(Boolean) && (
+                  <DayRouteMap
+                    day={day.day}
+                    map={dayMap}
+                    currentKey={mapKey}
+                    places={places}
+                    onToggle={() => routeMaps.toggle(mapId, itinerary.destination, places)}
+                    onLoad={() => routeMaps.load(mapId, itinerary.destination, places)}
+                    onUnavailable={() => routeMaps.interactiveFailed(mapId, itinerary.destination, places)}
+                  />
+                )}
                 <ul>
                   {items.map((item, index) => {
                     const ref = { day: dayIndex, index }
+                    const next = items[index + 1]
+                    const stop = numbered?.labels[index] ?? null
                     const isEditing = editing?.day === dayIndex && editing.index === index
                     const lineTop = over?.day === dayIndex && over.gap === index
                     const lineBottom =
@@ -492,19 +605,34 @@ export default function ItineraryPanel({
                           {isEditing ? (
                             <ItemEditor
                               item={item}
+                              next={next}
                               onSave={(patch) => apply(updateItem(itinerary, ref, patch))}
                               onCancel={() => setEditing(null)}
                             />
                           ) : (
                             <>
-                              {item.place ? (
-                                <strong>{item.place}</strong>
-                              ) : (
-                                // 标题可以先空着:显示一个淡色的说明,免得整行只剩按钮、看不出这是个条目
-                                <strong className="untitled">未填写标题</strong>
-                              )}
+                              <div className="item-head">
+                                {stop && (
+                                  // 和路线图上的标记同一个编号;只在图是按当前行程画的时候才显示
+                                  <span className="stop-badge" aria-label={`路线图编号 ${stop}`}>
+                                    {stop}
+                                  </span>
+                                )}
+                                {item.place ? (
+                                  <strong>{item.place}</strong>
+                                ) : (
+                                  // 标题可以先空着:显示一个淡色的说明,免得整行只剩按钮、看不出这是个条目
+                                  <strong className="untitled">未填写标题</strong>
+                                )}
+                              </div>
                               {item.description && <p>{item.description}</p>}
-                              {travelText(item) && <p className="travel">{travelText(item)}</p>}
+                              <TravelRow
+                                item={item}
+                                next={next}
+                                editable={editable}
+                                onEdit={() => setEditing(ref)}
+                                onClear={() => apply(clearTravel(itinerary, ref))}
+                              />
                               {item.facts?.map((fact, i) => (
                                 <FactLine key={`${fact.kind}-${i}`} fact={fact} />
                               ))}
@@ -553,14 +681,6 @@ export default function ItineraryPanel({
                               未查证
                             </span>
                           )}
-                          {item.stale && (
-                            <span
-                              className="source source-stale"
-                              title="你改动后,这里的路程等信息可能已不准,等助手重新核对"
-                            >
-                              待更新
-                            </span>
-                          )}
                         </span>
                         {drag && (
                           <>
@@ -588,8 +708,9 @@ export default function ItineraryPanel({
                 )}
                 {editable && (
                   <AddItem
-                    onAdd={(when, place, description) =>
-                      apply(addItem(itinerary, dayIndex, when, place, description))
+                    dayItems={day.items}
+                    onAdd={(when, place, description, travel) =>
+                      apply(addItem(itinerary, dayIndex, when, place, description, travel))
                     }
                   />
                 )}

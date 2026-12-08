@@ -33,17 +33,16 @@ from reportlab.platypus import (
     Spacer,
 )
 
-from .itinerary import DayWeather, Fact, Itinerary, ItineraryDay, ItineraryItem, day_date
+from .itinerary import DayWeather, Fact, Itinerary, ItineraryDay, ItineraryItem, day_date, item_pairs, leg_state
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT = "VoyageSans"
 FONT_BOLD = "VoyageSans-Bold"
 
-PERIODS = ("morning", "afternoon", "evening")
 PERIOD_LABEL = {"morning": "上午", "afternoon": "下午", "evening": "晚上"}
 SOURCE_LABEL = {"map": "地图数据", "weather": "天气服务", "model": "模型知识"}
 FACT_KIND_LABEL = {"opening_hours": "开放时间", "ticket_price": "门票", "closure": "闭馆"}
-STALE_LABEL = "未核对"  # GLOSSARY:待更新的条目导出时显示为「未核对」
+STALE_LABEL = "未核对"  # GLOSSARY:待更新的路程(和现在的前后条目对不上)导出时显示为「未核对」
 USER_EDITED_LABEL = "用户改过"
 
 INK = colors.HexColor("#1f2933")
@@ -138,24 +137,18 @@ def _fact_text(fact: Fact) -> str:
     return f"{label}:{_text(fact.text)}({' · '.join(parts)})"
 
 
-def _travel_text(item: ItineraryItem) -> str | None:
-    parts = [item.transport, f"{item.travel_minutes} 分钟" if item.travel_minutes is not None else None]
-    return " · ".join(p for p in parts if p) or None
-
-
-def _display_order(items: list[ItineraryItem]) -> list[ItineraryItem]:
-    """和面板一致:普通条目按上午/下午/晚上排(同一时段保持原先后),自定义时段的条目钉在自己的位置上。"""
-    standard = sorted((i for i in items if not i.period_label), key=lambda i: PERIODS.index(i.period))
-    it = iter(standard)
-    return [i if i.period_label else next(it) for i in items]
-
-
-def _period_name(item: ItineraryItem) -> str:
-    return item.period_label or PERIOD_LABEL[item.period]
-
-
-def _period_key(item: ItineraryItem) -> str:
-    return f"custom:{item.period_label}" if item.period_label else item.period
+def _travel_line(item: ItineraryItem, next_item: ItineraryItem | None) -> str | None:
+    """条目的路程一行:从这个条目到当天下一个条目。对不上现在的前后条目时写「未核对」(GLOSSARY:待更新)。"""
+    state = leg_state(item, next_item)
+    if state == "none":
+        return None
+    leg = item.travel
+    assert leg is not None
+    if state == "broken":
+        return f"路程:{STALE_LABEL}(与现在的下一站不一致)"
+    parts = [leg.mode, f"{leg.minutes} 分钟" if leg.minutes is not None else None]
+    detail = " · ".join(p for p in parts if p)
+    return f"路程:到「{leg.to_place}」" + (f" · {detail}" if detail else "") + ("(手填)" if leg.user_edited else "")
 
 
 # --- 给后面的工单留的位置 -------------------------------------------------------------
@@ -174,25 +167,25 @@ def _item_image_slot(item: ItineraryItem) -> list[Flowable]:
 # -------------------------------------------------------------------------------------
 
 
-def _item_flowables(item: ItineraryItem, st: dict[str, ParagraphStyle]) -> list[Flowable]:
+def _item_flowables(
+    item: ItineraryItem, next_item: ItineraryItem | None, st: dict[str, ParagraphStyle]
+) -> list[Flowable]:
     out: list[Flowable] = [Paragraph(_text(item.place) if item.place else "未填写标题", st["place"])]
     if item.description:
         out.append(Paragraph(_text(item.description), st["desc"]))
-    travel = _travel_text(item)
+    travel = _travel_line(item, next_item)
     if travel:
-        out.append(Paragraph(f"交通:{_text(travel)}", st["line"]))
+        text = _text(travel)
+        if travel.startswith(f"路程:{STALE_LABEL}"):
+            text = f'<font color="{WARN.hexval().replace("0x", "#")}">{text}</font>'
+        out.append(Paragraph(text, st["line"]))
     for fact in item.facts:
         out.append(Paragraph(_fact_text(fact), st["line"]))
     out.extend(_item_image_slot(item))
     tags = [USER_EDITED_LABEL if item.user_edited else SOURCE_LABEL[item.source]]
     if item.no_map_data and not item.user_edited:
         tags.append("无实时地图数据")
-    if item.stale:
-        tags.append(STALE_LABEL)
-    markup = " · ".join(
-        f'<font color="{WARN.hexval().replace("0x", "#")}">{t}</font>' if t == STALE_LABEL else t for t in tags
-    )
-    out.append(Paragraph(markup, st["tags"]))
+    out.append(Paragraph(" · ".join(tags), st["tags"]))
     out.append(Spacer(1, 7))
     return out
 
@@ -227,14 +220,13 @@ def _day_flowables(it: Itinerary, day: ItineraryDay, st: dict[str, ParagraphStyl
         out.append(Paragraph(f"天气:{_weather_text(day.weather)}", st["weather"]))
     out.extend(_day_map_slot(day))
     current: str | None = None
-    group: list[Flowable] = []
-    for item in _display_order(day.items):
-        key = _period_key(item)
-        flows = _item_flowables(item, st)
-        if key != current:
-            current = key
+    # 条目已经严格按上午、下午、晚上排好(见 ItineraryDay),按时段分组
+    for item, next_item in item_pairs(day):
+        flows = _item_flowables(item, next_item, st)
+        if item.period != current:
+            current = item.period
             # 时段标题和它下面的第一个条目放在一起,不让标题孤零零留在页底
-            out.append(KeepTogether([Paragraph(_text(_period_name(item)), st["period"]), *flows]))
+            out.append(KeepTogether([Paragraph(_text(PERIOD_LABEL[item.period]), st["period"]), *flows]))
         else:
             out.append(KeepTogether(flows))
     if not day.items:

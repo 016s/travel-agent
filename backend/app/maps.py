@@ -55,6 +55,10 @@ class NoCoverageError(MapError):
     """目的地没有地图数据:境外,或境内但没有数据的地方(如台湾)。"""
 
 
+class PlaceNotFoundError(MapError):
+    """解析不出这个地点的坐标(没有这个地名,或解析到了别的区域)。和额度用完、网络错误不同:换个地点就行。"""
+
+
 class AreaTooBroadError(MapError):
     """查询范围太大,换成更具体的地方就能查(如省)。消息直接告诉模型怎么改,不当成「没有数据」。"""
 
@@ -154,7 +158,7 @@ SEARCH_NEARBY_TOOL = ToolSpec(
 GET_ROUTE_TOOL = ToolSpec(
     name="get_route",
     description=(
-        "查询同一城市内两个地点之间的路程耗时(腾讯地图数据),用于填写条目的 transport 和 travel_minutes。"
+        "查询同一城市内两个地点之间的路程耗时(腾讯地图数据),用于填写条目的 travel(从这个条目到当天下一个条目的路程)。"
         "驾车会附带高速过路费,公交/地铁会附带预估票价。"
     ),
     parameters={
@@ -177,7 +181,7 @@ GET_TRAVEL_MATRIX_TOOL = ToolSpec(
     name="get_travel_matrix",
     description=(
         "一次查出同一城市里几个地点两两之间的耗时和距离(腾讯地图数据),用来判断一天里先去哪个、后去哪个更顺路。"
-        f"最多 {MATRIX_MAX_PLACES} 个地点。注意:这里不含公交,条目的 transport 和 travel_minutes "
+        f"最多 {MATRIX_MAX_PLACES} 个地点。注意:这里不含公交,条目的 travel "
         "仍要用 get_route 查,这个工具只用来排顺序。"
     ),
     parameters={
@@ -205,7 +209,7 @@ GET_INTERCITY_ROUTE_TOOL = ToolSpec(
     name="get_intercity_route",
     description=(
         "查询两个城市之间的公共交通(火车、长途换乘),返回车次、发到时间、耗时和票价(腾讯地图数据)。"
-        "用于多城市行程里安排城市之间怎么走。同一城市内的路程用 get_route。"
+        "用于回答用户问的「A 城到 B 城怎么去」(不用来排多城市行程,行程一次只规划一个城市)。同一城市内的路程用 get_route。"
         "车次和票价会变,告诉用户时请提醒以购票平台为准。"
     ),
     parameters={
@@ -344,6 +348,7 @@ CITY_LIKE_PROVINCES = {"11", "12", "31", "50", "81", "82"}
 
 def sign(path: str, params: dict[str, object], secret_key: str) -> str:
     """WebService 的签名校验:md5(路径 + "?" + 按参数名升序拼的原始参数 + SK),小写 32 位。
+    同名参数(值是列表)按顺序各算一次;文档没有说明重复参数怎么签,这个写法没有用开了签名校验的 Key 验证过。
 
     参数用原始值(不做 URL 编码);值里有 # % & 时,文档的方案二是先把这三个字符编码再算。
     路径要和实际请求的一致(末尾有没有 / 都行,但必须一致)。"""
@@ -351,7 +356,10 @@ def sign(path: str, params: dict[str, object], secret_key: str) -> str:
     def raw(value: object) -> str:
         return str(value).replace("%", "%25").replace("#", "%23").replace("&", "%26")
 
-    query = "&".join(f"{k}={raw(params[k])}" for k in sorted(params) if k != "sig")
+    def values(value: object) -> list[object]:
+        return list(value) if isinstance(value, (list, tuple)) else [value]
+
+    query = "&".join(f"{k}={raw(v)}" for k in sorted(params) if k != "sig" for v in values(params[k]))
     return hashlib.md5(f"{path}?{query}{secret_key}".encode()).hexdigest()
 
 
@@ -452,6 +460,7 @@ class TencentMapProvider:
         self._matrix_in_chunks = False  # 一次算完被限流过,之后直接分批
         self._cities: dict[str, CityLocation] = {}  # 城市名 -> 定位,避免重复请求
         self._places: dict[tuple[str, str], Located] = {}  # (城市 adcode, 地点名) -> 坐标
+        self.route_maps: dict[tuple[str, tuple[str, ...]], object] = {}  # 画好的路线图,见 routemap.py
 
     async def _throttle(self) -> None:
         async with self._gate:
@@ -463,6 +472,19 @@ class TencentMapProvider:
     async def get(self, path: str, params: dict[str, object], attempts: int | None = None) -> dict:
         """调用腾讯接口并返回 JSON(status 为 0)。失败时记录原因(不含 key)并抛 MapError,
         code 是腾讯的 status;网络问题 code 为 None。attempts:遇到每秒限流时最多试几次(缺省 3)。"""
+        result = await self._call(path, params, attempts, image=False)
+        assert isinstance(result, dict)
+        return result
+
+    async def get_image(self, path: str, params: dict[str, object], attempts: int | None = None) -> bytes:
+        """调用返回图片的接口(静态图):成功时是图片本身,失败时和 get 一样抛 MapError。"""
+        result = await self._call(path, params, attempts, image=True)
+        assert isinstance(result, bytes)
+        return result
+
+    async def _call(
+        self, path: str, params: dict[str, object], attempts: int | None, image: bool
+    ) -> dict | bytes:
         max_attempts = attempts or self.MAX_ATTEMPTS
         full: dict[str, object] = {**params, "key": self._key}
         if self._secret:
@@ -472,6 +494,8 @@ class TencentMapProvider:
             try:
                 response = await self._client.get(f"{self.BASE}{path}", params=full)
                 response.raise_for_status()
+                if image and response.headers.get("content-type", "").startswith("image/"):
+                    return response.content
                 data = response.json()
             except (httpx.HTTPError, ValueError) as e:
                 # 不带上原始异常文本:里面的 URL 含有 key
@@ -481,6 +505,8 @@ class TencentMapProvider:
                 raise MapError("地图服务返回了无法解析的数据")
             status = str(data.get("status"))
             if status == "0":
+                if image:  # 要图片却收到了 JSON 成功体:不是我们认得的响应
+                    raise MapError("地图服务返回了无法解析的数据")
                 return data
             logger.warning("腾讯地图返回错误 %s:%s(%s)", path, data.get("message"), status)
             if status in RATE_LIMIT_CODES:
@@ -578,7 +604,7 @@ class TencentMapProvider:
             data = await self.get("/ws/geocoder/v1/", {"address": f"{city.address}{name}"})
         except MapError as e:
             if e.code in NO_RESULT_CODES or e.code in {"300", "306", "310", "320", "330", "348", "395"}:
-                raise MapError(f"找不到地点「{name}」") from None
+                raise PlaceNotFoundError(f"找不到地点「{name}」") from None
             raise
         result = data.get("result") or {}
         reliability = result.get("reliability")
@@ -586,11 +612,28 @@ class TencentMapProvider:
         try:
             location = _latlng(result.get("location"))
         except ValueError:
-            raise MapError(f"找不到地点「{name}」") from None
+            raise PlaceNotFoundError(f"找不到地点「{name}」") from None
         # 可信度 1~10,不到 7 说明地址没解析准;解析到别的区域的同名地点也不要
         if not in_city or not isinstance(reliability, (int, float)) or reliability < 7:
-            raise MapError(f"找不到地点「{name}」")
+            raise PlaceNotFoundError(f"找不到地点「{name}」")
         return Located(name, location)
+
+    async def locate_points(self, city: str, names: list[str]) -> list[str | None]:
+        """按顺序把一组地名解析成「纬度,经度」,解析不到的是 None(重名、没有这个地名、空名字)。
+
+        城市不在覆盖范围内抛 NoCoverageError;额度用完、限流、网络错误等抛 MapError,
+        由调用方决定怎么降级。一个地名解析不到不影响其他地名。"""
+        located = await self.locate_city(city)
+        points: list[str | None] = []
+        for name in names:
+            if not name.strip():
+                points.append(None)
+                continue
+            try:
+                points.append((await self._locate_place(located, name.strip())).location)
+            except PlaceNotFoundError:
+                points.append(None)
+        return points
 
     async def search_places(self, city: str, keyword: str) -> list[Place]:
         located = await self.locate_city(city)

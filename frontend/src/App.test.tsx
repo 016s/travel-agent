@@ -344,40 +344,13 @@ test('收起侧栏时侧栏仍保持挂载(才能播放收起动画),但读屏�
   expect(screen.getByRole('navigation', { name: '历史行程' })).toBeInTheDocument()
 })
 
-test('主题默认是黑夜;点击右上角按钮切到白天,刷新后保持,再点切回黑夜', async () => {
+test('没有切换黑夜/白天的按钮:页面固定用黑夜配色,不再读取以前存下的主题', () => {
   mockBackend()
-  const first = render(<App />)
-  expect(document.documentElement.dataset.theme).toBe('dark')
-
-  await userEvent.click(screen.getByRole('button', { name: '切换到白天模式' }))
-
-  expect(document.documentElement.dataset.theme).toBe('light')
-  expect(screen.getByRole('button', { name: '切换到黑夜模式' })).toBeInTheDocument()
-  first.unmount()
-  delete document.documentElement.dataset.theme // 模拟刷新:页面属性清空,只剩 localStorage
-
-  render(<App />)
-  expect(document.documentElement.dataset.theme).toBe('light')
-
-  await userEvent.click(screen.getByRole('button', { name: '切换到黑夜模式' }))
-  expect(document.documentElement.dataset.theme).toBe('dark')
-})
-
-test('localStorage 不可用时主题仍能切换', async () => {
-  mockBackend()
-  vi.stubGlobal('localStorage', {
-    getItem: () => {
-      throw new Error('denied')
-    },
-    setItem: () => {
-      throw new Error('denied')
-    },
-  })
+  localStorage.setItem('travel-agent:theme', 'light') // 以前选过白天的用户
   render(<App />)
 
-  await userEvent.click(screen.getByRole('button', { name: '切换到白天模式' }))
-
-  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(screen.queryByRole('button', { name: /切换到(白天|黑夜)模式/ })).toBeNull()
+  expect(document.documentElement.dataset.theme).toBeUndefined()
 })
 
 test('对话太长时点"从当前行程开启新对话":清空对话但保留行程,首次发送新建会话并带上行程', async () => {

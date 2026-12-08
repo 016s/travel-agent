@@ -1,6 +1,6 @@
-/* Voyage · 深色单色设计体系。灰阶为主,只有「数据来源」和状态点用了很淡的色相。 */
+/* Voyage · 深色单色设计体系(只有这一套配色)。灰阶为主,只有「数据来源」和状态点用了很淡的色相。 */
 :root {
-  --ink: 255 255 255; /* 叠加层用的"墨色"通道:黑夜是白,白天是黑 */
+  --ink: 255 255 255; /* 叠加层用的"墨色"通道 */
 
   /* 黑夜配色:取自参考图(深色聊天界面)的实测像素值 */
   --bg: #151517; /* 页面底色 */
@@ -53,45 +53,6 @@
   text-rendering: optimizeLegibility;
 }
 
-/* 白天主题:只覆盖颜色变量,布局与组件样式完全共用 */
-:root[data-theme='light'] {
-  --ink: 12 12 15;
-
-  /* 白天配色:与黑夜同一套层级与用色位置。参考图只有深色,这里的数值由黑夜推出
-     (层级 页面底 < 面板 < 最高表面;蓝色出现在同样的位置),文字对比度均 ≥ 4.5:1 */
-  --bg: #f0f1f3; /* 页面底色 */
-  --panel: #f8f9fa; /* 侧栏与面板底色 */
-  --panel-2: #ffffff; /* 输入框、气泡:最高的表面 */
-  --raise: #e6e8ec; /* 选中项 */
-  --raise-2: #eceef1; /* 悬停 */
-  --line: #e1e3e7; /* 分隔线 */
-  --line-2: #d0d3d9; /* 输入框等的边框 */
-  --fg: #17181a;
-  --fg-2: #4b5058;
-  --fg-3: #656a72; /* 次要文字与占位符 */
-  --fg-4: #a4a9b1; /* 仅装饰性元素(图标、分隔) */
-  --accent: #3b6bf0;
-  --brand: var(--accent);
-  --btn: #e8eaee; /* "新建"按钮 */
-  --btn-border: #d4d7dd;
-  --btn-hover: #dfe2e7;
-  --btn-fg: #17181a;
-  --send: var(--accent); /* 发送按钮:可用 / 悬停 / 禁用 */
-  --send-hover: #2f5ce0;
-  --send-fg: #fff;
-  --send-off: #b9c8f5;
-  --send-off-fg: #ffffff;
-  --tag-bg: #eaf0ff; /* 蓝色标签(待确认 / 已确认) */
-  --tag-border: #b6c8f7;
-  --tag-fg: #2a56d6;
-  --ok: #2f7a4d;
-  --info: #2f5f93;
-  --danger: #b4454a;
-  --glow: transparent;
-  --panel-edge: none;
-  color-scheme: light;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -99,6 +60,8 @@
 html,
 body {
   height: 100%;
+  /* 触摸板双指滑动到头时,不把滚动传给整个页面,也不做橡皮筋回弹(否则页面会整块上下颠簸、露出底下的黑色) */
+  overscroll-behavior: none;
 }
 
 body {
@@ -276,9 +239,8 @@ button {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
-/* 页头的图标按钮:侧栏收放、主题切换 */
-.sidebar-toggle,
-.theme-toggle {
+/* 页头的图标按钮:侧栏收放 */
+.sidebar-toggle {
   width: 30px;
   height: 30px;
   display: grid;
@@ -290,34 +252,9 @@ button {
     color 0.18s var(--ease);
 }
 
-.sidebar-toggle:hover,
-.theme-toggle:hover {
+.sidebar-toggle:hover {
   background: var(--raise-2);
   color: var(--fg);
-}
-
-/* 主题按钮:太阳和月亮叠放,按当前主题旋转淡入淡出;显示的是"点了会变成的那个" */
-.theme-toggle {
-  position: relative;
-}
-
-.theme-toggle svg {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  transition:
-    opacity 0.3s var(--ease),
-    transform 0.4s var(--ease);
-}
-
-.theme-toggle[data-theme-current='dark'] .icon-moon {
-  opacity: 0;
-  transform: rotate(-70deg) scale(0.5);
-}
-
-.theme-toggle[data-theme-current='light'] .icon-sun {
-  opacity: 0;
-  transform: rotate(70deg) scale(0.5);
 }
 
 /* 图标:外框 + 左侧竖栏;展开时竖栏实心,收起时变淡 */
@@ -498,6 +435,7 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain; /* 滚动到头就停,不传给外层页面 */
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -596,6 +534,7 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain; /* 滚动到头就停,不传给外层页面 */
   padding: 20px 16px 8px;
   display: flex;
   flex-direction: column;
@@ -877,6 +816,7 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain; /* 滚动到头就停,不传给外层页面 */
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -1068,11 +1008,6 @@ button {
   color: var(--fg-2);
 }
 
-.item-body .travel {
-  font-size: 11.5px;
-  color: var(--fg-3);
-}
-
 .source {
   padding: 1px 8px;
   border: 1px solid var(--line-2);
@@ -1158,16 +1093,106 @@ button {
   letter-spacing: 0.04em;
 }
 
-/* 用户改过:蓝色实线;待更新:虚线,表示里面的工具数据先别全信 */
+/* 用户改过:蓝色实线 */
 .source-user {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
-.source-stale {
-  border-style: dashed;
+/* 一个条目到下一个条目的路程(TravelRow):四种状态按醒目程度递增 */
+.travel-row {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+/* 对得上现在的前后条目:和其他次要文字一样淡 */
+.travel-row-ok {
+  color: var(--fg-3);
+}
+
+.travel-locked {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  font-size: 10px;
+  color: var(--fg-3);
+}
+
+/* 还没有路程:比正常的路程更淡;可点开补填的做成按钮样式,鼠标悬停有提示 */
+.travel-row-missing {
+  color: var(--fg-4);
+  font-style: italic;
+}
+
+button.travel-row-missing {
+  cursor: pointer;
+}
+
+button.travel-row-missing:hover {
+  color: var(--fg-3);
+}
+
+/* 待更新(没手填过,对不上了):提醒但不报警,虚线左边框 */
+.travel-row-outdated {
+  padding-left: 8px;
+  border-left: 2px dashed var(--fg-4);
   color: var(--fg-2);
-  cursor: help;
+}
+
+/* 严重问题(手填过,对不上了):助手不能擅自改,必须让用户看到并处理 */
+.travel-row-serious {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
+}
+
+.travel-row-serious p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.travel-row-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* 出行方式、耗时两个输入框(编辑 / 添加条目表单):和 when-field 一行,说明文字在上面 */
+.travel-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.travel-fields-hint {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--fg-3);
+}
+
+.travel-fields input[aria-label='出行方式'] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.travel-fields input[aria-label='耗时(分钟)'] {
+  flex: 0 0 76px;
+  width: 76px;
 }
 
 /* 按钮:默认是有边框的灰按钮,主操作(保存、添加)是实心的强调色 */
@@ -1457,6 +1482,14 @@ button {
   }
 }
 
+/* 宽屏:整页固定在窗口里,只有三栏里面各自滚动 */
+@media (min-width: 1081px) {
+  html,
+  body {
+    overflow: hidden;
+  }
+}
+
 /* 窄屏改为整页纵向滚动:历史列表 → 对话 → 行程草稿 */
 @media (max-width: 1080px) {
   .app {
@@ -1539,27 +1572,10 @@ button {
   }
 }
 
-/* 切换主题的瞬间,让背景、边框、文字颜色一起渐变 */
-:root.theme-anim,
-:root.theme-anim *,
-:root.theme-anim *::before,
-:root.theme-anim *::after {
-  transition:
-    background-color 0.35s ease,
-    border-color 0.35s ease,
-    color 0.35s ease,
-    fill 0.35s ease,
-    stroke 0.35s ease !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after,
-  :root.theme-anim,
-  :root.theme-anim *,
-  :root.theme-anim *::before,
-  :root.theme-anim *::after {
+  *::after {
     animation: none !important;
     transition: none !important;
   }
@@ -1674,4 +1690,96 @@ button {
 
 .fact-detail a {
   color: var(--accent);
+}
+
+/* ---------- 每天的路线图 ---------- */
+.day-map {
+  margin: 0 0 8px;
+}
+
+.day-map-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.day-map-toggle:hover {
+  color: var(--fg);
+}
+
+.day-map-toggle small {
+  color: var(--fg-3);
+  font-size: 11.5px;
+}
+
+.day-map-body {
+  margin-top: 6px;
+}
+
+.day-map-body figure {
+  margin: 0;
+}
+
+.day-map-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.day-map-body figure.is-updating img {
+  opacity: 0.5;
+}
+
+/* 可拖动的交互地图:有固定高度,拖动、缩放都在这个框里 */
+.day-map-canvas {
+  width: 100%;
+  height: 320px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.day-map-body figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--fg-3);
+}
+
+.day-map-message {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+/* 条目名字前的编号:和图上的红色标记同一个数字 */
+.item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stop-badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #d93f3f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
 }

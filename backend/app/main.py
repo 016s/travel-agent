@@ -1,8 +1,9 @@
+import base64
 import json
 import os
 from dataclasses import asdict
 from collections.abc import AsyncIterator
-from typing import Literal
+from typing import Annotated, Literal
 
 import logging
 from pathlib import Path
@@ -28,6 +29,7 @@ from .llm import (
 from .maps import MapProvider, TencentMapProvider
 from .notes import NoteBook, NoteSaved
 from .pdf_export import itinerary_to_pdf
+from .routemap import ATTRIBUTION, draw_route_map, locate_route_points
 from .sync import describe_changes
 from .websearch import DeepSeekSearch, WebSearch
 from .httpdiag import redact
@@ -117,6 +119,60 @@ def get_map_provider() -> MapProvider | None:
     if _maps is None and key:
         _maps = TencentMapProvider(key, secret_key=(os.environ.get("TENCENT_MAP_SK") or "").strip() or None)
     return _maps
+
+
+class RouteMapRequest(BaseModel):
+    city: str = Field(min_length=1, max_length=50)
+    # 当天要画的地名,按面板上显示的顺序;解析不到的不画,编号按画出来的点从 1 排
+    places: list[Annotated[str, Field(max_length=100)]] = Field(min_length=1, max_length=30)
+
+
+@app.post("/api/map/route")
+async def route_map(
+    req: RouteMapRequest, maps: MapProvider | None = Depends(get_map_provider)
+) -> dict:
+    """一天的路线图。图由后端向腾讯取,返回的只有图片(base64)和每个地名的编号,不含 Key。
+    画不出来(没有足够能定位的地点、没有地图数据、额度用完等)不算错误:image 为空,message 说明原因。
+    没配腾讯地图 Key 时这个功能不启用(503)。"""
+    if not isinstance(maps, TencentMapProvider):
+        raise HTTPException(status_code=503, detail="没有配置腾讯地图 Key,无法生成路线图")
+    drawn = await draw_route_map(maps, req.city.strip(), [p.strip() for p in req.places])
+    return {
+        "image": f"data:{drawn.mime};base64,{base64.b64encode(drawn.image).decode()}" if drawn.image else None,
+        "labels": drawn.labels,
+        "message": drawn.message,
+        "attribution": ATTRIBUTION,
+    }
+
+
+@app.post("/api/map/points")
+async def route_points(
+    req: RouteMapRequest, maps: MapProvider | None = Depends(get_map_provider)
+) -> dict:
+    """一天的地点坐标和编号,给浏览器里可拖动的地图用(地图本身由浏览器向腾讯取,这里不画图、不花静态图额度)。
+    没有足够能定位的地点等情况不算错误:points 全是空,message 说明原因。没配腾讯地图 Key 时 503。"""
+    if not isinstance(maps, TencentMapProvider):
+        raise HTTPException(status_code=503, detail="没有配置腾讯地图 Key,无法生成路线图")
+    found = await locate_route_points(maps, req.city.strip(), [p.strip() for p in req.places])
+    return {
+        "points": [None if p is None else {"lat": p[0], "lng": p[1]} for p in found.points],
+        "labels": found.labels,
+        "message": found.message,
+        "attribution": ATTRIBUTION,
+    }
+
+
+@app.get("/api/map/config")
+def map_config() -> dict:
+    """浏览器里加载腾讯地图(JavaScript API GL)要用的访问方式,两种二选一:
+    - TENCENT_MAP_JS_PROXY:你自己服务器上的代理地址(腾讯手册「支持代理服务转发方式接入key」),
+      Key 留在代理那边,浏览器里完全没有,最安全;
+    - TENCENT_MAP_JS_KEY:一把单独的 Key,会发给浏览器,要在腾讯控制台设域名白名单。
+    两者都不是后端调 WebService 用的那把(TENCENT_MAP_KEY),那把始终不出后端。
+    配了代理就不再给 Key。都没配时为 null,前端退回静态图。"""
+    proxy = (os.environ.get("TENCENT_MAP_JS_PROXY") or "").strip() or None
+    key = (os.environ.get("TENCENT_MAP_JS_KEY") or "").strip() or None
+    return {"js_key": None if proxy else key, "js_proxy": proxy}
 
 
 _web_search: WebSearch | None = None
@@ -219,7 +275,12 @@ def get_conversation(conv_id: str, store: ConversationStore = Depends(get_store)
     conv = store.get(conv_id)
     if conv is None:
         raise HTTPException(status_code=404, detail="行程不存在")
-    return asdict(conv)
+    data = asdict(conv)
+    # 库里可能是旧格式(路程写在到达条目上、条目没排序):读出来时按现在的结构迁移,前端只认新结构。
+    # 读不懂的原样返回,不让它挡住打开会话
+    if migrated := _stored_itinerary(data["itinerary"]):
+        data["itinerary"] = migrated.model_dump(mode="json")
+    return data
 
 
 @app.delete("/api/conversations/{conv_id}", status_code=204)

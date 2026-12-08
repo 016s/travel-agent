@@ -1,4 +1,4 @@
-"""面板编辑留下的标记:period_label(自定义时段)、user_edited(用户改过)、stale(待更新)。
+"""面板编辑留下的标记:period_label(旧数据遗留的时段显示名)、user_edited(用户改过)。路程的标记见 test_travel_legs.py。
 
 后端要做到三件事:收到、存住、让助手整体改写行程时不弄丢(见 ADR-0005)。
 """
@@ -45,15 +45,15 @@ def submitted(client_events) -> dict:
 
 def test_items_without_marks_serialize_exactly_as_before():
     dumped = Itinerary.model_validate(trip(item("宽窄巷子"))).model_dump(mode="json")
-    assert {"period_label", "user_edited", "stale"}.isdisjoint(dumped["days"][0]["items"][0])
+    assert {"period_label", "user_edited", "travel"}.isdisjoint(dumped["days"][0]["items"][0])
 
 
 def test_marks_are_kept_when_set():
     parsed = Itinerary.model_validate(
-        trip(item("烧烤", period_label="夜宵", user_edited=True, stale=True))
+        trip(item("烧烤", period_label="夜宵", user_edited=True))
     )
     dumped = parsed.days[0].items[0].model_dump(mode="json")
-    assert (dumped["period_label"], dumped["user_edited"], dumped["stale"]) == ("夜宵", True, True)
+    assert (dumped["period_label"], dumped["user_edited"]) == ("夜宵", True)
 
 
 def test_a_blank_custom_period_label_is_treated_as_unset():
@@ -72,13 +72,13 @@ def test_the_label_is_trimmed():
 
 def test_marks_sent_by_the_panel_are_persisted_and_reopen_intact(client):
     conv = client.post("/api/conversations").json()
-    current = trip(item("烧烤", period_label="夜宵", user_edited=True, stale=True))
+    current = trip(item("烧烤", period_label="夜宵", user_edited=True))
 
     chat(client, conv["id"], ScriptedChatModel(["好"]), text="继续", itinerary=current)
 
     reopened = client.get(f"/api/conversations/{conv['id']}").json()["itinerary"]
     saved = items_of(reopened)[0]
-    assert (saved["period_label"], saved["user_edited"], saved["stale"]) == ("夜宵", True, True)
+    assert (saved["period_label"], saved["user_edited"]) == ("夜宵", True)
 
 
 # ---------- 助手看得到 ----------
@@ -98,7 +98,7 @@ def test_the_model_is_told_what_the_marks_mean_only_when_there_are_marks():
 def test_the_tool_schema_hides_server_managed_marks_but_shows_the_label():
     props = UPDATE_ITINERARY_TOOL.parameters["$defs"]["ItineraryItem"]["properties"]
     assert "period_label" in props
-    assert "user_edited" not in props and "stale" not in props
+    assert "user_edited" not in props and "stale" not in props and "transport" not in props
 
 
 # ---------- 助手整体改写行程时不弄丢 ----------
@@ -124,13 +124,13 @@ def test_a_label_the_model_writes_itself_wins_over_the_old_one():
     assert items_of(out)[0]["period_label"] == "宵夜"
 
 
-def test_user_edited_and_stale_come_back_from_the_server_not_from_the_model():
-    current = trip(item("烧烤", user_edited=True, stale=True), item("宽窄巷子"))
+def test_user_edited_comes_back_from_the_server_not_from_the_model():
+    current = trip(item("烧烤", user_edited=True), item("宽窄巷子"))
     # 模型漏写了烧烤的标记,还给自己新写的条目标上了"用户改过"
-    rewritten = trip(item("烧烤"), item("宽窄巷子", user_edited=True, stale=True), item("锦里", user_edited=True))
+    rewritten = trip(item("烧烤"), item("宽窄巷子", user_edited=True), item("锦里", user_edited=True))
     items = items_of(run_rewrite(current, rewritten))
-    assert (items[0]["user_edited"], items[0]["stale"]) == (True, True)  # 带回来了
-    assert "user_edited" not in items[1] and "stale" not in items[1]  # 模型自封的被丢掉
+    assert items[0]["user_edited"] is True  # 带回来了
+    assert "user_edited" not in items[1]  # 模型自封的被丢掉
     assert "user_edited" not in items[2]  # 新条目没有
 
 
@@ -141,9 +141,9 @@ def test_same_place_twice_does_not_hand_one_mark_to_two_items():
 
 
 def test_marks_are_not_carried_into_a_different_destination():
-    current = trip(item("烧烤", period_label="夜宵", user_edited=True, stale=True))
+    current = trip(item("烧烤", period_label="夜宵", user_edited=True))
     out = run_rewrite(current, trip(item("烧烤"), destination="重庆"))
-    mark_keys = {"period_label", "user_edited", "stale"}
+    mark_keys = {"period_label", "user_edited"}
     assert mark_keys.isdisjoint(items_of(out)[0])
 
 

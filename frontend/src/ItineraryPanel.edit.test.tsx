@@ -18,8 +18,14 @@ const itinerary: Itinerary = {
     {
       day: 1,
       items: [
-        { period: 'morning', place: '宽窄巷子', description: '逛老街', source: 'model' },
-        { period: 'afternoon', place: '武侯祠', description: '三国文化', source: 'map', transport: '地铁', travel_minutes: 25 },
+        {
+          period: 'morning',
+          place: '宽窄巷子',
+          description: '逛老街',
+          source: 'model',
+          travel: { from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 25 },
+        },
+        { period: 'afternoon', place: '武侯祠', description: '三国文化', source: 'map' },
         { period: 'evening', place: '九眼桥', description: '', source: 'model' },
       ],
     },
@@ -59,7 +65,7 @@ test('可编辑时面板上也没有撤销按钮(撤销靠 Ctrl+Z)', () => {
   expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
 })
 
-test('编辑:改地点和描述后保存,交给上层的行程带用户改过和待更新标记', async () => {
+test('编辑:改地点和描述后保存;原来连向它的路程(挂在前一个条目上)原样保留,但对不上了', async () => {
   const { latest } = setup()
   await userEvent.click(screen.getByRole('button', { name: '编辑 武侯祠' }))
   const place = screen.getByRole('textbox', { name: '地点' })
@@ -67,12 +73,13 @@ test('编辑:改地点和描述后保存,交给上层的行程带用户改过和
   await userEvent.type(place, '杜甫草堂')
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
-  expect(latest().days[0].items[1]).toMatchObject({
-    place: '杜甫草堂',
-    user_edited: true,
-    stale: true,
-    travel_minutes: 25,
-  })
+  expect(latest().days[0].items[1]).toMatchObject({ place: '杜甫草堂', user_edited: true })
+  // 宽窄巷子的路程没被这次编辑动过:内容原样保留(from_place 还写着"武侯祠")
+  expect(latest().days[0].items[0].travel).toEqual({ from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 25 })
+
+  const second = render(<ItineraryPanel itinerary={latest()} onChange={vi.fn()} />)
+  const kuan = within(second.container).getByText('宽窄巷子').closest('li')!
+  expect(within(kuan).getByText(/待更新/)).toBeInTheDocument() // 下一站已经是杜甫草堂,不再是武侯祠
 })
 
 test('编辑时可以改成别的时段,条目挪到新时段里', async () => {
@@ -86,28 +93,40 @@ test('编辑时可以改成别的时段,条目挪到新时段里', async () => {
   expect(latest().days[0].items[1]).toMatchObject({ period: 'afternoon', user_edited: true })
 })
 
-test('编辑时可以选"自定义…"并输入时段名,条目位置不变;名字不能为空', async () => {
-  const { latest } = setup()
+test('编辑时的时段只有上午、下午、晚上,没有"自定义…"', async () => {
+  setup()
   await userEvent.click(screen.getByRole('button', { name: '编辑 武侯祠' }))
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: '时段' }), 'custom')
-  expect(screen.getByRole('button', { name: '保存' })).toBeDisabled() // 自定义名还没写
-  await userEvent.type(screen.getByRole('textbox', { name: '自定义时段' }), '午后茶歇')
-  await userEvent.click(screen.getByRole('button', { name: '保存' }))
 
-  expect(places(latest(), 0)).toEqual(['宽窄巷子', '武侯祠', '九眼桥'])
-  expect(latest().days[0].items[1]).toMatchObject({ period_label: '午后茶歇', user_edited: true })
+  const options = within(screen.getByRole('combobox', { name: '时段' })).getAllByRole('option')
+  expect(options.map((o) => o.textContent)).toEqual(['上午', '下午', '晚上'])
+  expect(screen.queryByRole('textbox', { name: '自定义时段' })).toBeNull()
 })
 
-test('自定义时段的条目显示自己的时段名,编辑时下拉里选中"自定义…"', async () => {
+test('旧数据里自定义时段的条目:仍显示自己的时段名;编辑保存后变回普通时段、按时段排位', async () => {
   const custom: Itinerary = {
     ...itinerary,
-    days: [{ day: 1, items: [{ period: 'morning', period_label: '夜宵', place: '烧烤', description: '', source: 'model' }] }],
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '宽窄巷子', description: '', source: 'model' },
+          { period: 'afternoon', period_label: '夜宵', place: '烧烤', description: '', source: 'model' },
+          { period: 'afternoon', place: '武侯祠', description: '', source: 'model' },
+        ],
+      },
+    ],
   }
-  render(<ItineraryPanel itinerary={custom} onChange={vi.fn()} />)
+  const onChange = vi.fn()
+  render(<ItineraryPanel itinerary={custom} onChange={onChange} />)
   expect(within(screen.getByText('烧烤').closest('li')!).getByText('夜宵')).toBeInTheDocument()
+
   await userEvent.click(screen.getByRole('button', { name: '编辑 烧烤' }))
-  expect(screen.getByRole('combobox', { name: '时段' })).toHaveValue('custom')
-  expect(screen.getByRole('textbox', { name: '自定义时段' })).toHaveValue('夜宵')
+  expect(screen.getByRole('combobox', { name: '时段' })).toHaveValue('afternoon')
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+  const saved = onChange.mock.calls.at(-1)![0] as Itinerary
+  expect(saved.days[0].items.find((i) => i.place === '烧烤')!.period_label).toBeUndefined()
+  expect(places(saved, 0).slice(0, 1)).toEqual(['宽窄巷子'])
 })
 
 test('取消或按 Esc 不改动', async () => {
@@ -139,11 +158,15 @@ test('行程被外部换掉后,正在进行的编辑会关闭(下标可能已经
   expect(screen.queryByRole('textbox', { name: '地点' })).toBeNull()
 })
 
-test('删除条目', async () => {
+test('删除条目:删掉中间那个,前一个条目留着的路程原样不动,但现在对不上了', async () => {
   const { latest } = setup()
-  await userEvent.click(screen.getByRole('button', { name: '删除 宽窄巷子' }))
-  expect(places(latest(), 0)).toEqual(['武侯祠', '九眼桥'])
-  expect(latest().days[0].items[0].stale).toBe(true) // 它的上一站变了
+  await userEvent.click(screen.getByRole('button', { name: '删除 武侯祠' }))
+  expect(places(latest(), 0)).toEqual(['宽窄巷子', '九眼桥'])
+  expect(latest().days[0].items[0].travel).toEqual({ from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 25 })
+
+  const second = render(<ItineraryPanel itinerary={latest()} onChange={vi.fn()} />)
+  const kuan = within(second.container).getByText('宽窄巷子').closest('li')!
+  expect(within(kuan).getByText(/待更新/)).toBeInTheDocument() // 下一站已经是九眼桥
 })
 
 test('新增条目:选时段、写地点', async () => {
@@ -158,18 +181,14 @@ test('新增条目:选时段、写地点', async () => {
   expect(latest().days[1].items[0]).toMatchObject({ period: 'afternoon', user_edited: true })
 })
 
-test('新增条目:选"自定义…"自己输入时段名,放在当天最后', async () => {
-  const { latest } = setup()
+test('新增条目:时段只有上午、下午、晚上,没有"自定义…"', async () => {
+  setup()
   const day2 = screen.getByRole('region', { name: '第 2 天' })
   await userEvent.click(within(day2).getByRole('button', { name: '+ 添加条目' }))
-  await userEvent.selectOptions(within(day2).getByRole('combobox', { name: '时段' }), 'custom')
-  const add = within(day2).getByRole('button', { name: '添加' })
-  await userEvent.type(within(day2).getByRole('textbox', { name: '地点' }), '烧烤')
-  expect(add).toBeDisabled() // 自定义时段名没写
-  await userEvent.type(within(day2).getByRole('textbox', { name: '自定义时段' }), '夜宵')
-  await userEvent.click(add)
 
-  expect(latest().days[1].items.at(-1)).toMatchObject({ place: '烧烤', period_label: '夜宵', user_edited: true })
+  const options = within(within(day2).getByRole('combobox', { name: '时段' })).getAllByRole('option')
+  expect(options.map((o) => o.textContent)).toEqual(['上午', '下午', '晚上'])
+  expect(within(day2).queryByRole('textbox', { name: '自定义时段' })).toBeNull()
 })
 
 test('新增条目:选好时段就能添加,标题和正文都可以先空着', async () => {
@@ -199,30 +218,6 @@ test('空标题的条目显示"未填写标题",看得出这是个条目', async
   expect(screen.getByRole('button', { name: '删除 未命名条目' })).toBeInTheDocument()
 })
 
-test('新增条目选了"自定义…"但没写时段名时不能添加;写了就可以,标题照样可以空', async () => {
-  const { latest } = setup()
-  const day2 = screen.getByRole('region', { name: '第 2 天' })
-  await userEvent.click(within(day2).getByRole('button', { name: '+ 添加条目' }))
-  await userEvent.selectOptions(within(day2).getByRole('combobox', { name: '时段' }), 'custom')
-  const add = within(day2).getByRole('button', { name: '添加' })
-  expect(add).toBeDisabled()
-  await userEvent.type(within(day2).getByRole('textbox', { name: '自定义时段' }), '夜宵')
-  expect(add).toBeEnabled()
-  await userEvent.click(add)
-
-  expect(latest().days[1].items.at(-1)).toMatchObject({ place: '', period_label: '夜宵' })
-})
-
-test('保存和添加是醒目的主按钮,取消是普通按钮', async () => {
-  setup()
-  await userEvent.click(screen.getByRole('button', { name: '编辑 武侯祠' }))
-  expect(screen.getByRole('button', { name: '保存' })).toHaveClass('btn', 'btn-primary')
-  expect(screen.getByRole('button', { name: '取消' })).toHaveClass('btn')
-  expect(screen.getByRole('button', { name: '取消' })).not.toHaveClass('btn-primary')
-})
-
-// ---------- 拖动 ----------
-
 test('按住手柄拖动期间,每个条目上下各有一个感应区,空的一天也有', () => {
   setup()
   expect(document.querySelectorAll('[data-gap-day]')).toHaveLength(0) // 平时没有
@@ -233,27 +228,60 @@ test('按住手柄拖动期间,每个条目上下各有一个感应区,空的一
   expect(document.querySelectorAll('[data-gap-day]')).toHaveLength(0) // Esc 取消
 })
 
-test('拖到任意两个条目之间的缝隙:武侯祠拖到宽窄巷子前面', () => {
-  const { latest } = setup()
-  dragTo('拖动 武侯祠', { day: 0, gap: 0 })
-  expect(places(latest(), 0)).toEqual(['武侯祠', '宽窄巷子', '九眼桥'])
-  // 前面没有条目,后面是上午的宽窄巷子,所以武侯祠只能是上午
-  expect(latest().days[0].items[0].period).toBe('morning')
+test('同一天内拖到自己时段的范围里:可以排先后', () => {
+  const sameDay: Itinerary = {
+    ...itinerary,
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: '宽窄巷子', description: '', source: 'model' },
+          { period: 'morning', place: '杜甫草堂', description: '', source: 'model' },
+          { period: 'afternoon', place: '武侯祠', description: '', source: 'model' },
+        ],
+      },
+      ...itinerary.days.slice(1),
+    ],
+  }
+  const onChange = vi.fn()
+  render(<ItineraryPanel itinerary={sameDay} onChange={onChange} />)
+  dragTo('拖动 杜甫草堂', { day: 0, gap: 0 })
+  expect(places(onChange.mock.calls.at(-1)![0], 0)).toEqual(['杜甫草堂', '宽窄巷子', '武侯祠'])
 })
 
-test('拖到中间的缝隙:九眼桥拖到宽窄巷子和武侯祠之间', () => {
+test('同一天内拖到别的时段的范围:光标照常显示,松手后不动', () => {
+  const { latest } = setup()
+  fireEvent.pointerDown(screen.getByRole('button', { name: '拖动 武侯祠' }), { button: 0, clientX: 5, clientY: 5 })
+  // 拖动期间,落点的横线照常显示
+  document.elementFromPoint = () => document.querySelector<HTMLElement>('[data-gap-day="0"][data-gap-index="0"]')
+  fireEvent.pointerMove(document, { clientX: 50, clientY: 50 })
+  expect(document.querySelector('.drop-line-top')).not.toBeNull()
+  fireEvent.pointerUp(document)
+  expect(latest()).toBe(itinerary) // 下午的武侯祠拖到上午的范围:不动
+})
+
+test('九眼桥(晚上)拖到上午、下午之间:不动', () => {
   const { latest } = setup()
   dragTo('拖动 九眼桥', { day: 0, gap: 1 })
-  expect(places(latest(), 0)).toEqual(['宽窄巷子', '九眼桥', '武侯祠'])
-  // 夹在上午和下午之间,晚上放不进去,夹成下午
-  expect(latest().days[0].items[1].period).toBe('afternoon')
+  expect(latest()).toBe(itinerary)
 })
 
-test('跨天拖到另一天的缝隙', () => {
+test('跨天拖到另一天:归并到那天自己的时段范围,时段不变', () => {
   const { latest } = setup()
-  dragTo('拖动 武侯祠', { day: 1, gap: 1 })
+  dragTo('拖动 武侯祠', { day: 1, gap: 1 }) // 落在晚上的锦里后面
   expect(places(latest(), 0)).toEqual(['宽窄巷子', '九眼桥'])
-  expect(places(latest(), 1)).toEqual(['锦里', '武侯祠'])
+  expect(places(latest(), 1)).toEqual(['武侯祠', '锦里']) // 下午排在晚上前面
+  expect(latest().days[1].items[0].period).toBe('afternoon')
+})
+
+test('跨天拖到另一天的空白处(不在任何条目上):也归并到那天自己的时段范围', () => {
+  const { latest } = setup()
+  fireEvent.pointerDown(screen.getByRole('button', { name: '拖动 武侯祠' }), { button: 0, clientX: 5, clientY: 5 })
+  // 指针在第 2 天的区域里,但不在任何感应区上(比如标题旁边、天与天的间隙)
+  document.elementFromPoint = () => screen.getByRole('region', { name: '第 2 天' }).querySelector('h4')
+  fireEvent.pointerMove(document, { clientX: 50, clientY: 50 })
+  fireEvent.pointerUp(document)
+  expect(places(latest(), 1)).toEqual(['武侯祠', '锦里'])
 })
 
 test('拖到空的一天', () => {
@@ -285,7 +313,7 @@ test('拖动中滚动页面(滚轮)后,按指针下面新出现的感应区计�
   document.elementFromPoint = () => last // 滚动后,同一个屏幕位置下面换成了别的感应区
   fireEvent.scroll(document.body)
   fireEvent.pointerUp(document)
-  expect(places(latest(), 1)).toEqual(['锦里', '武侯祠'])
+  expect(places(latest(), 1)).toEqual(['武侯祠', '锦里'])
 })
 
 test('只有主键(左键)才能开始拖动', () => {
@@ -294,15 +322,29 @@ test('只有主键(左键)才能开始拖动', () => {
   expect(document.querySelectorAll('[data-gap-day]')).toHaveLength(0)
 })
 
-test('用户改过的条目显示"用户改过"而不是地图/模型来源,待更新单独标出', () => {
+test('用户改过的条目显示"用户改过"而不是地图/模型来源;路程对得上就正常显示,对不上就提示待更新', () => {
   const edited: Itinerary = {
     ...itinerary,
     days: [
       {
         day: 1,
         items: [
-          { period: 'morning', place: '杜甫草堂', description: '', source: 'map', user_edited: true, stale: true, travel_minutes: 25 },
-          { period: 'afternoon', place: '武侯祠', description: '', source: 'map', stale: true, travel_minutes: 5 },
+          {
+            period: 'morning',
+            place: '杜甫草堂',
+            description: '',
+            source: 'map',
+            user_edited: true,
+            travel: { from_place: '杜甫草堂', to_place: '武侯祠', mode: '地铁', minutes: 25 },
+          },
+          {
+            period: 'afternoon',
+            place: '武侯祠',
+            description: '',
+            source: 'map',
+            // 这段路程是别的地方留下的,现在对不上(起点不是武侯祠)
+            travel: { from_place: '锦里', to_place: '九眼桥', mode: '步行', minutes: 5 },
+          },
         ],
       },
     ],
@@ -311,13 +353,12 @@ test('用户改过的条目显示"用户改过"而不是地图/模型来源,待�
 
   const du = screen.getByText('杜甫草堂').closest('li')!
   expect(within(du).getByText('用户改过')).toBeInTheDocument()
-  expect(within(du).getByText('待更新')).toBeInTheDocument()
   expect(within(du).queryByText('地图数据')).toBeNull()
-  expect(within(du).getByText(/25 分钟/)).toBeInTheDocument() // 路程数据没有被删
+  expect(within(du).getByText(/25 分钟/)).toBeInTheDocument() // 路程对得上,正常显示
 
   const wu = screen.getByText('武侯祠').closest('li')!
   expect(within(wu).getByText('地图数据')).toBeInTheDocument() // 没被改过,来源照旧
-  expect(within(wu).getByText('待更新')).toBeInTheDocument()
+  expect(within(wu).getByText(/待更新/)).toBeInTheDocument() // 路程对不上
 })
 
 test('unsynced 为真时显示"有未同步的改动",否则不显示', () => {
@@ -325,18 +366,6 @@ test('unsynced 为真时显示"有未同步的改动",否则不显示', () => {
   expect(screen.getByText('有未同步的改动')).toBeInTheDocument()
   rerender(<ItineraryPanel itinerary={itinerary} />)
   expect(screen.queryByText('有未同步的改动')).toBeNull()
-})
-
-test('选了"自定义…"后,时段名输入框是空的、已获得焦点,可以直接输入', async () => {
-  setup()
-  await userEvent.click(screen.getByRole('button', { name: '编辑 武侯祠' }))
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: '时段' }), 'custom')
-  const label = screen.getByRole('textbox', { name: '自定义时段' })
-  expect(label).toHaveValue('')
-  expect(label).toHaveFocus()
-  await userEvent.keyboard('茶歇')
-  expect(label).toHaveValue('茶歇')
-  expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
 })
 
 test('新增条目有标题和正文两个空,框里有引导文字', async () => {

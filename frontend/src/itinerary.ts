@@ -21,22 +21,35 @@ export type Fact = {
   needs_check?: boolean
 }
 
+/**
+ * 一段路程:从这个条目到当天下一个条目(挂在起点条目上),明确写着从哪到哪。
+ * from_place / to_place 对不上现在的条目和下一个条目时,这段路程就不适用了(见 legState)。
+ * user_edited:用户手填的,助手不能擅自改。
+ */
+export type TravelLeg = {
+  from_place: string
+  to_place: string
+  /** 交通方式,如「地铁」「步行」 */
+  mode?: string
+  /** 大约多少分钟 */
+  minutes?: number
+  user_edited?: true
+}
+
 export type ItineraryItem = {
-  /** 后端只认这三个时段。自定义时段的条目也带一个,仅为兼容,排序和显示以 period_label 为准 */
+  /** 上午/下午/晚上;每天的条目严格按它排序 */
   period: Period
-  /** 用户自定义的时段名(如"夜宵")。有它的条目不参与上午/下午/晚上的自动排序,停在用户放的位置 */
+  /** 旧数据里用户起的时段名(如"夜宵"),只用来显示,不影响排序;界面上已经不能再建 */
   period_label?: string
   place: string
   description: string
-  transport?: string
-  travel_minutes?: number
+  /** 从这个条目到当天下一个条目的路程;没有就是还没填 */
+  travel?: TravelLeg
   source: Source
   /** 没有实时地图数据的条目(如台湾、没配腾讯地图 Key),内容来自模型知识 */
   no_map_data?: boolean
   /** 用户在面板里改过或新增的条目,内容是自由文本,不做格式校验(ADR-0005) */
   user_edited?: boolean
-  /** 用户改动后,路程等工具查得的数据可能已不准:保留原值,但提示待更新 */
-  stale?: boolean
   /** 开放时间、门票、闭馆等现实信息,各带来源或「未确认」;没有时没有这个字段 */
   facts?: Fact[]
 }
@@ -122,19 +135,39 @@ function parseFact(raw: unknown): Fact {
   }
 }
 
+/** 路程:起点、终点必须有;方式和耗时都没有就当作没有路程 */
+function parseTravel(raw: unknown): TravelLeg | undefined {
+  if (raw == null) return undefined
+  const o = obj(raw, '路程')
+  const from_place = str(o.from_place, 'travel.from_place')
+  const to_place = str(o.to_place, 'travel.to_place')
+  const mode = optStr(o.mode, 'travel.mode')?.trim() || undefined
+  const minutes = optNum(o.minutes, 'travel.minutes')
+  if (minutes !== undefined && minutes < 0) throw new Error('travel.minutes 不能是负数')
+  if (mode === undefined && minutes === undefined) return undefined
+  return {
+    from_place,
+    to_place,
+    ...(mode !== undefined && { mode }),
+    ...(minutes !== undefined && { minutes }),
+    ...(o.user_edited === true && { user_edited: true as const }),
+  }
+}
+
 function parseItem(raw: unknown): ItineraryItem {
   const o = obj(raw, '条目')
   return {
     period: oneOf(o.period, PERIODS, 'period'),
     place: str(o.place, 'place'),
     description: optStr(o.description, 'description') ?? '',
-    transport: optStr(o.transport, 'transport'),
-    travel_minutes: optNum(o.travel_minutes, 'travel_minutes'),
+    ...(() => {
+      const travel = parseTravel(o.travel)
+      return travel ? { travel } : {}
+    })(),
     source: oneOf(o.source, SOURCES, 'source'),
     no_map_data: o.no_map_data === true,
     ...(typeof o.period_label === 'string' && o.period_label !== '' && { period_label: o.period_label }),
     ...(o.user_edited === true && { user_edited: true }),
-    ...(o.stale === true && { stale: true }),
     ...(Array.isArray(o.facts) && o.facts.length > 0 && { facts: o.facts.map(parseFact) }),
   }
 }

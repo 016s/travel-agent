@@ -25,10 +25,8 @@ ITINERARY = {
                     "period": "morning",
                     "place": "武侯祠",
                     "description": "看三国遗迹",
-                    "transport": "地铁",
-                    "travel_minutes": 25,
+                    "travel": {"from_place": "武侯祠", "to_place": "宽窄巷子", "mode": "地铁", "minutes": 25},
                     "source": "map",
-                    "stale": True,
                     "facts": [
                         {
                             "kind": "opening_hours",
@@ -47,8 +45,21 @@ ITINERARY = {
         {
             "day": 2,
             "items": [
-                {"period": "morning", "place": "熊猫基地", "source": "model", "user_edited": True},
-                {"period": "evening", "place": "夜宵摊", "period_label": "夜宵", "source": "model"},
+                {
+                    "period": "morning",
+                    "place": "熊猫基地",
+                    "source": "model",
+                    "user_edited": True,
+                    "travel": {"from_place": "熊猫基地", "to_place": "夜宵摊", "mode": "打车", "minutes": 30, "user_edited": True},
+                },
+                # 旧数据遗留的自定义时段名:只是显示,PDF 按标准时段分组;它是当天最后一站,却带着一段路程:对不上
+                {
+                    "period": "evening",
+                    "place": "夜宵摊",
+                    "period_label": "夜宵",
+                    "source": "model",
+                    "travel": {"from_place": "夜宵摊", "to_place": "酒店", "mode": "步行", "minutes": 5},
+                },
             ],
         },
     ],
@@ -108,17 +119,27 @@ def test_cover_and_days_content():
     assert "第 2 天 · 2026-05-02" in text  # 第 2 天没写日期,按开始日期推出
     # 上午的武侯祠排在下午的宽窄巷子前面,和面板一致
     assert text.index("武侯祠") < text.index("宽窄巷子")
-    # 自定义时段单独成一组,不并进内置时段
-    assert "夜宵" in text
+    # 旧的自定义时段名不再单独成组:PDF 只按上午、下午、晚上分组,条目照样在
+    assert "夜宵摊" in text and "晚上" in text and "夜宵" not in text
 
 
-def test_stale_items_say_unchecked_and_missing_facts_say_unconfirmed():
+def test_each_item_shows_its_leg_to_the_next_stop_and_a_leg_that_no_longer_fits_says_unchecked():
     from app.itinerary import Itinerary
 
     text = list(paragraphs(build_story(Itinerary.model_validate(ITINERARY), "2026-12-07")))
 
-    assert "地图数据 · 未核对" in text
-    assert "交通:地铁 · 25 分钟" in text
+    assert "路程:到「宽窄巷子」 · 地铁 · 25 分钟" in text
+    assert "路程:到「夜宵摊」 · 打车 · 30 分钟(手填)" in text  # 用户手填的标出来
+    assert "路程:未核对(与现在的下一站不一致)" in text  # 夜宵摊是当天最后一站,却有一段去「酒店」的路程
+    assert "交通:地铁 · 25 分钟" not in text  # 旧写法没了
+    assert "地图数据 · 未核对" not in text  # 「未核对」现在说的是路程,不挂在条目上
+
+
+def test_missing_facts_say_unconfirmed_and_user_edited_items_are_marked():
+    from app.itinerary import Itinerary
+
+    text = list(paragraphs(build_story(Itinerary.model_validate(ITINERARY), "2026-12-07")))
+
     assert "开放时间:每日 8:00-18:00(官方 · 武侯祠官网 · 页面日期 2026-03-31 · 查询于 2026-12-07)" in text
     assert "门票:未确认" in text
     assert "用户改过" in text  # 用户改过的条目不再标模型来源

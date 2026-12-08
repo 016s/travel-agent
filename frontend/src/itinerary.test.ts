@@ -16,8 +16,7 @@ const valid = {
           period: 'morning',
           place: '宽窄巷子',
           description: '逛老街',
-          transport: '地铁',
-          travel_minutes: 20,
+          travel: { from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 20, user_edited: true },
           source: 'model',
         },
       ],
@@ -31,12 +30,52 @@ test('解析合法行程 JSON', () => {
   expect(it.days[0].items[0]).toMatchObject({ place: '宽窄巷子', source: 'model' })
 })
 
+test('解析路程:起点、终点、方式、耗时、用户手填', () => {
+  const item = parseItinerary(valid).days[0].items[0]
+  expect(item.travel).toEqual({ from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 20, user_edited: true })
+})
+
+test('路程只有起点和终点、既没有方式也没有耗时,当作没有路程', () => {
+  const it = parseItinerary({
+    destination: 'x',
+    days: [{ day: 1, items: [{ period: 'morning', place: 'A', source: 'model', travel: { from_place: 'A', to_place: 'B' } }] }],
+  })
+  expect(it.days[0].items[0].travel).toBeUndefined()
+})
+
+test('路程的 user_edited 只认 true;只有耗时或只有方式也算有路程', () => {
+  const it = parseItinerary({
+    destination: 'x',
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: 'A', source: 'model', travel: { from_place: 'A', to_place: 'B', minutes: 9, user_edited: 'yes' } },
+          { period: 'morning', place: 'B', source: 'model', travel: { from_place: 'B', to_place: 'C', mode: '步行' } },
+        ],
+      },
+    ],
+  })
+  expect(it.days[0].items[0].travel).toEqual({ from_place: 'A', to_place: 'B', minutes: 9 })
+  expect(it.days[0].items[1].travel).toEqual({ from_place: 'B', to_place: 'C', mode: '步行' })
+})
+
+test('旧字段(transport、travel_minutes、stale)不再解析', () => {
+  const item = parseItinerary({
+    destination: 'x',
+    days: [{ day: 1, items: [{ period: 'morning', place: 'A', source: 'model', transport: '地铁', travel_minutes: 5, stale: true }] }],
+  }).days[0].items[0]
+  expect(item).not.toHaveProperty('transport')
+  expect(item).not.toHaveProperty('travel_minutes')
+  expect(item).not.toHaveProperty('stale')
+})
+
 test('可选字段缺失时也能解析', () => {
   const it = parseItinerary({
     destination: '大阪',
     days: [{ day: 1, items: [{ period: 'evening', place: '道顿堀', source: 'model' }] }],
   })
-  expect(it.days[0].items[0].transport).toBeUndefined()
+  expect(it.days[0].items[0].travel).toBeUndefined()
   expect(it.days[0].items[0].description).toBe('')
 })
 
@@ -44,6 +83,9 @@ test.each([
   ['非对象', 'oops'],
   ['缺少目的地', { days: [] }],
   ['非法时间段', { destination: 'x', days: [{ day: 1, items: [{ period: 'noon', place: 'p', source: 'model' }] }] }],
+  ['路程缺少终点', { destination: 'x', days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'model', travel: { from_place: 'p', mode: '步行' } }] }] }],
+  ['路程耗时是负数', { destination: 'x', days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'model', travel: { from_place: 'p', to_place: 'q', minutes: -3 } }] }] }],
+  ['路程耗时不是数字', { destination: 'x', days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'model', travel: { from_place: 'p', to_place: 'q', minutes: '5' } }] }] }],
   ['非法数据来源', { destination: 'x', days: [{ day: 1, items: [{ period: 'morning', place: 'p', source: 'guess' }] }] }],
 ])('拒绝畸形数据:%s', (_name, input) => {
   expect(() => parseItinerary(input)).toThrow()

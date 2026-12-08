@@ -29,6 +29,7 @@ def run_smoke(module: str) -> tuple[int, str]:
     [
         ("smoke.deepseek", "LLM_API_KEY"),
         ("smoke.tencent_map", "TENCENT_MAP_KEY"),
+        ("smoke.route_map", "TENCENT_MAP_KEY"),
         ("smoke.save_note", "LLM_API_KEY"),
         ("smoke.sync", "LLM_API_KEY"),
         ("smoke.web_search", "LLM_API_KEY"),

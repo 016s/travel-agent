@@ -11,7 +11,6 @@ import {
 import type { Conversation, ConversationSummary } from './conversations'
 import History from './History'
 import type { Itinerary } from './itinerary'
-import ThemeToggle from './ThemeToggle'
 
 const SIDEBAR_KEY = 'travel-agent:sidebar-open'
 
@@ -179,7 +178,6 @@ export default function App() {
         </div>
         <div className="topbar-right">
           <BackendStatus />
-          <ThemeToggle />
         </div>
       </header>
       {error && (

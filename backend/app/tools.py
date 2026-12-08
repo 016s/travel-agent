@@ -18,7 +18,9 @@ from .itinerary import (
     Itinerary,
     same_item_layout,
     weather_by_date,
-    with_stale_cleared,
+    with_checked_legs,
+    with_travel_kept,
+    without_claimed_locks,
     with_user_marks,
     with_user_text_kept,
     with_verified_facts,
@@ -87,7 +89,6 @@ class TurnFacts:
 
     weather: dict[str, DayWeather] = field(default_factory=dict)  # 日期 -> 天气
     route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
-    routes: dict[str, set[int]] = field(default_factory=dict)  # 终点 -> get_route 返回过的耗时,清「待更新」用
     sources: dict[str, SearchResult] = field(default_factory=dict)  # 链接 -> 本轮 web_search 搜到过的结果
     pages: dict[str, str] = field(default_factory=dict)  # 链接 -> 本轮 fetch_page 读过的原文,核对数字用
 
@@ -115,12 +116,17 @@ def external_tool(
     city = str(args.get("city") or "").strip()
     if name == WEB_SEARCH_TOOL.name and web_search is not None:
         query = str(args.get("query") or "").strip()
+        general = args.get("general") is True
         return ExternalTool(
             name=name,
             label=f"正在联网搜索:{query[:30]}",
             subject="联网搜索",
-            fetch=lambda: _fetch_web(web_search, query, facts),
-            on_failure="这次没能查证,相关的开放时间、门票、闭馆信息在条目的 facts 里写「未确认」,不要凭印象填。",
+            fetch=lambda: _fetch_web(web_search, query, facts, general),
+            on_failure=(
+                "这次没能联网查到,请如实告诉用户没有查到最新信息;凭已有知识回答的内容要提醒这可能不是最新的。"
+                if general
+                else "这次没能查证,相关的开放时间、门票、闭馆信息在条目的 facts 里写「未确认」,不要凭印象填。"
+            ),
         )
     if name == FETCH_PAGE_TOOL.name and web_search is not None:
         url = str(args.get("url") or "").strip()
@@ -211,12 +217,13 @@ async def _fetch_weather(
     return format_forecast(city, forecast)
 
 
-async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts) -> str:
+async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts, general: bool = False) -> str:
     if not query:
         raise ValueError("搜索词不能为空")
     shown = query[:80]
     try:
-        results = await search_official_first(web_search, query)
+        # 一般问题(新闻、新品、价格……)不是景点的行程信息:不先限定政府网站,搜一次全网就够了
+        results = await (web_search.search(query) if general else search_official_first(web_search, query))
     except SearchError as e:
         # 记下失败的搜索词和原因类型(不含密钥),方便之后看哪类查询经常失败
         logger.info("联网搜索失败 查询=%r 原因=%s", shown, e.kind)
@@ -230,7 +237,7 @@ async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts) -> str
     )
     for r in results:
         facts.sources[r.url] = r  # 记下本轮搜到过的链接,提交行程时只认这些
-    return format_results(query, results)
+    return format_results(query, results, general)
 
 
 async def _fetch_page(web_search: WebSearch, url: str, start: int, facts: TurnFacts) -> str:
@@ -257,7 +264,6 @@ async def _fetch_route(maps: MapProvider, city: str, args: dict, facts: TurnFact
     try:
         route = await maps.route(city, origin, destination, mode)
         facts.route_minutes.add(route.minutes)
-        facts.routes.setdefault(destination, set()).add(route.minutes)
         return format_route(origin, destination, route)
     except NoCoverageError:
         return NO_COVERAGE_TEXT.format(city=city)
@@ -367,10 +373,17 @@ def submit_itinerary(
         itinerary = _keep_basic_facts(itinerary, current)
     carried = weather_by_date(current) if same_trip else {}
     itinerary = with_weather(itinerary, {**carried, **facts.weather})
-    itinerary = with_verified_travel(itinerary, facts.route_minutes, current)
-    # 面板编辑留下的标记(用户改过、待更新、自定义时段)只在同一趟行程里带过去
-    itinerary = with_user_marks(itinerary, current if same_trip else None)
-    itinerary = with_stale_cleared(itinerary, facts.routes)
+    # 路程的处理顺序有讲究(用户手填的路程不能因为模型的一次提交就丢):
+    # 1. 先核对【模型自己写的】路程:不许自封手填、耗时要有查询依据、要和它提交的前后条目对得上;
+    # 2. 再按面板恢复用户手填的路程(能不能被模型换掉,取决于面板上它是否还对得上);
+    # 3. 最后沿用模型漏抄的、仍然对得上的旧路程。
+    same = current if same_trip else None
+    itinerary = without_claimed_locks(itinerary)
+    itinerary = with_verified_travel(itinerary, facts.route_minutes, same)
+    itinerary = with_checked_legs(itinerary)
+    # 面板编辑留下的标记(用户改过的条目、用户手填的路程)只在同一趟行程里带过去
+    itinerary = with_user_marks(itinerary, same)
+    itinerary = with_travel_kept(itinerary, same)
     itinerary = with_verified_facts(
         itinerary, facts.sources, date.today().isoformat(), current if same_trip else None, facts.pages
     )

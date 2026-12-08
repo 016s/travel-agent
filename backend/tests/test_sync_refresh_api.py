@@ -1,7 +1,7 @@
 """点「同步」时,模型发现改动影响了路程,走刷新节点重新查询受影响的路段(ADR-0005)。
 
-用户在面板里改的是地点、描述、顺序,条目上的交通方式和耗时用户改不了,会变得不准,
-所以条目被标「待更新」。同步时模型可以请求刷新:系统让它用 get_route 重新查询并提交行程。
+用户在面板里改了地点、描述、顺序,路程(从某个条目到当天下一个条目)就可能和现在的前后条目对不上,
+成了「待更新」。同步时模型可以请求刷新:系统让它用 get_route 重新查询对不上的路段并提交行程。
 """
 
 from fakes import ScriptedChatModel, tool_reply
@@ -17,29 +17,33 @@ MESSAGES = [{"role": "user", "content": "想去成都"}, {"role": "assistant", "
 REFRESH = tool_reply(("r1", "refresh_routes", {}), content="明白了,你把武侯祠换成了人民公园,我重新查一下路程。")
 
 
-def item(place: str, period: str, minutes: int | None = None, **marks) -> dict:
-    return {
-        "period": period,
-        "place": place,
-        "description": "",
-        "transport": "地铁" if minutes is not None else None,
-        "travel_minutes": minutes,
-        "source": "map",
-        **marks,
-    }
+def item(place: str, period: str, leg: tuple[str, str, int] | None = None, **marks) -> dict:
+    """leg = (起点, 终点, 分钟):这个条目上的路程。起点、终点写明白,方便造出「对不上」的情形。"""
+    data = {"period": period, "place": place, "description": "", "source": "map", **marks}
+    if leg:
+        data["travel"] = {"from_place": leg[0], "to_place": leg[1], "mode": "地铁", "minutes": leg[2]}
+    return data
 
 
 def trip(*items: dict) -> dict:
     return {"destination": "成都", "assumptions": [], "days": [{"day": 1, "items": list(items)}]}
 
 
-# 助手知道的:宽窄巷子 -> 武侯祠 -> 锦里
-KNOWN = trip(item("宽窄巷子", "morning"), item("武侯祠", "afternoon", 25), item("锦里", "evening", 10))
-# 用户把武侯祠改成了人民公园(用户改过、路程待更新),锦里的前一站变了(待更新)
+def minutes_of(items: list[dict]) -> list[int | None]:
+    return [(i.get("travel") or {}).get("minutes") for i in items]
+
+
+# 助手知道的:宽窄巷子 -> 武侯祠 -> 锦里,两段路程都对得上
+KNOWN = trip(
+    item("宽窄巷子", "morning", ("宽窄巷子", "武侯祠", 25)),
+    item("武侯祠", "afternoon", ("武侯祠", "锦里", 10)),
+    item("锦里", "evening"),
+)
+# 用户把武侯祠改成了人民公园:宽窄巷子的路程终点、人民公园的路程起点都对不上了(待更新)
 EDITED = trip(
-    item("宽窄巷子", "morning"),
-    item("人民公园", "afternoon", 25, user_edited=True, stale=True),
-    item("锦里", "evening", 10, stale=True),
+    item("宽窄巷子", "morning", ("宽窄巷子", "武侯祠", 25)),
+    item("人民公园", "afternoon", ("武侯祠", "锦里", 10), user_edited=True),
+    item("锦里", "evening"),
 )
 
 
@@ -63,9 +67,9 @@ def route_to(destination: str, call_id: str):
 
 def refreshed(minutes_to_park: int, minutes_to_jinli: int) -> dict:
     return trip(
-        item("宽窄巷子", "morning"),
-        item("人民公园", "afternoon", minutes_to_park, user_edited=True),
-        item("锦里", "evening", minutes_to_jinli),
+        item("宽窄巷子", "morning", ("宽窄巷子", "人民公园", minutes_to_park)),
+        item("人民公园", "afternoon", ("人民公园", "锦里", minutes_to_jinli), user_edited=True),
+        item("锦里", "evening"),
     )
 
 
@@ -73,7 +77,7 @@ def submitted(events) -> list[dict]:
     return [d for n, d in events if n == "itinerary"][-1]["days"][0]["items"]
 
 
-def test_a_refresh_request_re_queries_the_routes_and_clears_the_stale_marks(client):
+def test_a_refresh_request_re_queries_the_routes_that_no_longer_fit(client):
     provider, seen = tencent_map()
     setup_map(provider)
     cid = conversation(client)
@@ -91,8 +95,16 @@ def test_a_refresh_request_re_queries_the_routes_and_clears_the_stale_marks(clie
 
     assert [n for n, _ in events if n == "error"] == []
     after = submitted(events)
-    assert [(i["place"], i["travel_minutes"]) for i in after] == [("宽窄巷子", None), ("人民公园", 21), ("锦里", 21)]
-    assert all("stale" not in i for i in after)  # 重新查过,不再待更新
+    # 路程挂在起点条目上:宽窄巷子 → 人民公园 21 分钟,人民公园 → 锦里 21 分钟;锦里是最后一站,没有路程
+    assert [(i["place"], (i.get("travel") or {}).get("minutes")) for i in after] == [
+        ("宽窄巷子", 21),
+        ("人民公园", 21),
+        ("锦里", None),
+    ]
+    assert [(i["travel"]["from_place"], i["travel"]["to_place"]) for i in after[:2]] == [
+        ("宽窄巷子", "人民公园"),
+        ("人民公园", "锦里"),
+    ]  # 重新查过,起点终点都对得上了
     assert after[1]["user_edited"] is True  # 用户改过的标记还在
     assert len([r for r in seen if r.url.path == "/ws/direction/v1/transit/"]) == 2
     # 先回话再查询:助手说明理解的那一句也在,和后面的总结隔开
@@ -101,7 +113,7 @@ def test_a_refresh_request_re_queries_the_routes_and_clears_the_stale_marks(clie
     assert "\n\n" in texts  # 两段话之间隔开,不连成一句
     assert events[-1] == ("done", {})
     store = app.dependency_overrides[get_store]()
-    assert store.agent_itinerary(cid)["days"][0]["items"][1]["travel_minutes"] == 21  # 助手现在知道的是更新后的
+    assert store.agent_itinerary(cid)["days"][0]["items"][0]["travel"]["minutes"] == 21  # 助手现在知道的是更新后的
 
 
 def test_the_refresh_node_is_told_which_stops_changed_and_to_keep_user_edits(client):
@@ -113,9 +125,9 @@ def test_the_refresh_node_is_told_which_stops_changed_and_to_keep_user_edits(cli
     sync(client, cid, fake)
 
     instruction = fake.calls[1][-1].content
-    # 受影响的路段:前一站 → 这个条目
+    # 受影响的路段:起点 → 终点(路程写在起点条目上)
     assert "「宽窄巷子」→「人民公园」" in instruction and "「人民公园」→「锦里」" in instruction
-    assert "→「宽窄巷子」" not in instruction  # 第一站没有前一站,没有路段可查
+    assert "→「宽窄巷子」" not in instruction and "「锦里」→" not in instruction  # 第一站没有前一站,最后一站没有下一站
     assert "地点和描述" in instruction  # 用户改过的内容不动
     assert {"get_route", "update_itinerary"} <= set(fake.tools_offered[1])
 
@@ -132,7 +144,7 @@ def test_without_a_refresh_request_the_sync_stays_a_single_model_call_and_never_
     assert [n for n, _ in events] == ["delta", "synced", "done"]
 
 
-def test_a_refresh_that_is_not_backed_by_a_lookup_does_not_clear_the_stale_marks(client):
+def test_a_refresh_that_is_not_backed_by_a_lookup_does_not_keep_the_outdated_legs(client):
     provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
@@ -141,8 +153,8 @@ def test_a_refresh_that_is_not_backed_by_a_lookup_does_not_clear_the_stale_marks
 
     events = sync(client, cid, fake)
 
-    after = submitted(events)
-    assert after[1].get("stale") is True and after[2].get("stale") is True
+    # 旧的两段路程说的是「宽窄巷子→武侯祠」「武侯祠→锦里」,和现在的前后条目对不上:不能当成新的留着
+    assert minutes_of(submitted(events)) == [None, None, None]
 
 
 def test_the_refresh_tool_is_offered_only_when_there_is_something_to_refresh(client):
@@ -150,7 +162,9 @@ def test_the_refresh_tool_is_offered_only_when_there_is_something_to_refresh(cli
     setup_map(provider)
     cid = conversation(client)
 
-    nothing_stale = trip(item("宽窄巷子", "morning"), item("人民公园", "afternoon", 25, user_edited=True))
+    nothing_stale = trip(
+        item("宽窄巷子", "morning", ("宽窄巷子", "人民公园", 25)), item("人民公园", "afternoon", user_edited=True)
+    )
     fake = ScriptedChatModel(["收到"])
     sync(client, cid, fake, panel=nothing_stale)
     assert "refresh_routes" not in fake.tools_offered[0]
@@ -160,7 +174,7 @@ def test_the_refresh_tool_is_offered_only_when_there_is_something_to_refresh(cli
     assert "refresh_routes" in fake.tools_offered[0]
 
 
-def test_sending_a_message_with_unsynced_edits_also_reminds_the_model_to_refresh_stale_routes(client):
+def test_sending_a_message_with_unsynced_edits_also_reminds_the_model_to_refresh_routes_that_no_longer_fit(client):
     provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
@@ -170,7 +184,7 @@ def test_sending_a_message_with_unsynced_edits_also_reminds_the_model_to_refresh
 
     client.post("/api/chat", json=body)
 
-    # 路段行(前一站 → 条目)只出现在刷新提醒里,系统提示的其他地方没有「→」
+    # 路段行(起点 → 终点)只出现在刷新提醒里,系统提示的其他地方没有「→」
     assert "「宽窄巷子」→「人民公园」" in fake.calls[0][0].content
 
     # 没配地图 Key:没有 get_route 可用,就不提醒
@@ -211,7 +225,7 @@ def test_a_refresh_that_adds_or_reorders_items_is_rejected_and_the_model_must_re
     provider, _ = tencent_map()
     setup_map(provider)
     cid = conversation(client)
-    with_extra = trip(*EDITED["days"][0]["items"], item("东郊记忆", "evening", 30))
+    with_extra = trip(*EDITED["days"][0]["items"], item("东郊记忆", "evening"))
     fake = ScriptedChatModel(
         [
             REFRESH,
@@ -236,9 +250,9 @@ def test_a_refresh_cannot_rewrite_what_the_user_wrote(client):
     setup_map(provider)
     cid = conversation(client)
     panel = trip(
-        item("宽窄巷子", "morning"),
-        {**item("人民公园", "afternoon", 25, user_edited=True, stale=True), "description": "喝盖碗茶"},
-        item("锦里", "evening", 10, stale=True),
+        item("宽窄巷子", "morning", ("宽窄巷子", "武侯祠", 25)),
+        {**item("人民公园", "afternoon", ("武侯祠", "锦里", 10), user_edited=True), "description": "喝盖碗茶"},
+        item("锦里", "evening"),
     )
     rewritten = refreshed(21, 21)
     rewritten["days"][0]["items"][1]["description"] = "模型改写的描述"
@@ -280,9 +294,9 @@ def test_facts_survive_a_route_refresh_even_if_the_model_drops_them(client):
     sourced = {"kind": "opening_hours", "text": "9:00-17:00", "url": "https://wlt.sc.gov.cn/n",
                "site_name": "文旅厅", "page_date": "2026-03-31", "checked_on": "2026-11-01", "official": True}
     panel = trip(
-        item("宽窄巷子", "morning"),
-        {**item("人民公园", "afternoon", 25, user_edited=True, stale=True), "facts": [sourced]},
-        item("锦里", "evening", 10, stale=True),
+        item("宽窄巷子", "morning", ("宽窄巷子", "武侯祠", 25)),
+        {**item("人民公园", "afternoon", ("武侯祠", "锦里", 10), user_edited=True), "facts": [sourced]},
+        item("锦里", "evening"),
     )
     # 模型刷新路程后重新提交,漏掉了人民公园的 facts
     fake = ScriptedChatModel([REFRESH, route_to("人民公园", "g1"), tool_call_response(refreshed(21, 21), "u1"), "好了"])
@@ -304,9 +318,9 @@ def test_a_route_refresh_restores_facts_the_model_rewrote_not_just_dropped(clien
     sourced = {"kind": "opening_hours", "text": "9:00-17:00", "url": "https://wlt.sc.gov.cn/n",
                "site_name": "文旅厅", "page_date": "2026-03-31", "checked_on": "2026-11-01", "official": True}
     panel = trip(
-        item("宽窄巷子", "morning"),
-        {**item("人民公园", "afternoon", 25, user_edited=True, stale=True), "facts": [sourced]},
-        item("锦里", "evening", 10, stale=True),
+        item("宽窄巷子", "morning", ("宽窄巷子", "武侯祠", 25)),
+        {**item("人民公园", "afternoon", ("武侯祠", "锦里", 10), user_edited=True), "facts": [sourced]},
+        item("锦里", "evening"),
     )
     rewritten = refreshed(21, 21)
     # 模型顺手改写了一条现实信息:换了内容、编了一个新链接
@@ -319,3 +333,91 @@ def test_a_route_refresh_restores_facts_the_model_rewrote_not_just_dropped(clien
 
     [f] = submitted_facts_of(events, 1)
     assert f["text"] == "9:00-17:00" and f["url"] == sourced["url"]  # 刷新只更新路程,现实信息一个字不动
+
+
+# ---------- 用户手填的路程:同步告知、模型改不了、对不上时每一轮都提醒 ----------
+
+LOCKED_LEG = ("宽窄巷子", "武侯祠", 40)
+
+
+def with_locked_leg(*rest: dict, locked_to: str = "武侯祠") -> dict:
+    first = item("宽窄巷子", "morning", ("宽窄巷子", locked_to, 40))
+    first["travel"]["user_edited"] = True
+    first["travel"]["mode"] = "打车"
+    return trip(first, *rest)
+
+
+def test_a_leg_the_user_filled_in_is_described_in_the_sync_notice(client):
+    provider, _ = tencent_map()
+    setup_map(provider)
+    cid = conversation(client)
+    panel = with_locked_leg(item("武侯祠", "afternoon", ("武侯祠", "锦里", 10)), item("锦里", "evening"))
+    fake = ScriptedChatModel(["收到:你自己填了宽窄巷子到武侯祠的路程。"])
+
+    sync(client, cid, fake, panel=panel)
+
+    notice = fake.calls[0][-1].content
+    assert "手填" in notice and "「宽窄巷子」" in notice and "「武侯祠」" in notice and "打车" in notice and "40" in notice
+
+
+def test_the_model_cannot_change_a_leg_the_user_filled_in_through_the_chat_api(client):
+    provider, _ = tencent_map()
+    setup_map(provider)
+    cid = conversation(client)
+    panel = with_locked_leg(item("武侯祠", "afternoon", ("武侯祠", "锦里", 10)), item("锦里", "evening"))
+    # 模型想把它改成步行 5 分钟(并且真的查了路程,有查询依据)
+    attempt = trip(
+        item("宽窄巷子", "morning", ("宽窄巷子", "武侯祠", 21)),
+        item("武侯祠", "afternoon", ("武侯祠", "锦里", 10)),
+        item("锦里", "evening"),
+    )
+    fake = ScriptedChatModel([route_to("武侯祠", "g1"), tool_call_response(attempt, "u1"), "改好了"])
+    app.dependency_overrides[get_chat_model] = lambda: fake
+    body = {"conversation_id": cid, "messages": [*MESSAGES, {"role": "user", "content": "重新排一下"}], "itinerary": panel}
+
+    events = parse_sse(client.post("/api/chat", json=body).text)
+
+    leg = submitted(events)[0]["travel"]
+    assert (leg["mode"], leg["minutes"], leg["user_edited"]) == ("打车", 40, True)
+
+
+def test_a_locked_leg_that_no_longer_fits_is_raised_again_on_every_turn_until_it_is_solved(client):
+    provider, _ = tencent_map()
+    setup_map(provider)
+    cid = conversation(client)
+    # 用户把人民公园拖到了宽窄巷子和武侯祠之间:他手填的「宽窄巷子 → 武侯祠」对不上了
+    panel = with_locked_leg(
+        item("人民公园", "morning"), item("武侯祠", "afternoon", ("武侯祠", "锦里", 10)), item("锦里", "evening")
+    )
+    texts = []
+
+    def use_model(model):
+        app.dependency_overrides[get_chat_model] = lambda: model
+
+    for turn in range(3):  # 用户一直没理这个问题,连续聊了三轮别的
+        fake = ScriptedChatModel(["好的"])
+        use_model(fake)
+        body = {
+            "conversation_id": cid,
+            "messages": [*MESSAGES, {"role": "user", "content": f"第 {turn} 个别的问题"}],
+            "itinerary": panel,
+        }
+        client.post("/api/chat", json=body)
+        texts.append(fake.calls[0][0].content)
+
+    for system in texts:
+        assert "严重问题" in system and "「宽窄巷子」→「武侯祠」" in system and "「人民公园」" in system
+        assert "先问用户" in system
+
+
+def test_once_the_user_fixes_the_leg_the_notice_goes_away(client):
+    provider, _ = tencent_map()
+    setup_map(provider)
+    cid = conversation(client)
+    fixed = with_locked_leg(item("武侯祠", "afternoon"), locked_to="武侯祠")
+    fake = ScriptedChatModel(["好的"])
+    app.dependency_overrides[get_chat_model] = lambda: fake
+
+    client.post("/api/chat", json={"conversation_id": cid, "messages": [*MESSAGES, {"role": "user", "content": "继续"}], "itinerary": fixed})
+
+    assert "严重问题" not in fake.calls[0][0].content

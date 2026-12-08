@@ -4,7 +4,7 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"], /* node:仅测试里读源文件(layout.test.ts)要用 */
     "allowArbitraryExtensions": true,
     "skipLibCheck": true,
 

@@ -16,8 +16,14 @@ const itinerary: Itinerary = {
       day: 1,
       date: '2026-05-01',
       items: [
-        { period: 'afternoon', place: '武侯祠', description: '三国文化', source: 'map', transport: '地铁', travel_minutes: 25 },
-        { period: 'morning', place: '宽窄巷子', description: '逛老街', source: 'model' },
+        { period: 'afternoon', place: '武侯祠', description: '三国文化', source: 'map' },
+        {
+          period: 'morning',
+          place: '宽窄巷子',
+          description: '逛老街',
+          source: 'model',
+          travel: { from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 25 },
+        },
       ],
     },
     { day: 2, items: [{ period: 'evening', place: '锦里', description: '夜市', source: 'model' }] },
@@ -48,14 +54,15 @@ test('按天分组,天内按上午/下午/晚上排序', () => {
   expect(screen.getByRole('region', { name: '第 2 天' })).toBeInTheDocument()
 })
 
-test('每个条目显示数据来源、交通与路上耗时', () => {
+test('每个条目显示数据来源;路程挂在起点条目上,写明到哪里、用什么方式、多久', () => {
   render(<ItineraryPanel itinerary={itinerary} />)
-  const wuhou = screen.getByText('武侯祠').closest('li')!
-  expect(within(wuhou).getByText('地图数据')).toBeInTheDocument()
-  expect(within(wuhou).getByText(/地铁/)).toBeInTheDocument()
-  expect(within(wuhou).getByText(/25 分钟/)).toBeInTheDocument()
   const kuan = screen.getByText('宽窄巷子').closest('li')!
   expect(within(kuan).getByText('模型知识')).toBeInTheDocument()
+  expect(within(kuan).getByText(/「武侯祠」/)).toBeInTheDocument()
+  expect(within(kuan).getByText(/地铁/)).toBeInTheDocument()
+  expect(within(kuan).getByText(/25 分钟/)).toBeInTheDocument()
+  const wuhou = screen.getByText('武侯祠').closest('li')!
+  expect(within(wuhou).getByText('地图数据')).toBeInTheDocument()
 })
 
 test('显示假设列表,提示用户确认或更正', () => {
@@ -330,11 +337,11 @@ test('没有联网查证过的条目标「未查证」;查证过的、用户自�
   expect(unchecked[0]).toHaveAttribute('title', expect.stringContaining('出行前请自行确认'))
 })
 
-test('导出是一个按钮,里面有导出 PDF 和下载 Markdown 两个选项,没有复制 Markdown', () => {
+test('导出是一个按钮,里面有导出 PDF 和导出 Markdown 两个选项,没有复制 Markdown', () => {
   render(<ItineraryPanel itinerary={itinerary} />)
   expect(screen.getByRole('button', { name: '导出' })).toBeInTheDocument()
   const menu = screen.getByRole('menu')
-  expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['导出 PDF', '下载 Markdown'])
+  expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['导出 PDF', '导出 Markdown'])
   expect(screen.queryByText(/复制/)).not.toBeInTheDocument()
 })
 

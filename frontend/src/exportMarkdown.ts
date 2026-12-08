@@ -1,7 +1,7 @@
 /** 把面板里的行程草稿导出成 Markdown。纯函数:不调后端、不调模型,只读传进来的行程。
  *
  * 只导出行程本身。偏好笔记不在 Itinerary 里,所以不会出现在这里。 */
-import { SOURCE_LABEL } from './itinerary'
+import { PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
 import type { Fact, Itinerary, ItineraryItem } from './itinerary'
 import { displayOrder } from './itineraryEdit'
 import {
@@ -9,7 +9,7 @@ import {
   STALE_EXPORT_LABEL,
   factProvenance,
   isWebUrl,
-  periodName,
+  legState,
   sourceName,
   travelText,
   weatherParts,
@@ -30,20 +30,27 @@ function factLine(fact: Fact): string {
   return `${label}:${esc(fact.text)}(${parts.join(' · ')})`
 }
 
-function itemLines(item: ItineraryItem): string[] {
+/** 这个条目的路程那一行:对得上现在的下一站就写方式和耗时(手填的标出来);对不上就写「未核对」;
+ * 没有下一个条目(当天最后一站)也没有留着的路程,就不写这一行。 */
+function travelLine(item: ItineraryItem, next: ItineraryItem | undefined): string | null {
+  const leg = item.travel
+  if (!leg) return null
+  if (legState(item, next) === 'broken') return `路程:${STALE_EXPORT_LABEL}(与现在的下一站不一致)`
+  const text = travelText(leg)
+  if (!text) return null
+  return `到「${esc(next!.place)}」:${esc(text)}${leg.user_edited ? '(手填)' : ''}`
+}
+
+function itemLines(item: ItineraryItem, next: ItineraryItem | undefined): string[] {
   const place = `**${esc(item.place)}**`
   const text = item.description ? `${place}:${esc(item.description)}` : place
-  const tags = [sourceName(item), item.stale ? STALE_EXPORT_LABEL : undefined].filter(Boolean)
+  const tags = [sourceName(item), item.period_label ? `时段:${esc(item.period_label)}` : undefined].filter(Boolean)
   const lines = [`- ${text}(${tags.join(',')})`]
-  const travel = travelText(item)
-  if (travel) lines.push(`  - 交通:${esc(travel)}`)
+  const travel = travelLine(item, next)
+  if (travel) lines.push(`  - ${travel}`)
   for (const fact of item.facts ?? []) lines.push(`  - ${factLine(fact)}`)
   return lines
 }
-
-/** 同一个标题下的条目放一起:自定义时段按名字分,不和同名的内置时段混在一起 */
-const periodKey = (item: ItineraryItem): string =>
-  item.period_label ? `custom:${item.period_label}` : item.period
 
 export function itineraryToMarkdown(it: Itinerary): string {
   const out: string[] = [`# ${esc(it.destination)}行程`, '']
@@ -60,16 +67,16 @@ export function itineraryToMarkdown(it: Itinerary): string {
       const [summary, ...rest] = weatherParts(day.weather)
       out.push(`天气:${[esc(summary), ...rest].join(' ')}(${SOURCE_LABEL.weather})`, '')
     }
+    const ordered = displayOrder(day.items)
     let current: string | undefined
-    for (const item of displayOrder(day.items)) {
-      const key = periodKey(item)
-      if (key !== current) {
+    ordered.forEach((item, index) => {
+      if (item.period !== current) {
         if (current !== undefined) out.push('')
-        out.push(`### ${esc(periodName(item))}`, '')
-        current = key
+        out.push(`### ${esc(PERIOD_LABEL[item.period])}`, '')
+        current = item.period
       }
-      out.push(...itemLines(item))
-    }
+      out.push(...itemLines(item, ordered[index + 1]))
+    })
     if (current !== undefined) out.push('')
   }
   return out.join('\n')

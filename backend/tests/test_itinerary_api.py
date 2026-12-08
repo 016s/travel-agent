@@ -22,8 +22,6 @@ ITINERARY = {
                     "period": "morning",
                     "place": "宽窄巷子",
                     "description": "逛老街、喝盖碗茶",
-                    "transport": "地铁",
-                    "travel_minutes": 20,
                     "source": "model",
                     "no_map_data": False,
                 }

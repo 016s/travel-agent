@@ -19,7 +19,7 @@ from pathlib import Path
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from app.agent import TextDelta, run_agent
-from app.itinerary import Itinerary
+from app.itinerary import Itinerary, item_pairs, leg_state
 from app.llm import LLMConfig, build_chat_model
 from app.maps import TencentMapProvider
 from app.notes import NoteBook, NoteSaved
@@ -44,6 +44,11 @@ def item(place: str, period: str, description: str = "", **extra) -> dict:
     return {"period": period, "place": place, "description": description, "source": "model", **extra}  # extra 可覆盖 source
 
 
+def leg(origin: str, destination: str, mode: str, minutes: int) -> dict:
+    """路程挂在起点条目上:从 origin 到当天的下一个条目 destination。"""
+    return {"from_place": origin, "to_place": destination, "mode": mode, "minutes": minutes}
+
+
 BEFORE = trip(
     [item("成都博物馆", "morning", "看文物"), item("四川博物院", "afternoon", "看青铜器"), item("锦里", "evening")],
     [item("宽窄巷子", "morning", "逛老街"), item("武侯祠", "afternoon")],
@@ -56,19 +61,20 @@ AFTER = trip(
     [item("宽窄巷子", "morning", "逛老街"), item("武侯祠", "afternoon")],
 )
 
-# 路程场景:助手知道的是 宽窄巷子 -> 武侯祠 -> 锦里;用户把武侯祠换成了人民公园(路程待更新)
+# 路程场景:助手知道的是 宽窄巷子 -> 武侯祠 -> 锦里;用户把武侯祠换成了人民公园,
+# 两段路程(宽窄巷子 → 武侯祠、武侯祠 → 锦里)和现在的前后条目都对不上了
 ROUTES_KNOWN = trip(
     [
-        item("宽窄巷子", "morning", source="map"),
-        item("武侯祠", "afternoon", source="map", transport="地铁", travel_minutes=25),
-        item("锦里", "evening", source="map", transport="步行", travel_minutes=10),
+        item("宽窄巷子", "morning", source="map", travel=leg("宽窄巷子", "武侯祠", "地铁", 25)),
+        item("武侯祠", "afternoon", source="map", travel=leg("武侯祠", "锦里", "步行", 10)),
+        item("锦里", "evening", source="map"),
     ]
 )
 ROUTES_EDITED = trip(
     [
-        item("宽窄巷子", "morning", source="map"),
-        item("人民公园", "afternoon", source="map", transport="地铁", travel_minutes=25, user_edited=True, stale=True),
-        item("锦里", "evening", source="map", transport="步行", travel_minutes=10, stale=True),
+        item("宽窄巷子", "morning", source="map", travel=leg("宽窄巷子", "武侯祠", "地铁", 25)),
+        item("人民公园", "afternoon", source="map", travel=leg("武侯祠", "锦里", "步行", 10), user_edited=True),
+        item("锦里", "evening", source="map"),
     ]
 )
 
@@ -152,15 +158,20 @@ async def main() -> None:
                 if new_trip is None:
                     fail("查询之后没有提交更新后的行程")
                 items = [i for d in new_trip.days for i in d.items]
-                still_stale = [i.place for i in items if i.stale]
+                pairs = [(i, n) for d in new_trip.days for i, n in item_pairs(d)]
+                no_longer_fit = [i.place for i, n in pairs if leg_state(i, n) == "broken"]
                 park = next((i for i in items if i.place == "人民公园"), None)
                 if park is None or not park.user_edited:
                     fail("用户改过的「人民公园」丢了或不再标用户改过")
                 ok(
-                    "更新后的路程:"
-                    + " / ".join(f"{i.place}:{i.transport or '-'} {i.travel_minutes or '-'}分钟" for i in items)
+                    "更新后的路程(起点 → 终点):"
+                    + " / ".join(
+                        f"{i.place}→{i.travel.to_place}:{i.travel.mode or '-'} {i.travel.minutes or '-'}分钟"
+                        for i in items
+                        if i.travel
+                    )
                 )
-                ok(f"仍标待更新的条目:{still_stale or '没有'}")
+                ok(f"仍然对不上的路程(起点条目):{no_longer_fit or '没有'}")
         except Exception as e:
             fail(f"对话出错:{type(e).__name__}")  # 不打印异常正文,避免带出敏感信息
 

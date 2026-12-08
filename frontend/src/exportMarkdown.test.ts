@@ -15,8 +15,14 @@ const normal: Itinerary = {
       date: '2026-05-01',
       items: [
         // 故意把下午排在上午前面:导出要和面板一样按时段排好
-        { period: 'afternoon', place: '武侯祠', description: '三国文化', source: 'map', transport: '地铁', travel_minutes: 25 },
-        { period: 'morning', place: '宽窄巷子', description: '逛老街', source: 'model' },
+        { period: 'afternoon', place: '武侯祠', description: '三国文化', source: 'map' },
+        {
+          period: 'morning',
+          place: '宽窄巷子',
+          description: '逛老街',
+          source: 'model',
+          travel: { from_place: '宽窄巷子', to_place: '武侯祠', mode: '地铁', minutes: 25 },
+        },
       ],
     },
     { day: 2, items: [{ period: 'evening', place: '锦里', description: '夜市', source: 'model' }] },
@@ -35,11 +41,11 @@ test('正常行程:按天、按时段组织,每个条目带来源标注', () => 
       '### 上午',
       '',
       '- **宽窄巷子**:逛老街(模型知识)',
+      '  - 到「武侯祠」:地铁 · 25 分钟',
       '',
       '### 下午',
       '',
       '- **武侯祠**:三国文化(地图数据)',
-      '  - 交通:地铁 · 25 分钟',
       '',
       '## 第 2 天',
       '',
@@ -51,29 +57,35 @@ test('正常行程:按天、按时段组织,每个条目带来源标注', () => 
   )
 })
 
-test('带「待更新」的条目照常导出,并标「未核对」;用户改过的条目标出自用户', () => {
-  const edited: Itinerary = {
+test('路程:手填的标「(手填)」;对不上现在下一站的写「未核对」;当天最后一站没有路程就不写', () => {
+  const it: Itinerary = {
     destination: '成都',
     assumptions: [],
     days: [
       {
         day: 1,
         items: [
-          { period: 'morning', place: '宽窄巷子', description: '逛老街', source: 'model', user_edited: true },
+          {
+            period: 'morning',
+            place: '宽窄巷子',
+            description: '逛老街',
+            source: 'model',
+            user_edited: true,
+            travel: { from_place: '宽窄巷子', to_place: '武侯祠', mode: '步行', minutes: 20, user_edited: true },
+          },
           {
             period: 'afternoon',
             place: '武侯祠',
             description: '三国文化',
             source: 'map',
-            transport: '地铁',
-            travel_minutes: 25,
-            stale: true,
+            travel: { from_place: '武侯祠', to_place: '锦里', mode: '地铁', minutes: 25 }, // 下一站其实是春熙路:对不上
           },
+          { period: 'evening', place: '春熙路', description: '', source: 'model' },
         ],
       },
     ],
   }
-  expect(itineraryToMarkdown(edited)).toBe(
+  expect(itineraryToMarkdown(it)).toBe(
     [
       '# 成都行程',
       '',
@@ -82,17 +94,38 @@ test('带「待更新」的条目照常导出,并标「未核对」;用户改过
       '### 上午',
       '',
       '- **宽窄巷子**:逛老街(用户改过)',
+      '  - 到「武侯祠」:步行 · 20 分钟(手填)',
       '',
       '### 下午',
       '',
-      '- **武侯祠**:三国文化(地图数据,未核对)',
-      '  - 交通:地铁 · 25 分钟',
+      '- **武侯祠**:三国文化(地图数据)',
+      '  - 路程:未核对(与现在的下一站不一致)',
+      '',
+      '### 晚上',
+      '',
+      '- **春熙路**(模型知识)',
       '',
     ].join('\n'),
   )
 })
 
-test('自定义时段保留用户起的名字和位置;当天天气带来源;假设单独列出', () => {
+test('当天最后一站上留着的路程(后面的条目被删了)也算对不上', () => {
+  const it: Itinerary = {
+    destination: '成都',
+    assumptions: [],
+    days: [
+      {
+        day: 1,
+        items: [
+          { period: 'morning', place: 'A', description: '', source: 'model', travel: { from_place: 'A', to_place: 'B', mode: '步行' } },
+        ],
+      },
+    ],
+  }
+  expect(itineraryToMarkdown(it)).toContain('- **A**(模型知识)\n  - 路程:未核对(与现在的下一站不一致)')
+})
+
+test('旧数据里的自定义时段名只作标注,排序和分组按 period;当天天气带来源;假设单独列出', () => {
   const it: Itinerary = {
     destination: '成都',
     assumptions: ['默认玩 2 天'],
@@ -123,10 +156,7 @@ test('自定义时段保留用户起的名字和位置;当天天气带来源;假
       '### 晚上',
       '',
       '- **锦里**(模型知识)',
-      '',
-      '### 夜宵',
-      '',
-      '- **蜀大侠火锅**(用户改过)',
+      '- **蜀大侠火锅**(用户改过,时段:夜宵)',
       '',
     ].join('\n'),
   )
@@ -157,54 +187,6 @@ test('自由文本里的 Markdown 符号和换行不会破坏版式', () => {
       '',
     ].join('\n'),
   )
-})
-
-test('用户自定义的时段即使和内置时段同名,也单独成一段', () => {
-  const it: Itinerary = {
-    destination: '成都',
-    assumptions: [],
-    days: [
-      {
-        day: 1,
-        items: [
-          { period: 'morning', place: '宽窄巷子', description: '', source: 'model' },
-          { period: 'morning', period_label: '上午', place: '早茶', description: '', source: 'model', user_edited: true },
-        ],
-      },
-    ],
-  }
-  expect(itineraryToMarkdown(it)).toBe(
-    [
-      '# 成都行程',
-      '',
-      '## 第 1 天',
-      '',
-      '### 上午',
-      '',
-      '- **宽窄巷子**(模型知识)',
-      '',
-      '### 上午',
-      '',
-      '- **早茶**(用户改过)',
-      '',
-    ].join('\n'),
-  )
-})
-
-test('既是「用户改过」又是「待更新」的条目,两个标记都带上', () => {
-  const it: Itinerary = {
-    destination: '成都',
-    assumptions: [],
-    days: [
-      {
-        day: 1,
-        items: [
-          { period: 'morning', place: '武侯祠', description: '', source: 'map', transport: '地铁', user_edited: true, stale: true },
-        ],
-      },
-    ],
-  }
-  expect(itineraryToMarkdown(it)).toContain('- **武侯祠**(用户改过,未核对)\n  - 交通:地铁')
 })
 
 test('现实信息带着来源、页面日期和查询日期导出;未确认的只写「未确认」', () => {

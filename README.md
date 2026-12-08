@@ -1,6 +1,6 @@
 # Voyage · 行程助理
 
-国内旅游规划助手:三栏布局(历史行程 / 对话 / 行程草稿)的网页应用,支持黑夜与白天两种主题。**只规划中国境内的行程**(含港澳台);想去境外时,助手会说明目前只支持国内,并推荐国内去处。后端 FastAPI,前端 React + Vite + TypeScript。
+国内旅游规划助手:三栏布局(历史行程 / 对话 / 行程草稿)的网页应用,固定使用黑夜配色。**只规划中国境内的行程**(含港澳台);想去境外时,助手会说明目前只支持国内,并推荐国内去处。同时它也是一个通用 AI 助手:旅游以外的问题(查资料、新闻、新品、写作、翻译等)也会回答,需要最新信息时联网搜索(见 [ADR-0007](docs/adr/0007-general-purpose-assistant.md))。后端 FastAPI,前端 React + Vite + TypeScript。
 
 ## 快速上手(从克隆到跑通)
 
@@ -36,6 +36,22 @@
 | `get_weather` | 逐日天气预报(腾讯天气,今天起 7 天;此刻的气象预警会一并提示) |
 
 个人开发者的额度很紧:**地点搜索每天 200 次**(`search_places`、`search_nearby` 共用),路线、距离矩阵、地理编码、关键词提示、天气等大多数接口每天 6000 次,**每秒并发 5**。距离矩阵按起终点的**对数**计量,并发也按对数算:个人 Key 一个请求最多算 5 对,所以多个地点会分成每个起点一个请求、中间留一秒,6 个地点大约要 7 秒。额度用完时工具会如实告诉助手,行程会按模型知识继续。跨城交通等能力个人 Key 不一定有权限,查不到时助手会改用联网搜索或请用户自己确认。台湾使用另一套坐标系,仍按"无实时地图数据"处理。
+
+### 每天的路线图
+
+行程面板里,有两个以上地点的那一天,天气下面有一条折叠的「路线图」。**点开才生成**,画出当天地点的带编号标记和按顺序连起来的折线;图画好后,条目名字前会出现同样的编号。解析不到坐标的地点不画、不占编号,图下会提示。
+
+**行程一改,路线图自动跟着变**:展开着的时候,在面板里调整顺序、增删条目、改地点,地图会自动按新的顺序重画(连续改动只重画一次)。地名的坐标后端有缓存,只是调了顺序不会再花额度。
+
+路线图有两种形态:
+
+- **可拖动、缩放的交互地图(推荐)**:用腾讯地图 JavaScript API GL(接口说明整理在 `腾讯地图JavaScriptGL_Markdown/`),在浏览器里加载。后端只返回坐标和编号(`POST /api/map/points`)以及怎么加载地图(`GET /api/map/config`)。路线是点到点的直线,不是真实道路;只能拖动和缩放,不能旋转、倾斜;用内置的深色样式。两种配法,二选一:
+  - **代理(更安全)**:`TENCENT_MAP_JS_PROXY` 填你自己服务器上的代理地址,按腾讯手册「支持代理服务转发方式接入key」配好 Nginx,Key 留在服务器上,浏览器里完全没有。
+  - **直接给 Key**:`TENCENT_MAP_JS_KEY` 填一把单独的 Key。它会出现在浏览器里,所以要在腾讯位置服务控制台给它设置**域名白名单**(本地开发填 `localhost`);JavaScript API GL 不需要勾选任何产品。不要和后端调 WebService 的那把(`TENCENT_MAP_KEY`)共用,后者始终不出后端。
+  两个都配了以代理为准。写进 `backend/.env` 后需重启后端。
+- **静态图(兜底)**:没配 `TENCENT_MAP_JS_PROXY` / `TENCENT_MAP_JS_KEY`,或者交互地图加载失败(脚本打不开、Key 不对或域名没加白名单等)时,后端用腾讯静态图画一张图(`POST /api/map/route`,每次重画都花一次静态图额度),前端只显示图片。需要在控制台「配额管理 → 账户额度」给**静态图**接口分配额度。
+
+没配 `TENCENT_MAP_KEY` 时两个路线图接口(`/api/map/points`、`/api/map/route`)都返回 503,面板上说明原因,行程照常使用。冒烟验证静态图:`python -m smoke.route_map`(会把图存下来,请人工看一眼)。
 
 ## 前置要求
 
@@ -100,6 +116,7 @@ graph TD;
 
 - 模型:`app/llm/model.py` 的 `build_chat_model`,用 LangChain 的 `ChatDeepSeek`(只接 DeepSeek);传输、工具调用分片、错误类型交给 `langchain-deepseek`。取舍见 [ADR-0004](docs/adr/0004-chatdeepseek-model-layer.md)。
 - 工具的执行逻辑在 `app/tools.py`;提交行程时,每天的天气和路程耗时由服务端按本轮查到的数据填写或校验,不信任模型转抄。
+- 每个条目上有一个「路程」框(`travel`):从这个条目到当天下一个条目,写明起点、终点、交通方式和耗时。每天的条目严格按上午、下午、晚上排序。用户可以手填路程,服务端把它锁住,助手改不了;条目被拖走后路程对不上,没手填过的助手直接重新查,手填过的助手要先问用户、每一轮都提醒。取舍见 [ADR-0008](docs/adr/0008-travel-legs.md)。
 - 会话历史仍由前端每轮完整发送、由 `ConversationStore` 保存,没有用 LangGraph 的 checkpointer。取舍见 [ADR-0002](docs/adr/0002-langgraph-agent-runtime.md)。
 
 #### 用 LangGraph Studio 可视化调试
@@ -144,5 +161,7 @@ npm run lint
 | `backend/.env` | `WEATHER_MCP_URL` | 天气通 MCP 服务地址(阿里云市场/百炼开通后得到的 streamableHttp 地址,带访问凭证,不要提交;修改后需重启后端) |
 | `backend/.env` | `TENCENT_MAP_KEY` | 腾讯地图 WebService Key(景点、周边、路程、跨城交通,以及国内城市的天气;修改后需重启后端) |
 | `backend/.env` | `TENCENT_MAP_SK` | 可选。只有在腾讯位置服务控制台给这个 Key 开了「签名校验」才需要,填它的 Secret Key,不要提交 |
+| `backend/.env` | `TENCENT_MAP_JS_PROXY` | 可选。浏览器里可拖动路线图用的代理地址(腾讯手册的代理方案,Key 不进浏览器,最安全)。两个都没配就用静态图 |
+| `backend/.env` | `TENCENT_MAP_JS_KEY` | 可选。浏览器里可拖动路线图用的 Key(会发给浏览器,要在控制台设置域名白名单,不要和 `TENCENT_MAP_KEY` 共用;配了 `TENCENT_MAP_JS_PROXY` 时不再使用)。没配就用静态图 |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
 | `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |
