@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 # 按文件位置定位 backend/.env,不依赖启动时的工作目录;已存在的环境变量优先
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-app = FastAPI(title="Voyage 行程助理", version="1.0.0")
+app = FastAPI(title="Voyage 行程助理", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
