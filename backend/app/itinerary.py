@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from .llm import ToolSpec
+from .placelinks import is_app_short_link, is_product_title, is_search_link, search_link
 from .websearch import SearchResult, is_official, numbers_not_in
 
 Period = Literal["morning", "afternoon", "evening"]
@@ -222,6 +223,21 @@ class ItineraryDay(BaseModel):
         return self
 
 
+def _desktop_links(links: list[ItemLink], city: str) -> list[ItemLink]:
+    """旧数据和模型写的 dpurl.cn 短链接(电脑上只会唤起美团 App)换成搜索链接,商品类的去掉,重复的合并。
+    别的链接原样不动。转换只依赖标题和城市,所以转换一次就够,再读一遍不变。"""
+    out: list[ItemLink] = []
+    for link in links:
+        if is_app_short_link(link.url):
+            url = None if is_product_title(link.title) else search_link(link.title, city)
+            if url is None:
+                continue
+            link = ItemLink(title=link.title, url=url, site=site_label(url))
+        if all(link.url != other.url for other in out):
+            out.append(link)
+    return out
+
+
 class Itinerary(BaseModel):
     destination: str
     start_date: str | None = None
@@ -230,6 +246,14 @@ class Itinerary(BaseModel):
     # 用户没说、由模型按默认值补上的信息(天数、人数、预算、日期等),每条一句话
     assumptions: list[str] = Field(default_factory=list)
     days: list[ItineraryDay] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _links_open_on_desktop(self):
+        for day in self.days:
+            for item in day.items:
+                if any(is_app_short_link(link.url) for link in item.links):
+                    item.links = _desktop_links(item.links, self.destination)
+        return self
 
 
 def day_date(itinerary: "Itinerary", day: ItineraryDay) -> str | None:
@@ -488,6 +512,8 @@ _SITE_BY_HOST = (
 
 def site_label(url: str, hint: str | None = None) -> str:
     """链接来自哪个站点:常见平台按网址认(模型和页面标题都可能写错),其他用搜索结果给的站点名,再不行用域名。"""
+    if is_search_link(url):
+        return "大众点评搜索"  # 这是一个搜索,不是大众点评网页本身,别让人以为点开就是商家页
     host = (urlparse(url).hostname or "").lower()
     for domains, name in _SITE_BY_HOST:
         if any(host == d or host.endswith("." + d) for d in domains):

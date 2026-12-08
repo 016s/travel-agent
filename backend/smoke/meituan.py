@@ -11,6 +11,7 @@ import asyncio
 import re
 
 from app.meituan import MeituanError, MeituanTravel
+from app.placelinks import SEARCH_URL
 
 from ._common import fail, ok, require_env
 
@@ -31,15 +32,19 @@ async def main() -> None:
             fail(f"「{question}」:{e.kind}:{e}")
         if not result.text.strip():
             fail(f"「{question}」:没有文字")
-        if not result.links:
+        if not result.links and "门票" not in question:  # 问门票时返回的是购票入口,没有网页版,链接会被去掉
             fail(f"「{question}」:没有提取到任何链接,拿不到「了解更多」")
         if "![" in result.text or re.search(r"\.(jpg|jpeg|png|webp)", result.text, re.IGNORECASE):
             fail(f"「{question}」:结果里还留着图片")
         if token in result.text:
             fail("Token 出现在了返回内容里")
-        hosts = sorted({re.sub(r"^https?://([^/]+).*", r"\1", link.url) for link in result.links})
-        ok(f"「{question}」:{len(result.text)} 字,{len(result.links)} 个链接(域名:{', '.join(hosts)})")
-        print(f"  人工看:第一个链接 → {result.links[0].title}  {result.links[0].url}")
+        if "dpurl.cn" in result.text or any("dpurl.cn" in link.url for link in result.links):
+            fail(f"「{question}」:还留着只会唤起 App 的 dpurl.cn 短链接")
+        if not all(link.url.startswith(SEARCH_URL) for link in result.links):
+            fail(f"「{question}」:有链接不是电脑上点得开的搜索链接")
+        ok(f"「{question}」:{len(result.text)} 字,{len(result.links)} 个链接(都是搜索链接,电脑上点得开)")
+        if result.links:
+            print(f"  人工看:把这个链接粘进浏览器,应该搜到「{result.links[0].title}」的大众点评页面:\n  {result.links[0].url}")
         print("  " + result.text[:260].replace("\n", " ") + "…")
         if "X" in result.text:
             print("  价格里有 X 占位符(应原样保留):", re.findall(r"￥\S*X\S*", result.text)[:2])

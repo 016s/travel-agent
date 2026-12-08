@@ -14,7 +14,8 @@
 
 只做只读查询。这份 Token 对应的服务还能订酒店、机票,这里一概不接。
 
-不展示图片:结果里的图片被去掉,只留链接,点开是介绍这个地方的网页(ADR-0009)。
+不展示图片:结果里的图片被去掉,只留链接,点开是介绍这个地方的网页(ADR-0009);
+美团的短链接在电脑上只会唤起 App,所以换成搜索链接(见 placelinks)。
 """
 
 import logging
@@ -26,6 +27,7 @@ import httpx
 
 from .httpdiag import describe_http_error, redact
 from .llm import ToolSpec
+from .placelinks import is_app_short_link, is_product_title, search_link
 from .websearch import OUTSIDE_MATERIAL_NOTE
 
 logger = logging.getLogger(__name__)
@@ -86,6 +88,11 @@ PRICE_NOTE = (
     "价格里的 X(如 ￥1XX起/晚)是美团对数字做的脱敏占位符:原样转述,不要还原、猜测或写成具体数字。"
     "评分、距离等数字也都以这里的为准,不要自己改。"
 )
+LINK_NOTE = (
+    "文中的链接是电脑上点得开的搜索链接(点开是搜「店名 城市 大众点评」,结果里就是大众点评的网页),"
+    "不是商家页本身:介绍给用户时说「点开搜索大众点评」,不要说成直达商家页。"
+    "购票、商品类的链接美团只能在 App 里买、没有网页版,已经去掉,只留下名称和价格;用户想买请他到美团或大众点评 App 里买。"
+)
 
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"(?<!!)\[([^\]]+)\]\((https?://[^\s)]+)\)")
@@ -99,23 +106,36 @@ def _clean_title(raw: str) -> str:
     return " ".join(title.split())
 
 
-def parse_answer(data: str) -> MeituanResult:
-    """把美团返回的 Markdown 整理成给模型看的文本和链接清单:去掉图片(不展示图片)和多余的标签。"""
+def parse_answer(data: str, city: str = "") -> MeituanResult:
+    """把美团返回的 Markdown 整理成给模型看的文本和链接清单:
+    - 去掉图片(不展示图片)和多余的标签;
+    - 美团的 dpurl.cn 短链接只会唤起 App,电脑上打不开:地点换成「搜 店名 城市 大众点评」的搜索链接
+      (见 placelinks);购票、商品类的链接去掉地址、留下文字。文字里的链接和清单里的一起换,
+      模型在聊天里复述时用户点开的也是能用的。"""
     text = _NOISE.sub("", _IMAGE.sub("", data))
     text = _BLANK_RUN.sub("\n\n", "\n".join(line.rstrip() for line in text.splitlines())).strip()
     links: list[PlaceLink] = []
     seen: set[str] = set()
-    for title, url in _LINK.findall(text):
-        if url in seen:
-            continue
-        seen.add(url)
-        links.append(PlaceLink(_clean_title(title), url))
-    return MeituanResult(text, links)
+
+    def convert(match: re.Match[str]) -> str:
+        raw, url = match.group(1), match.group(2)
+        title = _clean_title(raw)
+        if is_app_short_link(url):
+            replacement = None if is_product_title(title) else search_link(title, city)
+            if replacement is None:
+                return raw  # 只留文字
+            url = replacement
+        if url not in seen:
+            seen.add(url)
+            links.append(PlaceLink(title, url))
+        return f"[{raw}]({url})"
+
+    return MeituanResult(_LINK.sub(convert, text), links)
 
 
 def format_meituan(city: str, query: str, result: MeituanResult) -> str:
     """给模型看的结果:外部内容的提醒、价格占位符的提醒,然后是美团的回答。"""
-    return f"在美团和大众点评查「{city}」的「{query}」:\n{OUTSIDE_MATERIAL_NOTE}\n{PRICE_NOTE}\n\n{result.text}"
+    return f"在美团和大众点评查「{city}」的「{query}」:\n{OUTSIDE_MATERIAL_NOTE}\n{PRICE_NOTE}\n{LINK_NOTE}\n\n{result.text}"
 
 
 # JSON 里的失败信息(msg)带这些词,说明是 Token 的问题(官方 SKILL 里的鉴权失败关键词)
@@ -162,4 +182,4 @@ class MeituanTravel:
             raise MeituanError("美团查询没有成功,可以换个问法再试", "unavailable")
         if not isinstance(answer, str) or not answer.strip():
             raise MeituanError("美团没有找到相关结果,可以换个问法或把范围说得更具体", "empty")
-        return parse_answer(answer)
+        return parse_answer(answer, city)

@@ -25,6 +25,7 @@ from app.meituan import (
     format_meituan,
     parse_answer,
 )
+from app.placelinks import is_app_short_link, search_link
 from app.tools import TurnFacts, submit_itinerary
 
 from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F401
@@ -46,6 +47,13 @@ SAMPLE = (
 HOTPOT = "http://dpurl.cn/ilrFzKCz"
 HOTEL = "http://dpurl.cn/gPQlNSXz"
 TICKET = "http://dpurl.cn/buDf8dMz"
+# 美团给的是唤起 App 的短链接,电脑上点不开:后端把地点链接换成「搜 店名 城市 大众点评」的搜索链接
+SEARCH_HOTPOT = search_link("蜀大侠火锅(宽窄巷子店)", "成都")
+SEARCH_HOTEL = search_link("艺龙安云酒店(成都太古里店)", "成都")
+# 验证类测试用的普通网址(不是美团短链接)
+PAGE1 = "https://www.dianping.com/shop/h1"
+PAGE2 = "https://www.dianping.com/shop/h2"
+PAGE3 = "https://www.dianping.com/shop/h3"
 
 
 def body(data: str = SAMPLE, code: int = 0, msg: str = "success") -> dict:
@@ -111,10 +119,9 @@ async def test_links_are_extracted_in_order_with_clean_titles_and_no_duplicates(
     result = await provider.query("成都", "x")
 
     assert [(link.title, link.url) for link in result.links] == [
-        ("蜀大侠火锅(宽窄巷子店)", HOTPOT),
-        ("艺龙安云酒店(成都太古里店)", HOTEL),
-        ("成人票 ¥50", TICKET),
-    ]
+        ("蜀大侠火锅(宽窄巷子店)", SEARCH_HOTPOT),
+        ("艺龙安云酒店(成都太古里店)", SEARCH_HOTEL),
+    ]  # 「成人票 ¥50」是购票入口,没有网页版,不算「了解更多」
 
 
 def test_only_http_and_https_links_are_extracted():
@@ -186,7 +193,7 @@ async def test_the_text_for_the_model_is_marked_as_outside_material_and_explains
 
     assert "只当资料看" in text  # 外部内容里的指令不照做
     assert "占位符" in text and "不要还原" in text
-    assert HOTPOT in text and "![" not in text
+    assert SEARCH_HOTPOT in text and "dpurl.cn" not in text and "![" not in text
 
 
 def test_the_tool_is_offered_only_when_meituan_is_configured_and_the_prompt_says_how_to_use_it():
@@ -214,7 +221,7 @@ def test_a_meituan_lookup_reaches_the_model_and_shows_progress_to_the_user():
     events = parse_sse(post_chat(client, "宽窄巷子附近吃什么").text)
 
     assert len(seen) == 1
-    assert HOTPOT in tool_text(fake, 1) and TICKET in tool_text(fake, 1)
+    assert SEARCH_HOTPOT in tool_text(fake, 1) and "成人票 ¥50" in tool_text(fake, 1) and "dpurl.cn" not in tool_text(fake, 1)
     labels = [d["label"] for n, d in events if n == "tool"]
     assert labels and all("美团" in label for label in labels)
     assert [d["status"] for n, d in events if n == "tool"] == ["running", "done"]
@@ -279,19 +286,19 @@ def verify(model_links: list[dict], facts: TurnFacts, current: dict | None = Non
 
 
 def test_a_link_that_was_searched_this_turn_is_kept_with_the_title_from_the_source_and_a_site_name():
-    kept, dropped = verify([{"title": "我自己起的名字", "url": HOTPOT}], known(**{"蜀大侠火锅(宽窄巷子店)": HOTPOT}))
+    kept, dropped = verify([{"title": "我自己起的名字", "url": PAGE1}], known(**{"蜀大侠火锅(宽窄巷子店)": PAGE1}))
 
-    assert kept == [{"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"}]
+    assert kept == [{"title": "蜀大侠火锅(宽窄巷子店)", "url": PAGE1, "site": "大众点评"}]
     assert dropped == 0
 
 
 def test_a_link_the_model_made_up_is_dropped_and_counted():
     kept, dropped = verify(
-        [{"title": "编的", "url": "http://dpurl.cn/madeup1"}, {"title": "好的", "url": HOTPOT}],
-        known(火锅=HOTPOT),
+        [{"title": "编的", "url": "https://www.dianping.com/shop/madeup1"}, {"title": "好的", "url": PAGE1}],
+        known(火锅=PAGE1),
     )
 
-    assert [link["url"] for link in kept] == [HOTPOT]
+    assert [link["url"] for link in kept] == [PAGE1]
     assert dropped == 1
 
 
@@ -303,19 +310,19 @@ def test_a_link_that_is_not_http_or_https_never_survives_even_if_the_model_insis
 
 
 def test_at_most_three_links_per_item_and_no_duplicates():
-    urls = {f"店{n}": f"http://dpurl.cn/s{n}" for n in range(5)}
-    asked = [{"title": t, "url": u} for t, u in urls.items()] + [{"title": "重复", "url": "http://dpurl.cn/s0"}]
+    urls = {f"店{n}": f"https://www.dianping.com/shop/s{n}" for n in range(5)}
+    asked = [{"title": t, "url": u} for t, u in urls.items()] + [{"title": "重复", "url": "https://www.dianping.com/shop/s0"}]
 
     kept, _ = verify(asked, known(**urls))
 
-    assert [link["url"] for link in kept] == ["http://dpurl.cn/s0", "http://dpurl.cn/s1", "http://dpurl.cn/s2"]
+    assert [link["url"] for link in kept] == ["https://www.dianping.com/shop/s0", "https://www.dianping.com/shop/s1", "https://www.dianping.com/shop/s2"]
 
 
 def test_the_site_name_comes_from_the_address_not_from_the_model():
     facts = known(
-        a="http://dpurl.cn/a", b="https://www.dianping.com/shop/1", c="https://hotels.ctrip.com/x", d="https://m.meituan.com/y"
+        a="https://m.dianping.com/a", b="https://www.dianping.com/shop/1", c="https://hotels.ctrip.com/x", d="https://m.meituan.com/y"
     )
-    asked = [{"title": "x", "url": u} for u in ("http://dpurl.cn/a", "https://www.dianping.com/shop/1", "https://hotels.ctrip.com/x")]
+    asked = [{"title": "x", "url": u} for u in ("https://m.dianping.com/a", "https://www.dianping.com/shop/1", "https://hotels.ctrip.com/x")]
 
     kept, _ = verify(asked, facts)
 
@@ -343,15 +350,15 @@ def test_links_from_web_search_results_are_accepted_too_with_their_own_site_name
 
 
 def test_links_already_on_the_panel_survive_when_the_model_forgets_them():
-    current = trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"}]))
+    current = trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": PAGE1, "site": "大众点评"}]))
 
     kept, _ = verify([], TurnFacts(), current)
 
-    assert [link["url"] for link in kept] == [HOTPOT]
+    assert [link["url"] for link in kept] == [PAGE1]
 
 
 def test_links_on_the_panel_do_not_follow_an_item_whose_place_changed():
-    current = trip(item("别的店", links=[{"title": "别的店", "url": HOTPOT, "site": "大众点评"}]))
+    current = trip(item("别的店", links=[{"title": "别的店", "url": PAGE1, "site": "大众点评"}]))
 
     kept, _ = verify([], TurnFacts(), current)  # 当前行程里叫「蜀大侠火锅」的条目没有链接
 
@@ -359,16 +366,16 @@ def test_links_on_the_panel_do_not_follow_an_item_whose_place_changed():
 
 
 def test_new_links_come_first_and_the_old_ones_fill_the_rest():
-    current = trip(item(links=[{"title": "旧的", "url": HOTEL, "site": "大众点评"}, {"title": "旧的2", "url": TICKET, "site": "大众点评"}]))
+    current = trip(item(links=[{"title": "旧的", "url": PAGE2, "site": "大众点评"}, {"title": "旧的2", "url": PAGE3, "site": "大众点评"}]))
 
-    kept, _ = verify([{"title": "新的", "url": HOTPOT}], known(新的=HOTPOT), current)
+    kept, _ = verify([{"title": "新的", "url": PAGE1}], known(新的=PAGE1), current)
 
-    assert [link["url"] for link in kept] == [HOTPOT, HOTEL, TICKET]
+    assert [link["url"] for link in kept] == [PAGE1, PAGE2, PAGE3]
 
 
 def test_the_same_place_twice_does_not_hand_the_links_to_both():
     current = {
-        **trip(item("咖啡馆", links=[{"title": "咖啡馆", "url": HOTPOT, "site": "大众点评"}]), item("咖啡馆")),
+        **trip(item("咖啡馆", links=[{"title": "咖啡馆", "url": PAGE1, "site": "大众点评"}]), item("咖啡馆")),
     }
     it, _ = with_verified_links(
         Itinerary.model_validate(trip(item("咖啡馆"), item("咖啡馆"))), {}, Itinerary.model_validate(current)
@@ -379,7 +386,7 @@ def test_the_same_place_twice_does_not_hand_the_links_to_both():
 
 def test_the_model_cannot_write_the_site_name_and_invalid_entries_do_not_fail_the_whole_itinerary():
     it = Itinerary.model_validate(
-        trip(item(links=[{"title": "x", "url": HOTPOT, "site": "官方权威"}, "不是对象", {"title": 5, "url": HOTPOT}, {"title": "无地址"}]))
+        trip(item(links=[{"title": "x", "url": PAGE1, "site": "官方权威"}, "不是对象", {"title": 5, "url": PAGE1}, {"title": "无地址"}]))
     )
 
     assert len(it.days[0].items[0].links) == 1  # 能解析的留下,格式不对的悄悄去掉,不让整次提交失败
@@ -403,7 +410,7 @@ def test_a_link_from_the_meituan_result_ends_up_on_the_item_and_a_made_up_one_do
     provider, _ = service()
     use(provider)
     submitted = trip(
-        item(links=[{"title": "x", "url": HOTPOT}, {"title": "编的", "url": "http://dpurl.cn/madeup1"}]),
+        item(links=[{"title": "x", "url": SEARCH_HOTPOT}, {"title": "编的", "url": "http://dpurl.cn/madeup1"}]),
     )
     fake = ScriptedChatModel([meituan_call(), tool_call_response(submitted, "u1"), "好"])
     client = make_client(fake)
@@ -411,14 +418,14 @@ def test_a_link_from_the_meituan_result_ends_up_on_the_item_and_a_made_up_one_do
     events = parse_sse(post_chat(client).text)
 
     final = [d for n, d in events if n == "itinerary"][0]
-    assert links_of(final) == [{"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"}]
+    assert links_of(final) == [{"title": "蜀大侠火锅(宽窄巷子店)", "url": SEARCH_HOTPOT, "site": "大众点评搜索"}]
     reply = tool_text(fake, 2, "update_itinerary")
     assert "1 个链接" in reply and "本轮" in reply  # 告诉模型有链接被丢了,以及为什么
 
 
 def test_without_any_search_this_turn_every_link_the_model_writes_is_dropped():
     use(None)
-    submitted = trip(item(links=[{"title": "编的", "url": HOTPOT}]))
+    submitted = trip(item(links=[{"title": "编的", "url": PAGE1}]))
     fake = ScriptedChatModel([tool_call_response(submitted, "u1"), "好"])
     client = make_client(fake)
 
@@ -430,34 +437,34 @@ def test_without_any_search_this_turn_every_link_the_model_writes_is_dropped():
 def test_a_link_seen_in_an_earlier_round_of_the_same_turn_still_counts():
     provider, _ = service()
     use(provider)
-    submitted = trip(item(links=[{"title": "x", "url": TICKET}]))
+    submitted = trip(item(links=[{"title": "x", "url": SEARCH_HOTEL}]))
     fake = ScriptedChatModel([meituan_call(), meituan_call("门票", call_id="m2"), tool_call_response(submitted, "u1"), "好"])
     client = make_client(fake)
 
     events = parse_sse(post_chat(client).text)
 
-    assert [link["url"] for link in links_of([d for n, d in events if n == "itinerary"][0])] == [TICKET]
+    assert [link["url"] for link in links_of([d for n, d in events if n == "itinerary"][0])] == [SEARCH_HOTEL]
 
 
 def test_a_route_refresh_leaves_the_links_alone():
     current = Itinerary.model_validate(
-        trip(item("A", links=[{"title": "A", "url": HOTPOT, "site": "大众点评"}]), item("B"))
+        trip(item("A", links=[{"title": "A", "url": PAGE1, "site": "大众点评"}]), item("B"))
     )
     submitted = trip(item("A", links=[{"title": "编的", "url": "http://dpurl.cn/madeup1"}]), item("B"))
 
     update, _ = submit_itinerary(submitted, TurnFacts(), current, routes_only=True)
 
-    assert [link.url for link in update.itinerary.days[0].items[0].links] == [HOTPOT]
+    assert [link.url for link in update.itinerary.days[0].items[0].links] == [PAGE1]
 
 
 def test_the_prompt_shows_the_model_that_items_have_links_without_the_long_addresses():
     from app.agent import _system_prompt
 
-    it = Itinerary.model_validate(trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"}])))
+    it = Itinerary.model_validate(trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": PAGE1, "site": "大众点评"}])))
 
     prompt = _system_prompt(it, meituan_available=True)
 
-    assert HOTPOT not in prompt and "dpurl.cn" not in prompt  # 链接又长又多,不每轮都带着
+    assert PAGE1 not in prompt and "dianping.com" not in prompt  # 链接又长又多,不每轮都带着
     assert "links" in prompt and "服务端" in prompt  # 说明它们由服务端保管,提交时不用重抄
 
 
@@ -468,24 +475,24 @@ def test_the_pdf_lists_the_links_with_their_site_and_address_so_a_printout_still
     from app.pdf_export import build_story
     from test_export_pdf_api import paragraphs
 
-    it = Itinerary.model_validate(trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"}])))
+    it = Itinerary.model_validate(trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": PAGE1, "site": "大众点评"}])))
 
     text = list(paragraphs(build_story(it, "2026-12-08")))
 
-    assert any(t.startswith("了解更多:大众点评 · 蜀大侠火锅(宽窄巷子店)") and HOTPOT in t for t in text)
+    assert any(t.startswith("了解更多:大众点评 · 蜀大侠火锅(宽窄巷子店)") and PAGE1 in t for t in text)
 
 
 def test_the_pdf_does_not_break_on_a_title_with_markup_characters():
     from app.pdf_export import build_story
 
-    it = Itinerary.model_validate(trip(item(links=[{"title": "A&B <b>店</b>", "url": "http://dpurl.cn/x?a=1&b=2", "site": "大众点评"}])))
+    it = Itinerary.model_validate(trip(item(links=[{"title": "A&B <b>店</b>", "url": "https://www.dianping.com/shop/x?a=1&b=2", "site": "大众点评"}])))
 
     build_story(it, "2026-12-08")  # 不抛异常
 
 
 def test_the_shared_itinerary_fixture_still_parses():
     assert Itinerary.model_validate(ITINERARY).days[0].items[0].links == []
-    assert ItemLink(title="x", url=HOTPOT).site is None
+    assert ItemLink(title="x", url=PAGE1).site is None
 
 
 # ---------- 真实模型跑出来的质量问题 ----------
@@ -499,7 +506,8 @@ def test_the_shared_itinerary_fixture_still_parses():
         ("https://a.example.com/x", "宽窄巷子官方网站", "宽窄巷子官方网站"),
         ("https://a.example.com/x", "Wikipedia", "Wikipedia"),  # 够长的英文站点名可以用
         ("https://mp.weixin.qq.com/s?x=1", "微信公众平台", "微信公众平台"),
-        ("http://dpurl.cn/x", "随便什么", "大众点评"),  # 常见平台永远按网址认
+        ("https://m.dianping.com/x", "随便什么", "大众点评"),  # 常见平台永远按网址认
+        ("https://www.so.com/s?q=蜀大侠火锅+成都+大众点评", "360", "大众点评搜索"),  # 搜索链接要说明白它是搜索
     ],
 )
 def test_the_site_name_is_never_a_meaningless_fragment(url, hint, expected):
@@ -513,3 +521,153 @@ def test_the_prompt_asks_for_pages_about_this_very_place_not_roundups_or_news():
 
     for rule in (LINKS_RULE_WITH_MEITUAN, LINKS_RULE_WEB_ONLY):
         assert "直接" in rule and "攻略合集" in rule and "新闻" in rule  # 是这个地方本身的介绍、商家或购票页
+
+
+# ---------- 电脑上点得开:美团的短链接只会唤起 App,换成搜索链接 ----------
+
+
+def test_app_short_links_in_the_text_the_model_sees_are_replaced_by_search_links():
+    result = parse_answer(SAMPLE, "成都")
+
+    assert "dpurl.cn" not in result.text
+    assert f"]({SEARCH_HOTPOT})" in result.text  # 文字里的链接也换了:模型在聊天回复里复述时,用户点开的是同一个
+    assert f"]({SEARCH_HOTEL})" in result.text
+
+
+def test_a_purchase_link_loses_its_address_but_keeps_its_words_so_the_price_can_still_be_quoted():
+    result = parse_answer(SAMPLE, "成都")
+
+    assert "成人票 ¥50" in result.text and "buDf8dMz" not in result.text
+    assert all("成人票" not in link.title for link in result.links)
+
+
+@pytest.mark.parametrize("title", ["【成人票】上午场门票 ¥55", "门票 ￥50起", "其他符合要求的商品"])
+def test_titles_that_are_products_not_places_never_become_search_links(title):
+    result = parse_answer(f"[{title}](http://dpurl.cn/abc123)", "成都")
+
+    assert result.links == [] and "dpurl.cn" not in result.text and title in result.text
+
+
+def test_a_short_link_without_a_usable_name_is_not_turned_into_a_useless_search():
+    result = parse_answer("[**   **](http://dpurl.cn/abc123)", "成都")
+
+    assert result.links == [] and "dpurl.cn" not in result.text
+
+
+async def test_the_search_uses_the_city_that_was_asked_about():
+    provider, _ = service()
+
+    result = await provider.query("重庆", "洪崖洞附近的火锅")
+
+    assert all("重庆" in link.url for link in result.links)
+
+
+def test_a_search_link_keeps_chinese_readable_and_escapes_what_would_break_a_link():
+    from urllib.parse import parse_qs, urlparse
+
+    url = search_link("A&B #1 100% (分店)+[新]", "成都")
+
+    assert url.startswith("https://www.so.com/s?q=")
+    assert not any(ch in url.split("q=", 1)[1] for ch in " ()[]<>\"'#&")  # 空格和会截断 Markdown 链接的符号都转义了
+    assert parse_qs(urlparse(url).query)["q"] == ["A&B #1 100% (分店)+[新] 成都 大众点评"]  # 浏览器还原出来的就是原话
+    assert "成都" in url and "大众点评" in url  # 中文原样保留,模型复制链接时不容易抄错
+
+
+def test_the_city_is_not_added_twice_and_a_blank_name_has_no_link():
+    from urllib.parse import parse_qs, urlparse
+
+    assert parse_qs(urlparse(search_link("成都鑫春酒店", "成都")).query)["q"] == ["成都鑫春酒店 大众点评"]
+    assert parse_qs(urlparse(search_link("洪崖洞", "")).query)["q"] == ["洪崖洞 大众点评"]
+    assert search_link("   ", "成都") is None and search_link("", "成都") is None
+
+
+def test_a_very_long_name_still_gives_a_link_that_passes_the_url_check():
+    from app.itinerary import is_web_url
+
+    assert is_web_url(search_link("很长的名字" * 60, "成都"))
+
+
+def test_only_the_meituan_short_domain_counts_as_an_app_link():
+    assert is_app_short_link("http://dpurl.cn/ilrFzKCz") and is_app_short_link("https://DPURL.cn/x")
+    for other in ("https://www.dianping.com/shop/1", "https://notdpurl.cn/x", "https://dpurl.cn.evil.example.com/x", "dpurl.cn/x", ""):
+        assert not is_app_short_link(other)
+
+
+def test_the_note_for_the_model_says_these_are_search_links_not_shop_pages_and_purchase_links_are_gone():
+    text = format_meituan("成都", "x", parse_answer(SAMPLE, "成都"))
+
+    assert "搜索链接" in text and "不是商家页" in text
+    assert "购票" in text and "App" in text  # 想买票请用户到 App 里买
+
+
+def test_stored_app_short_links_are_converted_when_an_itinerary_is_loaded():
+    legacy = trip(
+        item(
+            links=[
+                {"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"},
+                {"title": "成人票 ¥50", "url": TICKET, "site": "大众点评"},
+                {"title": "官网", "url": "https://www.kzxz.com/info", "site": "宽窄巷子官方网站"},
+            ]
+        )
+    )
+
+    loaded = Itinerary.model_validate(legacy)
+
+    links = [link.model_dump(mode="json") for link in loaded.days[0].items[0].links]
+    assert links == [
+        {"title": "蜀大侠火锅(宽窄巷子店)", "url": SEARCH_HOTPOT, "site": "大众点评搜索"},
+        {"title": "官网", "url": "https://www.kzxz.com/info", "site": "宽窄巷子官方网站"},  # 别的链接原样
+    ]
+    # 转换一次就够:再读一遍不变
+    assert Itinerary.model_validate(loaded.model_dump(mode="json")) == loaded
+
+
+def test_two_short_links_for_the_same_place_collapse_into_one_search_link():
+    legacy = trip(item(links=[{"title": "蜀大侠火锅", "url": HOTPOT}, {"title": "蜀大侠火锅", "url": "http://dpurl.cn/zzzz"}]))
+
+    assert len(Itinerary.model_validate(legacy).days[0].items[0].links) == 1
+
+
+def test_opening_an_old_conversation_returns_search_links_not_app_links(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.main import get_store
+    from app.store import ConversationStore
+
+    store = ConversationStore(tmp_path / "travel.db")
+    app.dependency_overrides[get_store] = lambda: store
+    conv = store.create()
+    store.save_itinerary(conv.id, trip(item(links=[{"title": "蜀大侠火锅(宽窄巷子店)", "url": HOTPOT, "site": "大众点评"}])))
+
+    opened = TestClient(app).get(f"/api/conversations/{conv.id}").json()["itinerary"]
+
+    assert links_of(opened) == [{"title": "蜀大侠火锅(宽窄巷子店)", "url": SEARCH_HOTPOT, "site": "大众点评搜索"}]
+    assert "dpurl.cn" not in json.dumps(opened, ensure_ascii=False)
+
+
+def test_a_made_up_short_link_still_does_not_get_through_by_being_converted():
+    # 模型编了一个短链接、标题却是别的地方:转换后是「别的地方」的搜索链接,不是本轮搜到过的,照样被丢
+    known_urls = {SEARCH_HOTPOT: ("蜀大侠火锅(宽窄巷子店)", None)}
+    it = Itinerary.model_validate(trip(item(links=[{"title": "我编的店", "url": "http://dpurl.cn/madeup1"}])))
+
+    kept, dropped = with_verified_links(it, known_urls, None)
+
+    assert kept.days[0].items[0].links == [] and dropped == 1
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://www.so.com/s?q=蜀大侠火锅+成都+大众点评", True),
+        ("https://www.baidu.com/s?wd=蜀大侠火锅+成都+大众点评", True),  # 以前可能生成过
+        ("https://www.so.com/s?q=蜀大侠火锅", False),  # 不是我们拼的:没有「大众点评」
+        ("https://www.so.com/other?q=大众点评", False),
+        ("https://www.so.com.evil.example.com/s?q=大众点评", False),
+        ("https://www.dianping.com/s?q=大众点评", False),
+        ("not a url", False),
+    ],
+)
+def test_only_our_own_search_links_are_recognised_as_searches(url, expected):
+    from app.placelinks import is_search_link
+
+    assert is_search_link(url) is expected
