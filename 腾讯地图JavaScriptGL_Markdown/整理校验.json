@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-08",
+  "effective_source_pages": 45,
+  "navigation_pages_covered": 43,
+  "markdown_files": 54,
+  "tables_rendered": 285,
+  "source_code_blocks": 71,
+  "source_code_blocks_exactly_preserved_except_demo_keys": 71,
+  "local_links_checked": 1780,
+  "quickstart_js_syntax_checks": 6,
+  "errors": [],
+  "warnings": [],
+  "live_service_test": "未使用真实 Key 调用；仅验证文档与示例语法"
+}

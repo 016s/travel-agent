@@ -1,0 +1,1277 @@
+<!doctype html>
+<html data-n-head-ssr>
+  <head >
+    <title>JavaScript API  | 腾讯位置服务</title><meta data-n-head="ssr" charset="utf-8"><meta data-n-head="ssr" http-equiv="X-UA-Compatible" content="IE=Edge,chrome=1"><meta data-n-head="ssr" name="viewport" content="width=1440"><meta data-n-head="ssr" data-hid="description" name="description" content="腾讯地图开放平台为各类应用厂商和开发者提供基于腾讯地图的地理位置服务和解决方案；有针对Web应用的JavaScript API, 适合手机端Native APP的各种SDK, WebService接口和各类地图API等。"><meta data-n-head="ssr" data-hid="keywords" name="keywords" content="腾讯地图开放平台，腾讯地图api，qq地图，腾讯地图街景api，地图api，手机定位api，腾讯lbs，qq map api，qq地图api"><link data-n-head="ssr" rel="icon" type="image/x-icon" href="https://mapapi.qq.com/web/lbs/logo/favicon.ico"><script data-n-head="ssr" src="https://mapapi.qq.com/web/lbsComponents/v/jquery-1.11.0.min.js"></script><script data-n-head="ssr" src="https://cdn-go.cn/aegis/aegis-sdk/latest/aegis.min.js"></script><script data-n-head="ssr" src="https://industry.map.qq.com/lbs/lbs_site/static/js/lbs_static_inset.js"></script><script data-n-head="ssr" name="header" src="https://mapapi.qq.com/web/lbsComponents/v/lbs-header.js?v=4"></script><script data-n-head="ssr" name="footer" src="https://mapapi.qq.com/web/lbsComponents/v/lbs-footer.js"></script><script data-n-head="ssr" name="statistic" src="https://mapapi.qq.com/web/lbsComponents/v/lbs-statistic.js"></script><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/873666a3a81a4bfde77c.js" as="script"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/39b9cd71ffd6faad9292.js" as="script"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/10fcceea30b3122722ed.css" as="style"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/cd632ee81c443821c000.js" as="script"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/422d151c2e1e97b21323.css" as="style"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/759411f1bea5923d8e0b.js" as="script"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/a25c6ea4d287aab0fd6c.css" as="style"><link rel="preload" href="https://mapapi.qq.com/web/lbs/lbsSite/v/39c32db4c734036a8742.js" as="script"><link rel="stylesheet" href="https://mapapi.qq.com/web/lbs/lbsSite/v/10fcceea30b3122722ed.css"><link rel="stylesheet" href="https://mapapi.qq.com/web/lbs/lbsSite/v/422d151c2e1e97b21323.css"><link rel="stylesheet" href="https://mapapi.qq.com/web/lbs/lbsSite/v/a25c6ea4d287aab0fd6c.css">
+  </head>
+  <body >
+    <div data-server-rendered="true" id="__nuxt"><!----><div id="__layout"><div><div class="doc-layout" data-v-549c2c58><div id="lbs-header" data-v-549c2c58></div> <div class="doc-container" data-v-549c2c58><div data-v-549c2c58><div class="sidebar-container" data-v-549c2c58><div class="expand-btn" data-v-549c2c58><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-chevron-left-double" style="font-size:18;" data-v-549c2c58 data-v-549c2c58><path fill="currentColor" d="M18.41 7.5l-4.5 4.5 4.5 4.5L17 17.91 11.09 12 17 6.09l1.41 1.41zm-6.5 0L7.41 12l4.5 4.5-1.41 1.41L4.59 12l5.91-5.91 1.41 1.41z" data-v-549c2c58 data-v-549c2c58></path></svg></div> <div class="sidebar-wrapper" style="width:272px;" data-v-549c2c58><div class="doc-sidebar-container" data-v-75e68e62><div class="doc-title plr32" data-v-75e68e62><span data-v-75e68e62>JavaScript API <strong style="color:#3A8DF3">GL</strong></span></div> <div class="search-input plr32 t-input__wrap" data-v-75e68e62><div class="t-input t-input--prefix"><span class="t-input__prefix t-input__prefix-icon"><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-search" data-v-75e68e62><path fill="currentColor" d="M15.1 5.9a6.5 6.5 0 10-9.2 9.2 6.5 6.5 0 009.2-9.2zM4.49 4.5a8.5 8.5 0 0112.69 11.27l5.34 5.35-1.41 1.41-5.35-5.34A8.5 8.5 0 014.5 4.49z" data-v-75e68e62></path></svg></span><input autocomplete="" placeholder="搜索名称" type="text" unselectable="off" value="" class="t-input__inner"></div></div> <div class="doc-sidebar-content plr32" data-v-75e68e62><div class="menu-container" data-v-71fa3448 data-v-75e68e62><div class="submenu-container" data-v-6a43e236 data-v-71fa3448><ul index="/webApi/javascriptGL/glGuide" class="submenu" data-v-6a43e236><div class="submenu-title-container" data-v-6a43e236><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-chevron-right" data-v-6a43e236 data-v-6a43e236><path fill="currentColor" d="M8.09 17.5l5.5-5.5-5.5-5.5L9.5 5.09 16.41 12 9.5 18.91 8.09 17.5z" data-v-6a43e236 data-v-6a43e236></path></svg> <span class="submenu-title" data-v-6a43e236>开发指南</span></div> <div class="submenu-container" style="display:none;" data-v-6a43e236 data-v-6a43e236><li index="/webApi/javascriptGL/glGuide/glOverview" class="menu-item more-level" data-v-6a43e236>概述</li><li index="/webApi/javascriptGL/glGuide/glBasic" class="menu-item more-level" data-v-6a43e236>基础入门</li><li index="/webApi/javascriptGL/glGuide/glComponents" class="menu-item more-level" data-v-6a43e236>地图组件库</li><li index="/webApi/javascriptGL/glGuide/glMap" class="menu-item more-level" data-v-6a43e236>地图显示控制</li><li index="/webApi/javascriptGL/glGuide/glMarker" class="menu-item more-level" data-v-6a43e236>点标记&文本标记</li><li index="/webApi/javascriptGL/glGuide/glMarkerCluster" class="menu-item more-level" data-v-6a43e236>点聚合</li><li index="/webApi/javascriptGL/glGuide/glMarkerMove" class="menu-item more-level" data-v-6a43e236>轨迹回放&小车移动</li><li index="/webApi/javascriptGL/glGuide/glPolyline" class="menu-item more-level" data-v-6a43e236>画线&路线规划</li><li index="/webApi/javascriptGL/glGuide/glPolygon" class="menu-item more-level" data-v-6a43e236>多边形&3D棱柱</li><li index="/webApi/javascriptGL/glGuide/glInfowindow" class="menu-item more-level" data-v-6a43e236>信息窗口</li><li index="/webApi/javascriptGL/glGuide/glOverlay" class="menu-item more-level" data-v-6a43e236>自定义覆盖物</li><li index="/webApi/javascriptGL/glGuide/glImagetilelayer" class="menu-item more-level" data-v-6a43e236>自定义栅格图层</li><li index="/webApi/javascriptGL/glGuide/glCustommap" class="menu-item more-level" data-v-6a43e236>个性化地图</li><li index="/webApi/javascriptGL/glGuide/glGroundLayer" class="menu-item more-level" data-v-6a43e236>地面叠加图层</li><li index="/webApi/javascriptGL/glGuide/glModelGuide" class="menu-item more-level" data-v-6a43e236>GLTF 模型</li><li index="/webApi/javascriptGL/glGuide/glView" class="menu-item more-level" data-v-6a43e236>地图视角附加库</li><li index="/webApi/javascriptGL/glGuide/glControl" class="menu-item more-level" data-v-6a43e236>控件</li><li index="/webApi/javascriptGL/glGuide/glGeometry" class="menu-item more-level" data-v-6a43e236>几何计算附加库</li><li index="/webApi/javascriptGL/glGuide/service" class="menu-item more-level" data-v-6a43e236>服务类库</li><li index="/webApi/javascriptGL/glGuide/glEditor" class="menu-item more-level" data-v-6a43e236>点/线/面(围栏)编辑绘制</li><li index="/webApi/javascriptGL/glGuide/glMeasureTool" class="menu-item more-level" data-v-6a43e236>距离/面积测量工具</li><li index="/webApi/javascriptGL/glGuide/glKeyDelegate" class="menu-item more-level" data-v-6a43e236>支持代理服务转发方式接入key</li></div></ul><ul index="/webApi/javascriptGL/glDoc" class="submenu" data-v-6a43e236><div class="submenu-title-container" data-v-6a43e236><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-chevron-right" data-v-6a43e236 data-v-6a43e236><path fill="currentColor" d="M8.09 17.5l5.5-5.5-5.5-5.5L9.5 5.09 16.41 12 9.5 18.91 8.09 17.5z" data-v-6a43e236 data-v-6a43e236></path></svg> <span class="submenu-title" data-v-6a43e236>参考手册</span></div> <div class="submenu-container" style="display:none;" data-v-6a43e236 data-v-6a43e236><li index="/webApi/javascriptGL/glDoc/glDocIndex" class="menu-item more-level" data-v-6a43e236>概述</li><li index="/webApi/javascriptGL/glDoc/docIndexMap" class="menu-item is-actived more-level" data-v-6a43e236>地图</li><li index="/webApi/javascriptGL/glDoc/glDocMarker" class="menu-item more-level" data-v-6a43e236>点标记</li><li index="/webApi/javascriptGL/glDoc/glDocVector" class="menu-item more-level" data-v-6a43e236>矢量图形</li><li index="/webApi/javascriptGL/glDoc/glDocLabel" class="menu-item more-level" data-v-6a43e236>文本标记</li><li index="/webApi/javascriptGL/glDoc/glDocDomOverlay" class="menu-item more-level" data-v-6a43e236>DOM覆盖物</li><li index="/webApi/javascriptGL/glDoc/glDocInfo" class="menu-item more-level" data-v-6a43e236>信息窗体</li><li index="/webApi/javascriptGL/glDoc/glDocCluster" class="menu-item more-level" data-v-6a43e236>点聚合</li><li index="/webApi/javascriptGL/glDoc/glDocControl" class="menu-item more-level" data-v-6a43e236>控件</li><li index="/webApi/javascriptGL/glDoc/glDocLayer" class="menu-item more-level" data-v-6a43e236>自定义图层</li><li index="/webApi/javascriptGL/glDoc/glMapEvent" class="menu-item more-level" data-v-6a43e236>事件</li><li index="/webApi/javascriptGL/glDoc/glDocClass" class="menu-item more-level" data-v-6a43e236>基础类</li><li index="/webApi/javascriptGL/glDoc/glDocIndoor" class="menu-item more-level" data-v-6a43e236>室内图</li><li index="/webApi/javascriptGL/glDoc/glDocEditor" class="menu-item more-level" data-v-6a43e236>附加库：地图工具</li><li index="/webApi/javascriptGL/glDoc/glDocGeometry" class="menu-item more-level" data-v-6a43e236>附加库：几何计算库</li><li index="/webApi/javascriptGL/glDoc/glDocService" class="menu-item more-level" data-v-6a43e236>附加库：服务类库</li><li index="/webApi/javascriptGL/glDoc/glMapView" class="menu-item more-level" data-v-6a43e236>附加库：地图视角附加库</li><li index="/webApi/javascriptGL/glDoc/glModel" class="menu-item more-level" data-v-6a43e236>附加库：模型库</li><li index="/webApi/javascriptGL/glDoc/glWeatherLayer" class="menu-item more-level" data-v-6a43e236>附加库：天气图层</li><li index="/webApi/javascriptGL/glDoc/glVectorDataLayer" class="menu-item more-level" data-v-6a43e236>附加库：矢量数据图层</li><li index="/webApi/javascriptGL/glDoc/glDocBrowser" class="menu-item more-level" data-v-6a43e236>环境检测</li></div></ul><li index="/webApi/javascriptGL/glLog" class="menu-item" data-v-6a43e236>更新日志</li><a target="_blank" href="https://lbs.qq.com/demoList/glAPI" class="menu-item" style="color: init" data-v-6a43e236>示例</a><a target="_blank" href="https://lbs.qq.com/faq/webFaq/jsApiGl" class="menu-item" style="color: init" data-v-6a43e236>常见问题</a><a target="_blank" href="https://lbs.qq.com/webApi/javascriptV2/jsGuide/jsOverview" class="menu-item" style="color: init" data-v-6a43e236>JavaScript API V2</a></div></div></div></div></div> <div class="resizer" data-v-549c2c58></div></div></div> <div class="content-container" data-v-549c2c58><div class="doc-body" data-v-549c2c58><div data-v-549c2c58><div class="page-article-container" data-v-549c2c58><div class="page-breadcrumb" data-v-549c2c58><div class="page-breadcrumb-item" data-v-549c2c58><span data-v-549c2c58>JavaScript API <strong style="color:#3A8DF3">GL</strong></span><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-chevron-right" data-v-549c2c58><path fill="currentColor" d="M8.09 17.5l5.5-5.5-5.5-5.5L9.5 5.09 16.41 12 9.5 18.91 8.09 17.5z" data-v-549c2c58></path></svg></div><div class="page-breadcrumb-item" data-v-549c2c58><span data-v-549c2c58>参考手册</span><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-chevron-right" data-v-549c2c58><path fill="currentColor" d="M8.09 17.5l5.5-5.5-5.5-5.5L9.5 5.09 16.41 12 9.5 18.91 8.09 17.5z" data-v-549c2c58></path></svg></div><div class="page-breadcrumb-item" data-v-549c2c58><span data-v-549c2c58>地图</span><svg fill="none" viewBox="0 0 24 24" width="1em" height="1em" class="t-icon t-icon-chevron-right" data-v-549c2c58><path fill="currentColor" d="M8.09 17.5l5.5-5.5-5.5-5.5L9.5 5.09 16.41 12 9.5 18.91 8.09 17.5z" data-v-549c2c58></path></svg></div></div> <div class="article-container custom-html-style" data-v-549c2c58><h2 id="1">Map </h2>
+<hr>
+<p>    API中的核心类，用于创建地图实例。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">创建Map类的语法</th>
+<th style="text-align:left">参数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">new <span class="md-colorify md-colorify--#606" style="color: #606;">TMap.Map</span>(domId, options);</td>
+<td style="text-align:left"><span class="md-colorify md-colorify--#007000" style="color: #007000;">domId</span> : {<span class="md-colorify md-colorify--#007000" style="color: #007000;">string</span>}</br>    (必填) 地图DOM容器的id，创建地图需要在页面中创建一个空div元素，传入该div元素的id</br><span class="md-colorify md-colorify--#007000" style="color: #007000;">options</span> : {<span class="md-colorify md-colorify--#007000" style="color: #007000;">MapOptions</span>}</br>    地图参数，对象规范详见 <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#2">MapOptions</a></ins></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">方法</th>
+<th style="text-align:left">返回值                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">setCenter(center:<ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图中心点。</td>
+</tr>
+<tr>
+<td style="text-align:left">setZoom(zoom:Number)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图缩放级别。</td>
+</tr>
+<tr>
+<td style="text-align:left">setRotation(rotation:Number)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图水平面上的旋转角度。</td>
+</tr>
+<tr>
+<td style="text-align:left">setPitch(pitch:Number)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图俯仰角。</td>
+</tr>
+<tr>
+<td style="text-align:left">setScale(scale:Number)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图显示比例。</td>
+</tr>
+<tr>
+<td style="text-align:left">setOffset(offset: Object)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图与容器偏移量，Object的格式为{x:Number, y:Number}，x方向向右偏移为正值，y方向向下偏移为正值；<strong>中心点偏移功能不支持与MVTLayer共同使用</strong>。</td>
+</tr>
+<tr>
+<td style="text-align:left">setCursorStyle(style:String)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图鼠标样式，需要符合css cursor规范</td>
+</tr>
+<tr>
+<td style="text-align:left">setDraggable(draggable:Boolean)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图是否支持拖拽。</td>
+</tr>
+<tr>
+<td style="text-align:left">setScrollable(scrollable:Boolean)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图是否支持滚轮缩放。</td>
+</tr>
+<tr>
+<td style="text-align:left">setMaxZoom(maxZoom:Number)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图最大缩放级别，支持3～20。</td>
+</tr>
+<tr>
+<td style="text-align:left">setMinZoom(minZoom:Number)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图最小缩放级别，支持3～20。</td>
+</tr>
+<tr>
+<td style="text-align:left">setPitchable(pitchable:Boolean)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图是否支持改变俯仰角度。在2D视图下，此方法无效。</td>
+</tr>
+<tr>
+<td style="text-align:left">setRotatable(rotatable:Boolean)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图是否支持改变旋转角度。在2D视图下，此方法无效。</td>
+</tr>
+<tr>
+<td style="text-align:left">setTouchZoomable(touchZoomable:Boolean)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图是否支持手势缩放。</td>
+</tr>
+<tr>
+<td style="text-align:left">setDoubleClickZoom(doubleClickZoom: Boolean)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图是否支持双击缩放。</td>
+</tr>
+<tr>
+<td style="text-align:left">setBoundary(boundary:<ins><a href="/webApi/javascriptGL/glDoc/glDocClass#2">LatLngBounds</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图限制边界，拖拽、缩放等操作无法将地图移动至边界外。</td>
+</tr>
+<tr>
+<td style="text-align:left">setSkyOptions(options: <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#SkyOptions">SkyOptions</a></ins> )</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图天空背景</td>
+</tr>
+<tr>
+<td style="text-align:left">setViewMode(viewMode: String)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置地图视图模式。</td>
+</tr>
+<tr>
+<td style="text-align:left">setBaseMap(baseMap:BaseMap I BaseMap[])</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">动态设置地图底图，BaseMap目前支持矢量底图（<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#5">VectorBaseMap</a></ins>）、卫星底图（<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#6">SatelliteBaseMap</a></ins>）、路况底图（<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#7">TrafficBaseMap</a></ins>），可以使用数组形式实现多种底图叠加。</td>
+</tr>
+<tr>
+<td style="text-align:left">setMapStyleId(mapStyleId: String)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">动态设置个性化地图样式。支持内置主题 DEFAULT（默认）/ DARK（深色）/ LIGHT（极简浅色）/ GAME（游戏风），与 key 无关、无需控制台配置，直接生效；也支持控制台创建并绑定到该 key 的自定义样式 styleN。取值规则同 mapStyleId 参数。</td>
+</tr>
+<tr>
+<td style="text-align:left">panTo(latLng:<ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins>, opts:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#4">EaseOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">将地图中心平滑移动到指定的经纬度坐标。</td>
+</tr>
+<tr>
+<td style="text-align:left">zoomTo(zoom:Number, opts:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#4">EaseOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">平滑缩放到指定级别。</td>
+</tr>
+<tr>
+<td style="text-align:left">rotateTo(rotation:Number, opts:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#4">EaseOptions</a></ins></td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">平滑旋转到指定角度。</td>
+</tr>
+<tr>
+<td style="text-align:left">pitchTo(pitch:Number, opts:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#4">EaseOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">平滑变化到指定俯仰角度。</td>
+</tr>
+<tr>
+<td style="text-align:left">easeTo(mapStatus:Object, opts:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#4">EaseOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">平滑过渡到指定状态，mapStatus为key-value格式，可以设定center、zoom、rotation、pitch。</td>
+</tr>
+<tr>
+<td style="text-align:left">fitBounds(bounds:<ins><a href="/webApi/javascriptGL/glDoc/glDocClass#2">LatLngBounds</a></ins>,options:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#3">FitBoundsOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">根据指定的地理范围调整地图视野。</td>
+</tr>
+<tr>
+<td style="text-align:left">getCenter()</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins></td>
+<td style="text-align:left">获取地图中心。</td>
+</tr>
+<tr>
+<td style="text-align:left">getZoom()</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">获取地图缩放级别。</td>
+</tr>
+<tr>
+<td style="text-align:left">getRotation()</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">获取地图水平面上的旋转角度。</td>
+</tr>
+<tr>
+<td style="text-align:left">getPitch()</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">获取地图俯仰角度。</td>
+</tr>
+<tr>
+<td style="text-align:left">getBounds()</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#2">LatLngBounds</a></ins></td>
+<td style="text-align:left">返回当前地图的视野范围，该视野范围实际会大于等于地图的可视区域范围，尤其是当地图发生旋转和俯仰变化时，得到的是一个当前视野范围的最小外包矩形。</td>
+</tr>
+<tr>
+<td style="text-align:left">getScale()</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">获取地图显示比例。</td>
+</tr>
+<tr>
+<td style="text-align:left">getOffset()</td>
+<td style="text-align:left">Object</td>
+<td style="text-align:left">获取地图与容器的偏移量Object的格式为 {x:Number, y:Number}，x方向向右偏移为正值，y方向向下偏移为正值。</td>
+</tr>
+<tr>
+<td style="text-align:left">getCursorStyle()</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">获取地图鼠标样式</td>
+</tr>
+<tr>
+<td style="text-align:left">getDraggable()</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">获取地图是否支持拖拽。</td>
+</tr>
+<tr>
+<td style="text-align:left">getScrollable()</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">获取地图是否支持滚轮缩放。</td>
+</tr>
+<tr>
+<td style="text-align:left">getTouchZoomable()</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">获取地图是否支持手势缩放。</td>
+</tr>
+<tr>
+<td style="text-align:left">getDoubleClickZoom()</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">获取地图是否支持双击缩放。</td>
+</tr>
+<tr>
+<td style="text-align:left">getBoundary()</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#2">LatLngBounds</a></ins></td>
+<td style="text-align:left">获取地图限制边界。</td>
+</tr>
+<tr>
+<td style="text-align:left">addControl(control:<ins><a href="/webApi/javascriptGL/glDoc/glDocControl#1">Control</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">添加控件到地图,传入控件对象。</td>
+</tr>
+<tr>
+<td style="text-align:left">removeControl(id: String)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">从地图容器移出控件,默认控件的id列表参考 <ins><a href="/webApi/javascriptGL/glDoc/glDocControl#3">DEFAULT_CONTROL_ID</a></ins></td>
+</tr>
+<tr>
+<td style="text-align:left">getControl(id: String)</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocControl#1">Control</a></ins></td>
+<td style="text-align:left">根据控件id获取对应的控件对象,默认控件的id列表参考 <ins><a href="/webApi/javascriptGL/glDoc/glDocControl#3">DEFAULT_CONTROL_ID</a></ins>。</td>
+</tr>
+<tr>
+<td style="text-align:left">getViewMode()</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">获取地图视图模式。</td>
+</tr>
+<tr>
+<td style="text-align:left">getBaseMap()</td>
+<td style="text-align:left">BaseMap I BaseMap[]</td>
+<td style="text-align:left">获取当前的底图类型。</td>
+</tr>
+<tr>
+<td style="text-align:left">getIndoorManager()</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocIndoor#1">IndoorManager</a></ins></td>
+<td style="text-align:left">获取室内地图管理器。</td>
+</tr>
+<tr>
+<td style="text-align:left">destroy()</td>
+<td style="text-align:left"></td>
+<td style="text-align:left">销毁地图。</td>
+</tr>
+<tr>
+<td style="text-align:left">projectToContainer(latLng: <ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins>)</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#3">Point</a></ins></td>
+<td style="text-align:left">经纬度坐标转换为容器像素坐标，容器像素坐标系以地图容器左上角点为原点。</td>
+</tr>
+<tr>
+<td style="text-align:left">unprojectFromContainer(pixel: <ins><a href="/webApi/javascriptGL/glDoc/glDocClass#3">Point</a></ins>)</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins></td>
+<td style="text-align:left">容器像素坐标转换为经纬度坐标。</td>
+</tr>
+<tr>
+<td style="text-align:left">on(eventName:String, listener:Function)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">添加listener到eventName事件的监听器数组中。</td>
+</tr>
+<tr>
+<td style="text-align:left">off(eventName:String, listener:Function)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">从eventName事件的监听器数组中移除指定的listener。</td>
+</tr>
+<tr>
+<td style="text-align:left">once(eventName:String, listener:Function)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">添加listener到eventName事件的监听器数组中，一次性监听，listener执行一次后自动移除监听器</td>
+</tr>
+<tr>
+<td style="text-align:left">moveLayer(layerId: String, level: <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#9">LAYER_LEVEL</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">修改图层层级顺序，根据输入 LAYER_LEVEL 常量调整 layerId 对应图层的渲染层级 ，其中layerId可以通过图层getId方法获取。注： 设置ZIndex 可调整同一大类层级下的不同图层顺序，此方法则是调整目标图层的大类层级。</td>
+</tr>
+<tr>
+<td style="text-align:left">startAnimation(keyFrames:<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#mapKeyFrame"> MapKeyFrame[]</a></ins>, opts: <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#animationOptions"> AnimationOptions</a></ins>)</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">开始动画，通过<code>keyFrames</code>定义关键帧 ，<a href="/webDemoCenter/glAPI/glCityView/glAroundView">查看示例</a></td>
+</tr>
+<tr>
+<td style="text-align:left">stopAnimation()</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">停止动画，停止后无法通过<code>resumeAnimation</code>恢复</td>
+</tr>
+<tr>
+<td style="text-align:left">pauseAnimation()</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">暂停动画</td>
+</tr>
+<tr>
+<td style="text-align:left">resumeAnimation()</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">恢复动画</td>
+</tr>
+<tr>
+<td style="text-align:left">enableAreaHighlight(opts: <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#highlightOptions">highlightOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">启用地图区域高亮功能， <a href="/webDemoCenter/glAPI/glMap/glRegionHighlight">查看示例</a></td>
+</tr>
+<tr>
+<td style="text-align:left">disableAreaHighlight()</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">禁用地图区域高亮功能</td>
+</tr>
+<tr>
+<td style="text-align:left">enableAreaClip(opts: <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#ClipOptions">ClipOptions</a></ins>)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">启用地图区域掩膜功能</td>
+</tr>
+<tr>
+<td style="text-align:left">disableAreaClip()</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">停用地图区域掩膜功能</td>
+</tr>
+<tr>
+<td style="text-align:left">getOverseaMapStyle()</td>
+<td style="text-align:left">String，取值’auto’ | ‘day’ | ‘night’</td>
+<td style="text-align:left">获取当前设置的海外图样式模式(key需要有海外图权限)</td>
+</tr>
+<tr>
+<td style="text-align:left">setOverseaMapStyle(mode: String)</td>
+<td style="text-align:left">this</td>
+<td style="text-align:left">设置海外图白天/夜晚样式模式，mode取值’auto’ | ‘day’ | ‘night’  (key需要有海外图权限)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>事件：</strong></br>
+    监听事件通过on、off方法绑定与解绑。 <a href="/webDemoCenter/glAPI/glMap/mapPosition">查看示例</a></p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">事件名</th>
+<th style="text-align:left">参数</th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">idle</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图进入空闲状态时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">tilesloaded</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">当地图容器中可见的瓦片加载完后会触发此事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">click</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">鼠标左键单击地图时触发，移动与桌面web都触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">rightclick</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">鼠标右键单击地图时触发，只在桌面浏览器触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">dblclick</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">鼠标左键双击地图时触发，移动与桌面web都触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">mousedown</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">鼠标在地图区域中按下时触发，只在桌面浏览器中触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">mouseup</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">鼠标在地图区域中按下又弹起时触发，只在桌面浏览器中触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">mousemove</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">鼠标在地图上移动时触发，只在桌面浏览器中触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">touchstart</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">在地图区域触摸开始时触发，只在移动浏览器中触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">touchmove</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">在地图区域触摸移动时触发，只在移动浏览器中触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">touchend</td>
+<td style="text-align:left">evt:<ins><a href="/webApi/javascriptGL/glDoc/glMapEvent#1">MapEvent</a></ins></td>
+<td style="text-align:left">在地图区域触摸结束时触发，只在移动浏览器中触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">dragstart</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图开始发生拖拽交互时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">drag</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图发生拖拽交互时触发，拖拽交互可能产生pan，rotate, picth事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">dragend</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图拖拽交互结束时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">panstart</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图开始平移时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">pan</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图移动时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">panend</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图平移结束时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">rotatestart</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图开始旋转时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">rotate</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图旋转时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">rotateend</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图旋转结束时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">pitchstart</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图开始发生俯仰角变化时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">pitch</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图俯仰角变化时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">pitchend</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图俯仰角变化结束时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">zoom</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图缩放时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">resize</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图容器大小发生变化时触发。</td>
+</tr>
+<tr>
+<td style="text-align:left">center_changed</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">当地图中心点变化时会触发此事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">bounds_changed</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">当可视区域范围更改时会触发此事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">scale_changed</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">地图显示比例变化时触发此事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">control_added</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">给map添加控件的时候触发此事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">control_removed</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">从map移出控件的时候触发此事件。</td>
+</tr>
+<tr>
+<td style="text-align:left">animation_playing</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#animationEvent">AnimationEvent</a></ins></td>
+<td style="text-align:left">动画进行中</td>
+</tr>
+<tr>
+<td style="text-align:left">animation_looped</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">动画进入下一循环，返回循环序号</td>
+</tr>
+<tr>
+<td style="text-align:left">animation_ended</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">动画结束</td>
+</tr>
+<tr>
+<td style="text-align:left">animation_stopped</td>
+<td style="text-align:left">none</td>
+<td style="text-align:left">动画停止</td>
+</tr>
+<tr>
+<td style="text-align:left">context_lost</td>
+<td style="text-align:left"></td>
+<td style="text-align:left">地图渲染上下文丢失时触发此事件；地图渲染依赖浏览器硬件加速(GPU)，浏览器对硬件加速的使用存在限制，当整个浏览器使用硬件加速的元素过多时，未防止整个GPU崩溃导致设备黑屏，浏览器会自动会将之前元素使用的硬件资源回收，导致该元素无法继续渲染（浏览器丢车保帅的策略）；当触发此事件时，需要检查业务代码是否使用了过多的硬件加速资源（如创建太多**<code>WebGLRenderingContext</code>** 、 <strong><code>WebGL2RenderingContext</code></strong>  、 <strong><code>GPUCanvasContext</code></strong> ）</td>
+</tr>
+<tr>
+<td style="text-align:left">destroyed</td>
+<td style="text-align:left"></td>
+<td style="text-align:left">地图被完全销毁时触发此事件</td>
+</tr>
+</tbody>
+</table>
+<p><strong>示例1：</strong></br>
+    本示例中，介绍如何在div容器中创建地图</p>
+<pre><code class="language-html"><span class="hljs-meta">&lt;!DOCTYPE <span class="hljs-meta-keyword">html</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">html</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">head</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">meta</span> <span class="hljs-attr">http-equiv</span>=<span class="hljs-string">"Content-Type"</span> <span class="hljs-attr">content</span>=<span class="hljs-string">"text/html; charset=utf-8"</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">title</span>&gt;</span>简单地图<span class="hljs-tag">&lt;/<span class="hljs-name">title</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">meta</span> <span class="hljs-attr">name</span>=<span class="hljs-string">"viewport"</span> <span class="hljs-attr">content</span>=<span class="hljs-string">"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">charset</span>=<span class="hljs-string">"utf-8"</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"https://map.qq.com/api/gljs?v=1.exp&amp;key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77"</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">style</span> <span class="hljs-attr">type</span>=<span class="hljs-string">"text/css"</span>&gt;</span><span class="css">
+        <span class="hljs-selector-tag">html</span>,
+        <span class="hljs-selector-tag">body</span> {
+            <span class="hljs-attribute">height</span>: <span class="hljs-number">100%</span>;
+            <span class="hljs-attribute">margin</span>: <span class="hljs-number">0px</span>;
+            <span class="hljs-attribute">padding</span>: <span class="hljs-number">0px</span>
+        }
+        <span class="hljs-selector-id">#container</span> {
+            <span class="hljs-attribute">width</span>: <span class="hljs-number">100%</span>;
+            <span class="hljs-attribute">height</span>: <span class="hljs-number">100%</span>
+        }
+    </span><span class="hljs-tag">&lt;/<span class="hljs-name">style</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">head</span>&gt;</span>
+ 
+<span class="hljs-tag">&lt;<span class="hljs-name">body</span> <span class="hljs-attr">onload</span>=<span class="hljs-string">"initMap()"</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">div</span> <span class="hljs-attr">id</span>=<span class="hljs-string">"container"</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">div</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">type</span>=<span class="hljs-string">"text/javascript"</span>&gt;</span><span class="javascript">
+    <span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">initMap</span>(<span class="hljs-params"></span>) </span>{
+        <span class="hljs-keyword">var</span> container = <span class="hljs-built_in">document</span>.getElementById(<span class="hljs-string">"container"</span>);
+        <span class="hljs-keyword">var</span> center = <span class="hljs-keyword">new</span> TMap.LatLng(<span class="hljs-number">39.984104</span>, <span class="hljs-number">116.307503</span>);
+        <span class="hljs-comment">//初始化地图</span>
+        <span class="hljs-keyword">var</span> map = <span class="hljs-keyword">new</span> TMap.Map(container, {
+            <span class="hljs-attr">rotation</span>: <span class="hljs-number">20</span>,<span class="hljs-comment">//设置地图旋转角度</span>
+            <span class="hljs-attr">pitch</span>:<span class="hljs-number">30</span>, <span class="hljs-comment">//设置俯仰角度（0~45）</span>
+            <span class="hljs-attr">zoom</span>:<span class="hljs-number">12</span>,<span class="hljs-comment">//设置地图缩放级别</span>
+            <span class="hljs-attr">center</span>: center<span class="hljs-comment">//设置地图中心点坐标</span>
+        });
+    }
+    </span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">body</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">html</span>&gt;</span>
+</code></pre>
+<p><ins><a href="https://lbs.qq.com/webDemoCenter/glAPI/glMap/createMap" target="_blank">新窗口打开</a></ins>    <ins><a href="https://lbs.qq.com/webDemoCenter/glAPI/glMap/createMap" target="_blank">在线试一试</a></ins></p>
+<p><strong>示例2：</strong></br>
+    本示例中，介绍如何异步加载api展现地图</p>
+<pre><code class="language-html"><span class="hljs-meta">&lt;!DOCTYPE <span class="hljs-meta-keyword">html</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">html</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">head</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">meta</span> <span class="hljs-attr">http-equiv</span>=<span class="hljs-string">"Content-Type"</span> <span class="hljs-attr">content</span>=<span class="hljs-string">"text/html; charset=utf-8"</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">title</span>&gt;</span>异步加载地图<span class="hljs-tag">&lt;/<span class="hljs-name">title</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">meta</span> <span class="hljs-attr">name</span>=<span class="hljs-string">"viewport"</span> <span class="hljs-attr">content</span>=<span class="hljs-string">"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"</span> /&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">style</span> <span class="hljs-attr">type</span>=<span class="hljs-string">"text/css"</span>&gt;</span><span class="css">
+        <span class="hljs-selector-tag">html</span>,
+        <span class="hljs-selector-tag">body</span> {
+            <span class="hljs-attribute">height</span>: <span class="hljs-number">100%</span>;
+            <span class="hljs-attribute">margin</span>: <span class="hljs-number">0px</span>;
+            <span class="hljs-attribute">padding</span>: <span class="hljs-number">0px</span>
+        }
+        <span class="hljs-selector-id">#container</span> {
+            <span class="hljs-attribute">width</span>: <span class="hljs-number">100%</span>;
+            <span class="hljs-attribute">height</span>: <span class="hljs-number">100%</span>
+        }
+    </span><span class="hljs-tag">&lt;/<span class="hljs-name">style</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">head</span>&gt;</span>
+ 
+<span class="hljs-tag">&lt;<span class="hljs-name">body</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">div</span> <span class="hljs-attr">id</span>=<span class="hljs-string">"container"</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">div</span>&gt;</span>
+    <span class="hljs-tag">&lt;<span class="hljs-name">script</span>&gt;</span><span class="javascript">
+    <span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">initMap</span>(<span class="hljs-params"></span>) </span>{
+        <span class="hljs-keyword">var</span> map = <span class="hljs-keyword">new</span> TMap.Map(<span class="hljs-string">"container"</span>, {
+            <span class="hljs-attr">pitch</span>:<span class="hljs-number">45</span>,
+            <span class="hljs-attr">zoom</span>:<span class="hljs-number">12</span>,
+            <span class="hljs-attr">center</span>: <span class="hljs-keyword">new</span> TMap.LatLng(<span class="hljs-number">39.984104</span>, <span class="hljs-number">116.307503</span>)
+        });
+    }
+    <span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">loadScript</span>(<span class="hljs-params"></span>) </span>{
+        <span class="hljs-comment">//创建script标签，并设置src属性添加到body中</span>
+        <span class="hljs-keyword">var</span> script = <span class="hljs-built_in">document</span>.createElement(<span class="hljs-string">"script"</span>);
+        script.type = <span class="hljs-string">"text/javascript"</span>;
+        script.src = <span class="hljs-string">"https://map.qq.com/api/gljs?v=1.exp&amp;key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77&amp;callback=initMap"</span>;
+        <span class="hljs-built_in">document</span>.body.appendChild(script);
+    }
+    <span class="hljs-built_in">window</span>.onload = loadScript;
+    </span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">body</span>&gt;</span>
+<span class="hljs-tag">&lt;/<span class="hljs-name">html</span>&gt;</span>
+</code></pre>
+<p><ins><a href="https://lbs.qq.com/webDemoCenter/glAPI/glMap/mapAsync" target="_blank">新窗口打开</a></ins>    <ins><a href="https://lbs.qq.com/webDemoCenter/glAPI/glMap/mapAsync" target="_blank">在线试一试</a></ins></p>
+<p></br></br></p>
+<h2 id="2">MapOptions </h2>
+<hr>
+<p>    地图配置参数，通过这个参数来控制初始化地图的中心点、缩放级别、俯仰角度等。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">属性名称                            </th>
+<th style="text-align:left">类型                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">center</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins></td>
+<td style="text-align:left">地图中心点经纬度。</td>
+</tr>
+<tr>
+<td style="text-align:left">zoom</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">地图缩放级别，取值范围受 minZoom/maxZoom 限制（默认 3～20，支持小数）。若需放大到 22 级，需同时设置 maxZoom: 22。</td>
+</tr>
+<tr>
+<td style="text-align:left">minZoom</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">地图最小缩放级别，默认为3。</td>
+</tr>
+<tr>
+<td style="text-align:left">maxZoom</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">地图最大缩放级别，默认为20，最大可设置为 22。</td>
+</tr>
+<tr>
+<td style="text-align:left">rotation</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">地图在水平面上的旋转角度，顺时针方向为正，默认为0。</td>
+</tr>
+<tr>
+<td style="text-align:left">pitch</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">地图俯仰角度，取值范围为0~80，默认为0。</td>
+</tr>
+<tr>
+<td style="text-align:left">scale</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">地图显示比例，默认为1。</td>
+</tr>
+<tr>
+<td style="text-align:left">offset</td>
+<td style="text-align:left">Object</td>
+<td style="text-align:left">地图中心与容器的偏移量，Object的格式为 {x:Number, y:Number}（右方下方为正，单位为像素）；<strong>中心点偏移功能不支持与MVTLayer共同使用</strong>。</td>
+</tr>
+<tr>
+<td style="text-align:left">cursor</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">地图鼠标样式，需要符合css cursor属性规范，默认为’default’</td>
+</tr>
+<tr>
+<td style="text-align:left">draggable</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否支持拖拽移动地图，默认为true。</td>
+</tr>
+<tr>
+<td style="text-align:left">scrollable</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否支持鼠标滚轮缩放地图，默认为true。</td>
+</tr>
+<tr>
+<td style="text-align:left">touchZoomable</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否允许手势捏合缩放；默认为true。</td>
+</tr>
+<tr>
+<td style="text-align:left">pitchable</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否允许设置俯仰角度；默认为true。在2D视图下，此属性无效。</td>
+</tr>
+<tr>
+<td style="text-align:left">rotatable</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否允许设置旋转角度；默认为true。在2D视图下，此属性无效。</td>
+</tr>
+<tr>
+<td style="text-align:left">doubleClickZoom</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否支持双击缩放地图，默认为true。</td>
+</tr>
+<tr>
+<td style="text-align:left">mapZoomType</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#8">MAP_ZOOM_TYPE</a></ins></td>
+<td style="text-align:left">地图缩放焦点控制。</td>
+</tr>
+<tr>
+<td style="text-align:left">boundary</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#2">LatLngBounds</a></ins></td>
+<td style="text-align:left">地图边界，设置后拖拽、缩放等操作无法将地图移动至边界外，默认为null。</td>
+</tr>
+<tr>
+<td style="text-align:left">mapStyleId</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">地图样式ID，两类取值：① 内置主题 DEFAULT（默认浅色）、DARK（深色）、LIGHT（极简浅色）、GAME（游戏风），与key无关、无需控制台配置，直接生效；② 自定义样式”style[编号]”，需先在控制台创建并绑定到该key，未绑定时不报错、会静默回落为默认样式，详见 <ins><a href="/dev/console/custom/mapStyle">个性化地图配置页面</a></ins>。</td>
+</tr>
+<tr>
+<td style="text-align:left">baseMap</td>
+<td style="text-align:left">BaseMap I BaseMap[]</td>
+<td style="text-align:left">地图底图，BaseMap目前只支持矢量底图 （<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#5">VectorBaseMap</a></ins>） 、卫星底图 （<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#6">SatelliteBaseMap</a></ins>） 、路况底图 （<ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#7">TrafficBaseMap</a></ins>） ，可以使用数组形式实现多种底图叠加。默认为 <ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#5">VectorBaseMap</a></ins> ，如果传入null地图不显示任何地物。</td>
+</tr>
+<tr>
+<td style="text-align:left">viewMode</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">地图视图模式，支持2D和3D，默认为3D。2D模式下不可对地图进行拖拽旋转，pitch和rotation始终保持为0。</td>
+</tr>
+<tr>
+<td style="text-align:left">showControl</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否显示地图上的控件，默认true。</td>
+</tr>
+<tr>
+<td style="text-align:left">renderOptions</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#10">MapRenderOptions</a></ins></td>
+<td style="text-align:left">地图渲染配置参数</td>
+</tr>
+<tr>
+<td style="text-align:left">clip</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#ClipOptions">ClipOptions</a></ins></td>
+<td style="text-align:left">clip区域掩膜配置参数</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="10">MapRenderOptions</h2>
+<hr>
+<p>  地图渲染配置参数属性</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">名称</th>
+<th style="text-align:left">类型</th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><br>preserveDrawingBuffer                        </td>
+<td style="text-align:left"><br>Boolean                          </td>
+<td style="text-align:left">保留地图的渲染缓冲，在一些结合开源库需要导出图片的场景下（如 dom-to-image html2canvas），需要设置这个参数为true；默认为false，<a href="/webDemoCenter/glAPI/glMap/glMapOutput">查看示例</a></td>
+</tr>
+<tr>
+<td style="text-align:left">enableBloom</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否启用泛光效果（请确认浏览器支持WebGL2）</td>
+</tr>
+<tr>
+<td style="text-align:left">fogOptions</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#fogOptions">fogOptions</a></ins></td>
+<td style="text-align:left">边际雾化设置</td>
+</tr>
+<tr>
+<td style="text-align:left">skyOptions</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#SkyOptions">SkyOptions</a></ins></td>
+<td style="text-align:left">天空背景设置</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="SkyOptions">SkyOptions 对象规范</h2>
+<hr>
+<p>  天空背景设置，可控制天空颜色、纹理和动态效果。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">名称</th>
+<th style="text-align:left">类型</th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">color</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">天空颜色，若使用纯色天空背景，可通过此参数设置天空颜色，支持<code>#RRGGBB</code>、<code>rgb()</code>、<code>rgba()</code>格式</td>
+</tr>
+<tr>
+<td style="text-align:left">src</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">天空纹理，若使用图片作为天空背景，可通过此参数设置天空纹理，可传入图片url或者base64编码。纹理图将头尾相接形成360度环形，跟随地图旋转。</br> 图片支持png、jpeg、jpg格式。 </br>建议图片分辨率 4096 * 700，如果天空出现黑色背景请降低图片分辨率直至图片显示。</td>
+</tr>
+<tr>
+<td style="text-align:left">width</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">纹理宽度，不大于图片真实宽度</td>
+</tr>
+<tr>
+<td style="text-align:left">height</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">纹理高度，不大于图片真实高度</td>
+</tr>
+<tr>
+<td style="text-align:left">horizontal</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#IMAGE_DISPLAY">IMAGE_DISPLAY</a></ins></td>
+<td style="text-align:left">纹理水平方向呈现方式，默认为<code>IMAGE_DISPLAY.SCALE</code>，拉伸铺满</td>
+</tr>
+<tr>
+<td style="text-align:left">vertical</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#IMAGE_DISPLAY">IMAGE_DISPLAY</a></ins></td>
+<td style="text-align:left">纹理纵向呈现方式，默认为<code>IMAGE_DISPLAY.ORIGIN</code>，保持原图片高度</td>
+</tr>
+<tr>
+<td style="text-align:left">brightness</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">天空亮度，默认为<code>1</code></td>
+</tr>
+<tr>
+<td style="text-align:left">animated</td>
+<td style="text-align:left">Boolean</td>
+<td style="text-align:left">是否开启云雾动画效果，默认为<code>false</code></td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="fogOptions">FogOptions 对象规范</h2>
+<hr>
+<p>雾化参数。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">名称</th>
+<th style="text-align:left">类型</th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">color</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">雾气颜色，支持#RRGGBB和rgb()格式，若不设置则使用矢量地图地面颜色</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="3">FitBoundsOptions</h2>
+<hr>
+<p>    地图自适应地理范围配置参数，可控制边距以及限制缩放等级。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">属性名称                            </th>
+<th style="text-align:left">类型                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">padding</td>
+<td style="text-align:left">Number I Object</td>
+<td style="text-align:left">设定的地理范围与可视窗口之间的距离，可以通过{top:Number, bottom:Number, left:Number, right:Number}的格式明确各方向的边距，或仅传入一个数字统一各方向的边距，不可为负数。</td>
+</tr>
+<tr>
+<td style="text-align:left">minZoom</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">调整视野时的最小缩放等级，默认值且最小值为地图的最小缩放等级。</td>
+</tr>
+<tr>
+<td style="text-align:left">maxZoom</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">调整视野时的最大缩放等级，默认值且最大值为地图的最大缩放等级。</td>
+</tr>
+<tr>
+<td style="text-align:left">ease</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/docIndexMap#4">EaseOptions</a></ins></td>
+<td style="text-align:left">缓动配置，可设置地图视野变化过程的动画效果。</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="animationOptions">AnimationOptions 对象规范</h2>
+<hr>
+<p>动画参数。</p>
+<table>
+<thead>
+<tr>
+<th>名称</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>duration</td>
+<td>Number</td>
+<td>动画周期时长，单位为ms，默认为1000</td>
+</tr>
+<tr>
+<td>loop</td>
+<td>Number</td>
+<td>动画周期循环次数，若为<code>Infinity</code>则无限循环，默认为1</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="animationEvent">AnimationEvent 对象规范</h2>
+<hr>
+<p>动画事件回调参数规范。</p>
+<table>
+<thead>
+<tr>
+<th>名称</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>percentage</td>
+<td>Number</td>
+<td>动画进行百分比</td>
+</tr>
+<tr>
+<td>frame</td>
+<td>Object</td>
+<td>当前帧状态</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="mapKeyFrame">MapKeyFrame 对象规范</h2>
+<hr>
+<p>地图动画关键帧对象。</p>
+<table>
+<thead>
+<tr>
+<th>名称</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>percentage</td>
+<td>Number</td>
+<td>动画过程中该关键帧的百分比，取值范围为0~1</td>
+</tr>
+<tr>
+<td>center</td>
+<td><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng</a></ins></td>
+<td>地图中心点经纬度</td>
+</tr>
+<tr>
+<td>zoom</td>
+<td>Number</td>
+<td>地图缩放级别</td>
+</tr>
+<tr>
+<td>rotation</td>
+<td>Number</td>
+<td>地图在水平面上的旋转角度</td>
+</tr>
+<tr>
+<td>pitch</td>
+<td>Number</td>
+<td>地图俯仰角度，取值范围为0~80</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="highlightOptions">HighlightOptions 对象规范</h2>
+<p>地图高亮区域设置。</p>
+<table>
+<thead>
+<tr>
+<th>名称</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>paths</td>
+<td><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng[]</a></ins></td>
+<td>高亮区域轮廓坐标点串</td>
+</tr>
+<tr>
+<td>highlightColor</td>
+<td>String</td>
+<td>高亮色，区域内地图元素将与该色进行混合，支持<code>rgb()</code>，<code>rgba()</code>，<code>#RRGGBB</code>等形式，默认为<code>rgba(0, 0, 0, 0)</code></td>
+</tr>
+<tr>
+<td>shadeColor</td>
+<td>String</td>
+<td>阴影色，区域外地图元素将与该色进行混合，支持<code>rgb()</code>，<code>rgba()</code>，<code>#RRGGBB</code>等形式，默认为<code>rgba(0, 0, 0, 0.4)</code></td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="ClipOptions">ClipOptions 对象规范</h2>
+<p>地图掩膜区域设置。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">名称</th>
+<th style="text-align:left">类型</th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">paths</td>
+<td style="text-align:left"><ins><a href="/webApi/javascriptGL/glDoc/glDocClass#1">LatLng[]</a></ins></td>
+<td style="text-align:left">掩膜区域轮廓坐标点串</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="4">EaseOptions</h2>
+<hr>
+<p>    地图缓动变化配置参数，可控制动画时长等。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">属性名称                            </th>
+<th style="text-align:left">类型                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">duration</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">缓动动画时长，单位为ms，默认为500。</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="5">VectorBaseMap</h2>
+<hr>
+<p>    VectorBaseMap 对象规范</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">属性名称                            </th>
+<th style="text-align:left">类型                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">type</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">必须为vector。</td>
+</tr>
+<tr>
+<td style="text-align:left">features</td>
+<td style="text-align:left">String[]</td>
+<td style="text-align:left">矢量底图要素类型，通过控制features可以控制矢量底图中不同类型要素的显示与否，目前支持道路及底面（base）、建筑物（building3d）、建筑物平面(building2d)、poi文字（point）、道路文字（label）、道路箭头（arrow）；若features为非数组则默认为全部显示，若features为空数组不显示任何地物。</td>
+</tr>
+<tr>
+<td style="text-align:left">buildingRange</td>
+<td style="text-align:left">Number[]</td>
+<td style="text-align:left"><code>[min, max]</code>, 用于设置建筑物显示层级区间。<strong>min默认值为16.5</strong>, 最小值不低于14.5， 低于14.5则按照min=14.5 进行建筑渲染。<strong>max 默认值为20</strong>，若地图实例启用了<code>enableExtendZoom</code>则默认值为25。buildingRange仅当features中包含building2d或者building3d时生效。</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="6">SatelliteBaseMap</h2>
+<hr>
+<p>    SatelliteBaseMap 对象规范</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">属性名称                            </th>
+<th style="text-align:left">类型                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">type</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">必须为satellite。</td>
+</tr>
+<tr>
+<td style="text-align:left">features</td>
+<td style="text-align:left">String[]</td>
+<td style="text-align:left">卫星图要素类型，目前支持卫星影像图（base）、路网图（road）；若features为非数组则默认为全部显示，若features为空数组不显示任何地物。</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="7">TrafficBaseMap</h2>
+<hr>
+<p>    TrafficBaseMap 对象规范</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">属性名称                            </th>
+<th style="text-align:left">类型                            </th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">type</td>
+<td style="text-align:left">String</td>
+<td style="text-align:left">须为traffic。</td>
+</tr>
+<tr>
+<td style="text-align:left">features</td>
+<td style="text-align:left">String[]</td>
+<td style="text-align:left">路况图要素类型，目前支持路况线网（base）、流动粒子（flow），默认为只显示路况线网图。</td>
+</tr>
+<tr>
+<td style="text-align:left">filter</td>
+<td style="text-align:left">String[]</td>
+<td style="text-align:left">指定特定类型的道路才显示路况，对线网和粒子图同时生效，可选值高速&quot;highway&quot;，快速路 “motorway” ，国道&quot;national&quot;，省道&quot;provincial&quot;，县道&quot;county&quot;，乡道&quot;country&quot;，其他道路&quot;other&quot;。默认不传或者传入非数组对象都显示，空数组都所有道路路况都不显示。</td>
+</tr>
+<tr>
+<td style="text-align:left">opacity</td>
+<td style="text-align:left">Number</td>
+<td style="text-align:left">路况线网图的透明度，默认为1。</td>
+</tr>
+<tr>
+<td style="text-align:left">baseColor</td>
+<td style="text-align:left">String[]</td>
+<td style="text-align:left">路况线网图颜色组合，长度为4的数组，0-3位分别对应流畅、缓行、拥堵、极度拥堵，颜色支持<code>rgb()</code>，<code>rgba()</code>，<code>#RRGGBB</code>等形式</td>
+</tr>
+<tr>
+<td style="text-align:left">baseWidth</td>
+<td style="text-align:left">number</td>
+<td style="text-align:left">路况线网图的宽度，必须是正整数</td>
+</tr>
+<tr>
+<td style="text-align:left">flowColor</td>
+<td style="text-align:left">String[]</td>
+<td style="text-align:left">路况流动粒子颜色组合，长度为4的数组，0-3位分别对应流畅、缓行、拥堵、极度拥堵，颜色支持<code>rgb()</code>，<code>rgba()</code>，<code>#RRGGBB</code>等形式。</td>
+</tr>
+<tr>
+<td style="text-align:left">flowSpeed</td>
+<td style="text-align:left">Number[]</td>
+<td style="text-align:left">路况流动粒子速度组合，长度为4的数组，0-3位分别对应流畅、缓行、拥堵、极度拥堵，单位为pixel/s，默认为<code>[80, 30, 10, 5]</code> 。</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="8">TMap.constants.MAP_ZOOM_TYPE 常量说明</h2>
+<hr>
+<p>    地图缩放焦点常量。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">常量</th>
+<th style="text-align:left">说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">MAP_ZOOM_TYPE.DEFAULT</td>
+<td style="text-align:left">默认缩放，双指中心位置（移动端），鼠标的光标位置（PC端）</td>
+</tr>
+<tr>
+<td style="text-align:left">MAP_ZOOM_TYPE.CENTER</td>
+<td style="text-align:left">根据地图中心点缩放（移动端和PC端）</td>
+</tr>
+</tbody>
+</table>
+<p><br></br></p>
+<h2 id="9">TMap.constants.LAYER_LEVEL 常量说明</h2>
+<hr>
+<p>    图层渲染层级常量。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">常量</th>
+<th style="text-align:left">说明</th>
+<th style="text-align:left">包含的图层类型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.UNDERGROUND</td>
+<td style="text-align:left">地下层，底图下方，默认无图层在此层级</td>
+<td style="text-align:left">无</td>
+</tr>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.BASE</td>
+<td style="text-align:left">基础底图层，底图平面元素所在层级</td>
+<td style="text-align:left">矢量底图（卫星图、路况图）</td>
+</tr>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.GROUND</td>
+<td style="text-align:left">贴地层，用户创建的平面图层所在层级</td>
+<td style="text-align:left">ImageTileLayer，ImageGroundLayer、CanvasGroundLayer</td>
+</tr>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.BUILDING</td>
+<td style="text-align:left">建筑层</td>
+<td style="text-align:left">矢量底图2D、3D建筑，个性化图层</td>
+</tr>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.OVERLAY_AA</td>
+<td style="text-align:left">需抗锯齿的覆盖物层</td>
+<td style="text-align:left">包括矢量图形中的线、面、体、模型以及通过可视化API创建图层</td>
+</tr>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.TEXT</td>
+<td style="text-align:left">文字层</td>
+<td style="text-align:left">矢量底图（POI文字、道路文字）</td>
+</tr>
+<tr>
+<td style="text-align:left">LAYER_LEVEL.OVERLAY_NAA</td>
+<td style="text-align:left">不需抗锯齿的覆盖物层</td>
+<td style="text-align:left">MultiMarker、MultiLabel</td>
+</tr>
+</tbody>
+</table>
+<p></br></br></p>
+<h2 id="IMAGE_DISPLAY">TMap.constants.IMAGE_DISPLAY 常量说明</h2>
+<hr>
+<table>
+<thead>
+<tr>
+<th>常量</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IMAGE_DISPLAY.ORIGIN</td>
+<td>保持图片原状态，不改变图片大小</td>
+</tr>
+<tr>
+<td>IMAGE_DISPLAY.SCALE</td>
+<td>拉伸图片以适应显示区域</td>
+</tr>
+<tr>
+<td>IMAGE_DISPLAY.REPEAT</td>
+<td>重复图片以铺满显示区域</td>
+</tr>
+</tbody>
+</table>
+</div></div></div></div> <div class="right-body" data-v-549c2c58><div class="right-body-container" data-v-549c2c58><div class="doc-feedback-container"><div class="ai-entry"><div class="ai-entry__title">
+      试试AI总结
+    </div> <div class="ai-entry__desc">
+      不想看文档？直接问AI～
+    </div> <div class="ai-entry__arrow"><img src="https://industry.map.qq.com/cloud/file/2025/07/25/1753436185031_9dCXxEMN.svg"></div></div> <div class="feedback-content"><div class="feedback-h">
+      这篇文档对您是否有帮助？
+    </div> <div class="feedback-btn-group"><div class="feedback-btn"><img src="https://mapapi.qq.com/web/lbs/lbsSite/v/img/e64e233.png">有帮助
+      </div> <div class="feedback-btn"><img src="https://mapapi.qq.com/web/lbs/lbsSite/v/img/b5ab910.png">没帮助
+      </div></div> <!----></div></div> <div id="anchor-container" class="anchor-container"><div class="anchor-title">
+    本页内容
+  </div> <ul class="anchor-list"></ul></div></div></div></div></div> <div id="lbs-footer" data-v-549c2c58></div></div></div></div></div><script>window.__NUXT__=(function(a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,_,$,aa,ab,ac,ad,ae,af,ag,ah,ai,aj,ak,al,am,an,ao,ap,aq,ar,as,at,au,av,aw,ax,ay,az,aA,aB,aC,aD,aE,aF,aG,aH,aI,aJ,aK,aL,aM,aN,aO,aP,aQ,aR,aS,aT,aU,aV,aW,aX,aY,aZ,a_,a$,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bp,bq,br,bs,bt,bu,bv,bw,bx,by,bz,bA,bB,bC,bD,bE,bF,bG,bH,bI,bJ,bK,bL,bM,bN,bO,bP,bQ,bR,bS,bT){return {layout:"default",data:[{pathUrl:"\u002FwebApi\u002FjavascriptGL",navList:[{category_id:j,name:"开发指南",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API GL\"},{\"id\":\"010c0601\",\"name\":\"开发指南\"}]",path_map:"glGuide",tags:b,parent_id:q,is_subtitle:d,type:a,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:03:53",update_by:b,update_time:"2020-03-17 18:17:34",sub_categorys:[{category_id:F,name:v,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060101\",\"name\":\"概述\"}]",path_map:"glOverview",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:09:14",update_by:b,update_time:G,sub_categorys:[{id:16865,parent_id:F,data_id:14797,publish_id:28,title:v,link:b,tags:b,type:a,image_url:"http:\u002F\u002Fp.qpic.cn\u002Flbsconsole\u002F0\u002F113c15097e12ba94800271034837b196\u002F0",top_main_title:H,top_subtitle:"基于WebGL全新构建，集3D效果与流畅体验于一身",is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:I,update_by:b,update_time:I}]},{category_id:J,name:K,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060102\",\"name\":\"基础入门\"}]",path_map:"glBasic",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:09:50",update_by:b,update_time:G,sub_categorys:[{id:16860,parent_id:J,data_id:14792,publish_id:34,title:K,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:L,update_by:b,update_time:L}]},{category_id:M,name:N,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E\"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06011a\",\"name\":\"地图组件库\"}]",path_map:"glComponents",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:i,create_time:"2024-08-13 17:10:35",update_by:i,update_time:r,sub_categorys:[{id:16269,parent_id:M,data_id:14201,publish_id:32,title:N,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:O,update_by:b,update_time:O}]},{category_id:P,name:"地图显示控制",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060103\",\"name\":\"地图显示控制\"}]",path_map:"glMap",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:10:45",update_by:b,update_time:r,sub_categorys:[{id:19089,parent_id:P,data_id:17019,publish_id:25,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:Q,update_by:b,update_time:Q}]},{category_id:R,name:S,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060104\",\"name\":\"点标记&文本标记\"}]",path_map:"glMarker",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:11:42",update_by:b,update_time:r,sub_categorys:[{id:16276,parent_id:R,data_id:14208,publish_id:w,title:S,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:T,update_by:b,update_time:T}]},{category_id:U,name:B,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06010a\",\"name\":\"点聚合\"}]",path_map:"glMarkerCluster",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-25 16:02:55",update_by:b,update_time:r,sub_categorys:[{id:16272,parent_id:U,data_id:14204,publish_id:x,title:B,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:"2025-02-20 17:44:45",update_by:b,update_time:"2025-02-20 17:44:46"}]},{category_id:V,name:W,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06010b\",\"name\":\"轨迹回放&小车移动\"}]",path_map:"glMarkerMove",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-25 16:09:02",update_by:b,update_time:r,sub_categorys:[{id:16273,parent_id:V,data_id:14205,publish_id:10,title:W,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:X,update_by:b,update_time:X}]},{category_id:Y,name:"画线&路线规划",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060105\",\"name\":\"画线&路线规划\"}]",path_map:"glPolyline",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:12:53",update_by:b,update_time:r,sub_categorys:[{id:19091,parent_id:Y,data_id:17021,publish_id:Z,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:_,update_by:b,update_time:_}]},{category_id:$,name:"多边形&3D棱柱",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060106\",\"name\":\"多边形&3D棱柱\"}]",path_map:"glPolygon",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:14:13",update_by:b,update_time:r,sub_categorys:[{id:19086,parent_id:$,data_id:17016,publish_id:Z,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:aa,update_by:b,update_time:aa}]},{category_id:ab,name:ac,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060107\",\"name\":\"信息窗口\"}]",path_map:"glInfowindow",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:15:01",update_by:b,update_time:p,sub_categorys:[{id:16285,parent_id:ab,data_id:14217,publish_id:C,title:ac,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:ad,update_by:b,update_time:ad}]},{category_id:ae,name:af,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06010c\",\"name\":\"自定义覆盖物\"}]",path_map:"glOverlay",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-25 16:58:00",update_by:b,update_time:p,sub_categorys:[{id:16855,parent_id:ae,data_id:14787,publish_id:19,title:af,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:ag,update_by:b,update_time:ag}]},{category_id:ah,name:ai,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060108\",\"name\":\"自定义栅格图层\"}]",path_map:"glImagetilelayer",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:15:55",update_by:b,update_time:p,sub_categorys:[{id:16288,parent_id:ah,data_id:14220,publish_id:aj,title:ai,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:ak,update_by:b,update_time:ak}]},{category_id:al,name:am,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060109\",\"name\":\"个性化地图\"}]",path_map:"glCustommap",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:17:07",update_by:b,update_time:p,sub_categorys:[{id:16817,parent_id:al,data_id:14749,publish_id:aj,title:am,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:an,update_by:b,update_time:an}]},{category_id:ao,name:"地面叠加图层",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060114\",\"name\":\"地面叠加图层\"}]",path_map:"glGroundLayer",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:ap,create_time:"2021-09-15 16:21:48",update_by:ap,update_time:p,sub_categorys:[{id:16290,parent_id:ao,data_id:14222,publish_id:D,title:c,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:aq,update_by:b,update_time:aq}]},{category_id:ar,name:"GLTF 模型",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060116\",\"name\":\"GLTF 模型\"}]",path_map:"glModelGuide",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:E,create_time:"2021-09-27 15:16:17",update_by:E,update_time:p,sub_categorys:[{id:16292,parent_id:ar,data_id:14224,publish_id:g,title:c,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:as,update_by:b,update_time:as}]},{category_id:at,name:"加载3D模型库",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060117\",\"name\":\"加载3D模型库\"}]",path_map:"glGLTFModel",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2021-10-11 11:11:45",update_by:l,update_time:p,sub_categorys:[{id:7459,parent_id:at,data_id:5417,publish_id:u,title:c,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:d,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:l,create_time:au,update_by:b,update_time:au}]},{category_id:av,name:aw,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060118\",\"name\":\"地图视角附加库\"}]",path_map:"glView",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2021-11-04 10:19:33",update_by:l,update_time:p,sub_categorys:[{id:16851,parent_id:av,data_id:14783,publish_id:u,title:aw,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:"2025-04-23 09:34:45",update_by:b,update_time:"2025-04-23 09:34:46"}]},{category_id:ax,name:y,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060110\",\"name\":\"控件\"}]",path_map:"glControl",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:z,create_time:"2020-12-31 15:09:56",update_by:z,update_time:p,sub_categorys:[{id:16852,parent_id:ax,data_id:14784,publish_id:w,title:y,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:ay,update_by:b,update_time:ay}]},{category_id:az,name:aA,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060111\",\"name\":\"几何计算附加库\"}]",path_map:"glGeometry",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:z,create_time:"2020-12-31 17:06:38",update_by:z,update_time:p,sub_categorys:[{id:5395,parent_id:az,data_id:3363,publish_id:u,title:aA,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:"billyshuliu",create_time:aB,update_by:b,update_time:aB}]},{category_id:aC,name:aD,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c060119\",\"name\":\"服务类库\"}]",path_map:"service",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2021-12-14 10:13:51",update_by:l,update_time:p,sub_categorys:[{id:16294,parent_id:aC,data_id:14226,publish_id:u,title:aD,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:aE,update_by:b,update_time:aE}]},{category_id:aF,name:aG,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06010d\",\"name\":\"点\u002F线\u002F面(围栏)编辑绘制\"}]",path_map:"glEditor",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-25 17:13:16",update_by:b,update_time:aH,sub_categorys:[{id:16296,parent_id:aF,data_id:14228,publish_id:aI,title:aG,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:aJ,update_by:b,update_time:aJ}]},{category_id:aK,name:aL,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06010e\",\"name\":\"距离\u002F面积测量工具\"}]",path_map:"glMeasureTool",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-25 17:38:19",update_by:b,update_time:aH,sub_categorys:[{id:16854,parent_id:aK,data_id:14786,publish_id:w,title:aL,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:aM,update_by:b,update_time:aM}]},{category_id:aN,name:aO,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E\"},{\"id\":\"010c0601\",\"name\":\"开发指南\"},{\"id\":\"010c06011b\",\"name\":\"支持代理服务转发方式接入key\"}]",path_map:"glKeyDelegate",tags:b,parent_id:j,is_subtitle:d,type:f,is_show:a,status:a,create_by:s,create_time:"2025-02-05 15:43:18",update_by:s,update_time:"2025-02-05 15:46:05",sub_categorys:[{id:16209,parent_id:aN,data_id:14141,publish_id:D,title:aO,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:s,create_time:aP,update_by:b,update_time:aP}]}]},{category_id:k,name:"参考手册",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"}]",path_map:"glDoc",tags:b,parent_id:q,is_subtitle:d,type:a,is_show:a,status:a,create_by:e,create_time:"2020-03-04 18:04:47",update_by:b,update_time:"2020-05-15 21:40:05",sub_categorys:[{category_id:aQ,name:v,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060201\",\"name\":\"概述\"}]",path_map:"glDocIndex",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-06 10:59:42",update_by:b,update_time:o,sub_categorys:[{id:16193,parent_id:aQ,data_id:14125,publish_id:33,title:v,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:aR,update_by:b,update_time:aR}]},{category_id:aS,name:"地图",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060202\",\"name\":\"地图\"}]",path_map:"docIndexMap",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-28 15:19:52",update_by:e,update_time:o,sub_categorys:[{id:19069,parent_id:aS,data_id:16999,publish_id:70,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:aT,update_by:b,update_time:aT}]},{category_id:aU,name:"点标记",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c06020a\",\"name\":\"点标记\"}]",path_map:"glDocMarker",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-30 15:10:19",update_by:e,update_time:o,sub_categorys:[{id:19090,parent_id:aU,data_id:17020,publish_id:37,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:aV,update_by:b,update_time:aV}]},{category_id:aW,name:"矢量图形",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c06020b\",\"name\":\"矢量图形\"}]",path_map:"glDocVector",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-30 16:46:36",update_by:e,update_time:o,sub_categorys:[{id:19084,parent_id:aW,data_id:17014,publish_id:47,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:aX,update_by:b,update_time:aX}]},{category_id:aY,name:aZ,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c06020c\",\"name\":\"文本标记\"}]",path_map:"glDocLabel",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-11-03 15:58:21",update_by:e,update_time:o,sub_categorys:[{id:17541,parent_id:aY,data_id:15473,publish_id:a_,title:aZ,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:s,create_time:a$,update_by:b,update_time:a$}]},{category_id:ba,name:bb,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c06020d\",\"name\":\"DOM覆盖物\"}]",path_map:"glDocDomOverlay",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-11-04 11:01:20",update_by:e,update_time:o,sub_categorys:[{id:16079,parent_id:ba,data_id:14011,publish_id:C,title:bb,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:bc,update_by:b,update_time:bc}]},{category_id:bd,name:be,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c06020e\",\"name\":\"信息窗体\"}]",path_map:"glDocInfo",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-11-04 11:19:39",update_by:e,update_time:o,sub_categorys:[{id:16080,parent_id:bd,data_id:14012,publish_id:x,title:be,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:m,create_time:bf,update_by:b,update_time:bf}]},{category_id:bg,name:B,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c06020f\",\"name\":\"点聚合\"}]",path_map:"glDocCluster",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-11-04 11:33:33",update_by:e,update_time:o,sub_categorys:[{id:19120,parent_id:bg,data_id:17050,publish_id:11,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:"2026-12-07 16:55:58",update_by:b,update_time:"2026-12-07 16:55:59"}]},{category_id:bh,name:y,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060203\",\"name\":\"控件\"}]",path_map:"glDocControl",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-29 11:40:29",update_by:e,update_time:o,sub_categorys:[{id:7281,parent_id:bh,data_id:5239,publish_id:D,title:y,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:l,create_time:bi,update_by:b,update_time:bi}]},{category_id:bj,name:"自定义图层",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060204\",\"name\":\"自定义图层\"}]",path_map:"glDocLayer",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-29 14:27:48",update_by:e,update_time:o,sub_categorys:[{id:19082,parent_id:bj,data_id:17012,publish_id:27,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bk,update_by:b,update_time:bk}]},{category_id:bl,name:bm,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060205\",\"name\":\"事件\"}]",path_map:"glMapEvent",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-29 16:58:12",update_by:e,update_time:o,sub_categorys:[{id:4694,parent_id:bl,data_id:2662,publish_id:C,title:bm,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bn,update_by:b,update_time:bn}]},{category_id:bo,name:"基础类",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060206\",\"name\":\"基础类\"}]",path_map:"glDocClass",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-29 17:11:37",update_by:e,update_time:o,sub_categorys:[{id:19098,parent_id:bo,data_id:17028,publish_id:12,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:"2026-12-07 16:37:01",update_by:b,update_time:"2026-12-07 16:37:02"}]},{category_id:bp,name:"室内图",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060207\",\"name\":\"室内图\"}]",path_map:"glDocIndoor",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-29 17:34:36",update_by:e,update_time:o,sub_categorys:[{id:19099,parent_id:bp,data_id:17029,publish_id:w,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bq,update_by:b,update_time:bq}]},{category_id:br,name:"附加库：地图工具",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060208\",\"name\":\"附加库：地图工具\"}]",path_map:"glDocEditor",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-30 11:19:51",update_by:e,update_time:o,sub_categorys:[{id:19080,parent_id:br,data_id:17010,publish_id:aI,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bs,update_by:b,update_time:bs}]},{category_id:bt,name:bu,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060209\",\"name\":\"附加库：几何计算库\"}]",path_map:"glDocGeometry",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-10-30 12:03:34",update_by:e,update_time:t,sub_categorys:[{id:15044,parent_id:bt,data_id:12976,publish_id:x,title:bu,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:s,create_time:bv,update_by:b,update_time:bv}]},{category_id:bw,name:bx,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060212\",\"name\":\"附加库：服务类库\"}]",path_map:"glDocService",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:by,create_time:"2021-08-18 14:27:54",update_by:by,update_time:t,sub_categorys:[{id:14696,parent_id:bw,data_id:12628,publish_id:a_,title:bx,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:E,create_time:"2024-04-16 18:14:40",update_by:b,update_time:"2024-04-16 18:14:41"}]},{category_id:bz,name:"附加库：地图视角附加库",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060213\",\"name\":\"附加库：地图视角附加库\"}]",path_map:"glMapView",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2021-10-26 17:36:19",update_by:l,update_time:t,sub_categorys:[{id:7582,parent_id:bz,data_id:5540,publish_id:u,title:c,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:l,create_time:bA,update_by:b,update_time:bA}]},{category_id:bB,name:"附加库：模型库",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060210\",\"name\":\"附加库：模型库\"}]",path_map:"glModel",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-11-25 17:03:55",update_by:e,update_time:t,sub_categorys:[{id:19096,parent_id:bB,data_id:17026,publish_id:24,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bC,update_by:b,update_time:bC}]},{category_id:bD,name:bE,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060215\",\"name\":\"附加库：天气图层\"}]",path_map:"glWeatherLayer",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2022-04-06 16:50:49",update_by:l,update_time:t,sub_categorys:[{id:9816,parent_id:bD,data_id:7766,publish_id:x,title:bE,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:"huiccchen",create_time:bF,update_by:b,update_time:bF}]},{category_id:bG,name:"附加库：矢量数据图层",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060211\",\"name\":\"附加库：矢量数据图层\"}]",path_map:"glVectorDataLayer",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2021-05-17 10:28:06",update_by:l,update_time:t,sub_categorys:[{id:19128,parent_id:bG,data_id:17058,publish_id:13,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:"2026-12-07 17:09:04",update_by:b,update_time:"2026-12-07 17:09:05"}]},{category_id:bH,name:"环境检测",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E\"},{\"id\":\"010c0602\",\"name\":\"参考手册\"},{\"id\":\"010c060216\",\"name\":\"环境检测\"}]",path_map:"glDocBrowser",tags:b,parent_id:k,is_subtitle:d,type:f,is_show:a,status:a,create_by:s,create_time:"2024-10-28 16:02:55",update_by:s,update_time:"2024-10-28 16:03:56",sub_categorys:[{id:19092,parent_id:bH,data_id:17022,publish_id:f,title:n,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:a,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bI,update_by:b,update_time:bI}]}]},{category_id:bJ,name:A,desc:"老示例",path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0605\",\"name\":\"示例\"}]",path_map:"glDemo",tags:b,parent_id:q,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-17 18:19:58",update_by:b,update_time:"2022-03-02 16:29:27",sub_categorys:[{id:8855,parent_id:bJ,data_id:6805,publish_id:38,title:A,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:d,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:l,create_time:bK,update_by:b,update_time:bK}]},{category_id:bL,name:bM,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0606\",\"name\":\"更新日志\"}]",path_map:"glLog",tags:b,parent_id:q,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-03-17 18:20:11",update_by:b,update_time:"2020-05-15 21:40:33",sub_categorys:[{id:18758,parent_id:bL,data_id:16688,publish_id:73,title:bM,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:bN,update_by:b,update_time:bN}]},{category_id:bO,name:A,desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c060a\",\"name\":\"示例\"}]",path_map:"https:\u002F\u002Flbs.qq.com\u002FdemoList\u002FglAPI",tags:b,parent_id:q,is_subtitle:d,type:f,is_show:a,status:a,create_by:l,create_time:"2022-03-02 16:27:45",update_by:l,update_time:"2022-03-02 16:28:55",sub_categorys:[{id:8853,parent_id:bO,data_id:6803,publish_id:a,title:A,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:l,create_time:bP,update_by:b,update_time:bP}]},{category_id:bQ,name:"常见问题",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0607\",\"name\":\"常见问题\"}]",path_map:"https:\u002F\u002Flbs.qq.com\u002Ffaq\u002FwebFaq\u002FjsApiGl",tags:b,parent_id:q,is_subtitle:d,type:f,is_show:a,status:a,create_by:e,create_time:"2020-08-21 15:02:24",update_by:e,update_time:"2021-03-16 15:22:39",sub_categorys:[{id:4420,parent_id:bQ,data_id:2388,publish_id:a,title:c,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:e,create_time:bR,update_by:b,update_time:bR}]},{category_id:bS,name:"JavaScript API V2",desc:c,path:"[{\"id\":\"010c\",\"name\":\"web开发\"},{\"id\":\"010c06\",\"name\":\"JavaScript API \u003Cstrong style=\\\"color:#3A8DF3\\\"\u003EGL\u003C\u002Fstrong\u003E \"},{\"id\":\"010c0608\",\"name\":\"JavaScript API V2\"}]",path_map:"https:\u002F\u002Flbs.qq.com\u002FwebApi\u002FjavascriptV2\u002FjsGuide\u002FjsOverview",tags:b,parent_id:q,is_subtitle:d,type:f,is_show:a,status:a,create_by:i,create_time:"2020-10-14 15:50:57",update_by:i,update_time:"2020-10-14 15:51:01",sub_categorys:[{id:4507,parent_id:bS,data_id:2475,publish_id:a,title:c,link:b,tags:b,type:a,image_url:c,top_main_title:c,top_subtitle:c,is_show_sidebar:a,is_show_anchor:d,editor_mode:a,weight:d,weight_date:h,status:g,remark:b,create_by:i,create_time:"2020-10-14 15:52:20",update_by:b,update_time:"2020-10-14 15:52:21"}]}],title:H,html:"\u003Ch2 id=\"1\"\u003EMap \u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    API中的核心类，用于创建地图实例。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E创建Map类的语法\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E参数\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Enew \u003Cspan class=\"md-colorify md-colorify--#606\" style=\"color: #606;\"\u003ETMap.Map\u003C\u002Fspan\u003E(domId, options);\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cspan class=\"md-colorify md-colorify--#007000\" style=\"color: #007000;\"\u003EdomId\u003C\u002Fspan\u003E : {\u003Cspan class=\"md-colorify md-colorify--#007000\" style=\"color: #007000;\"\u003Estring\u003C\u002Fspan\u003E}\u003C\u002Fbr\u003E    (必填) 地图DOM容器的id，创建地图需要在页面中创建一个空div元素，传入该div元素的id\u003C\u002Fbr\u003E\u003Cspan class=\"md-colorify md-colorify--#007000\" style=\"color: #007000;\"\u003Eoptions\u003C\u002Fspan\u003E : {\u003Cspan class=\"md-colorify md-colorify--#007000\" style=\"color: #007000;\"\u003EMapOptions\u003C\u002Fspan\u003E}\u003C\u002Fbr\u003E    地图参数，对象规范详见 \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#2\"\u003EMapOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E方法\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E返回值                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetCenter(center:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图中心点。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetZoom(zoom:Number)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图缩放级别。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetRotation(rotation:Number)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图水平面上的旋转角度。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetPitch(pitch:Number)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图俯仰角。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetScale(scale:Number)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图显示比例。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetOffset(offset: Object)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图与容器偏移量，Object的格式为{x:Number, y:Number}，x方向向右偏移为正值，y方向向下偏移为正值；\u003Cstrong\u003E中心点偏移功能不支持与MVTLayer共同使用\u003C\u002Fstrong\u003E。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetCursorStyle(style:String)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图鼠标样式，需要符合css cursor规范\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetDraggable(draggable:Boolean)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图是否支持拖拽。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetScrollable(scrollable:Boolean)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图是否支持滚轮缩放。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetMaxZoom(maxZoom:Number)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图最大缩放级别，支持3～20。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetMinZoom(minZoom:Number)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图最小缩放级别，支持3～20。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetPitchable(pitchable:Boolean)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图是否支持改变俯仰角度。在2D视图下，此方法无效。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetRotatable(rotatable:Boolean)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图是否支持改变旋转角度。在2D视图下，此方法无效。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetTouchZoomable(touchZoomable:Boolean)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图是否支持手势缩放。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetDoubleClickZoom(doubleClickZoom: Boolean)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图是否支持双击缩放。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetBoundary(boundary:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#2\"\u003ELatLngBounds\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图限制边界，拖拽、缩放等操作无法将地图移动至边界外。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetSkyOptions(options: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#SkyOptions\"\u003ESkyOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E )\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图天空背景\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetViewMode(viewMode: String)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置地图视图模式。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetBaseMap(baseMap:BaseMap I BaseMap[])\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E动态设置地图底图，BaseMap目前支持矢量底图（\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#5\"\u003EVectorBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E）、卫星底图（\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#6\"\u003ESatelliteBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E）、路况底图（\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#7\"\u003ETrafficBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E），可以使用数组形式实现多种底图叠加。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetMapStyleId(mapStyleId: String)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E动态设置个性化地图样式。支持内置主题 DEFAULT（默认）\u002F DARK（深色）\u002F LIGHT（极简浅色）\u002F GAME（游戏风），与 key 无关、无需控制台配置，直接生效；也支持控制台创建并绑定到该 key 的自定义样式 styleN。取值规则同 mapStyleId 参数。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EpanTo(latLng:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E, opts:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#4\"\u003EEaseOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E将地图中心平滑移动到指定的经纬度坐标。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EzoomTo(zoom:Number, opts:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#4\"\u003EEaseOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E平滑缩放到指定级别。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ErotateTo(rotation:Number, opts:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#4\"\u003EEaseOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E平滑旋转到指定角度。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EpitchTo(pitch:Number, opts:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#4\"\u003EEaseOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E平滑变化到指定俯仰角度。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EeaseTo(mapStatus:Object, opts:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#4\"\u003EEaseOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E平滑过渡到指定状态，mapStatus为key-value格式，可以设定center、zoom、rotation、pitch。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EfitBounds(bounds:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#2\"\u003ELatLngBounds\u003C\u002Fa\u003E\u003C\u002Fins\u003E,options:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#3\"\u003EFitBoundsOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E根据指定的地理范围调整地图视野。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetCenter()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图中心。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetZoom()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图缩放级别。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetRotation()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图水平面上的旋转角度。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetPitch()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图俯仰角度。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetBounds()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#2\"\u003ELatLngBounds\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E返回当前地图的视野范围，该视野范围实际会大于等于地图的可视区域范围，尤其是当地图发生旋转和俯仰变化时，得到的是一个当前视野范围的最小外包矩形。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetScale()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图显示比例。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetOffset()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EObject\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图与容器的偏移量Object的格式为 {x:Number, y:Number}，x方向向右偏移为正值，y方向向下偏移为正值。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetCursorStyle()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图鼠标样式\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetDraggable()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图是否支持拖拽。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetScrollable()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图是否支持滚轮缩放。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetTouchZoomable()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图是否支持手势缩放。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetDoubleClickZoom()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图是否支持双击缩放。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetBoundary()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#2\"\u003ELatLngBounds\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图限制边界。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EaddControl(control:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocControl#1\"\u003EControl\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E添加控件到地图,传入控件对象。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EremoveControl(id: String)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E从地图容器移出控件,默认控件的id列表参考 \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocControl#3\"\u003EDEFAULT_CONTROL_ID\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetControl(id: String)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocControl#1\"\u003EControl\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E根据控件id获取对应的控件对象,默认控件的id列表参考 \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocControl#3\"\u003EDEFAULT_CONTROL_ID\u003C\u002Fa\u003E\u003C\u002Fins\u003E。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetViewMode()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取地图视图模式。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetBaseMap()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBaseMap I BaseMap[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取当前的底图类型。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetIndoorManager()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocIndoor#1\"\u003EIndoorManager\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取室内地图管理器。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edestroy()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E销毁地图。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EprojectToContainer(latLng: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#3\"\u003EPoint\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E经纬度坐标转换为容器像素坐标，容器像素坐标系以地图容器左上角点为原点。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EunprojectFromContainer(pixel: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#3\"\u003EPoint\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E容器像素坐标转换为经纬度坐标。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eon(eventName:String, listener:Function)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E添加listener到eventName事件的监听器数组中。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eoff(eventName:String, listener:Function)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E从eventName事件的监听器数组中移除指定的listener。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eonce(eventName:String, listener:Function)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E添加listener到eventName事件的监听器数组中，一次性监听，listener执行一次后自动移除监听器\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EmoveLayer(layerId: String, level: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#9\"\u003ELAYER_LEVEL\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E修改图层层级顺序，根据输入 LAYER_LEVEL 常量调整 layerId 对应图层的渲染层级 ，其中layerId可以通过图层getId方法获取。注： 设置ZIndex 可调整同一大类层级下的不同图层顺序，此方法则是调整目标图层的大类层级。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EstartAnimation(keyFrames:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#mapKeyFrame\"\u003E MapKeyFrame[]\u003C\u002Fa\u003E\u003C\u002Fins\u003E, opts: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#animationOptions\"\u003E AnimationOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E开始动画，通过\u003Ccode\u003EkeyFrames\u003C\u002Fcode\u003E定义关键帧 ，\u003Ca href=\"\u002FwebDemoCenter\u002FglAPI\u002FglCityView\u002FglAroundView\"\u003E查看示例\u003C\u002Fa\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EstopAnimation()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E停止动画，停止后无法通过\u003Ccode\u003EresumeAnimation\u003C\u002Fcode\u003E恢复\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EpauseAnimation()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E暂停动画\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EresumeAnimation()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E恢复动画\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EenableAreaHighlight(opts: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#highlightOptions\"\u003EhighlightOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E启用地图区域高亮功能， \u003Ca href=\"\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FglRegionHighlight\"\u003E查看示例\u003C\u002Fa\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EdisableAreaHighlight()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E禁用地图区域高亮功能\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EenableAreaClip(opts: \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#ClipOptions\"\u003EClipOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E启用地图区域掩膜功能\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EdisableAreaClip()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E停用地图区域掩膜功能\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EgetOverseaMapStyle()\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString，取值’auto’ | ‘day’ | ‘night’\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E获取当前设置的海外图样式模式(key需要有海外图权限)\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EsetOverseaMapStyle(mode: String)\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Ethis\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设置海外图白天\u002F夜晚样式模式，mode取值’auto’ | ‘day’ | ‘night’  (key需要有海外图权限)\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003Cstrong\u003E事件：\u003C\u002Fstrong\u003E\u003C\u002Fbr\u003E\n    监听事件通过on、off方法绑定与解绑。 \u003Ca href=\"\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FmapPosition\"\u003E查看示例\u003C\u002Fa\u003E\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E事件名\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E参数\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eidle\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图进入空闲状态时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etilesloaded\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E当地图容器中可见的瓦片加载完后会触发此事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eclick\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E鼠标左键单击地图时触发，移动与桌面web都触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Erightclick\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E鼠标右键单击地图时触发，只在桌面浏览器触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edblclick\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E鼠标左键双击地图时触发，移动与桌面web都触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Emousedown\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E鼠标在地图区域中按下时触发，只在桌面浏览器中触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Emouseup\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E鼠标在地图区域中按下又弹起时触发，只在桌面浏览器中触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Emousemove\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E鼠标在地图上移动时触发，只在桌面浏览器中触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etouchstart\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E在地图区域触摸开始时触发，只在移动浏览器中触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etouchmove\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E在地图区域触摸移动时触发，只在移动浏览器中触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etouchend\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eevt:\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglMapEvent#1\"\u003EMapEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E在地图区域触摸结束时触发，只在移动浏览器中触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edragstart\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图开始发生拖拽交互时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edrag\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图发生拖拽交互时触发，拖拽交互可能产生pan，rotate, picth事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edragend\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图拖拽交互结束时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epanstart\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图开始平移时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epan\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图移动时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epanend\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图平移结束时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Erotatestart\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图开始旋转时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Erotate\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图旋转时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Erotateend\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图旋转结束时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epitchstart\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图开始发生俯仰角变化时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epitch\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图俯仰角变化时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epitchend\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图俯仰角变化结束时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ezoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图缩放时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eresize\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图容器大小发生变化时触发。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ecenter_changed\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E当地图中心点变化时会触发此事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ebounds_changed\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E当可视区域范围更改时会触发此事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Escale_changed\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图显示比例变化时触发此事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Econtrol_added\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E给map添加控件的时候触发此事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Econtrol_removed\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E从map移出控件的时候触发此事件。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eanimation_playing\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#animationEvent\"\u003EAnimationEvent\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E动画进行中\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eanimation_looped\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E动画进入下一循环，返回循环序号\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eanimation_ended\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E动画结束\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eanimation_stopped\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enone\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E动画停止\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Econtext_lost\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图渲染上下文丢失时触发此事件；地图渲染依赖浏览器硬件加速(GPU)，浏览器对硬件加速的使用存在限制，当整个浏览器使用硬件加速的元素过多时，未防止整个GPU崩溃导致设备黑屏，浏览器会自动会将之前元素使用的硬件资源回收，导致该元素无法继续渲染（浏览器丢车保帅的策略）；当触发此事件时，需要检查业务代码是否使用了过多的硬件加速资源（如创建太多**\u003Ccode\u003EWebGLRenderingContext\u003C\u002Fcode\u003E** 、 \u003Cstrong\u003E\u003Ccode\u003EWebGL2RenderingContext\u003C\u002Fcode\u003E\u003C\u002Fstrong\u003E  、 \u003Cstrong\u003E\u003Ccode\u003EGPUCanvasContext\u003C\u002Fcode\u003E\u003C\u002Fstrong\u003E ）\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edestroyed\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图被完全销毁时触发此事件\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003Cstrong\u003E示例1：\u003C\u002Fstrong\u003E\u003C\u002Fbr\u003E\n    本示例中，介绍如何在div容器中创建地图\u003C\u002Fp\u003E\n\u003Cpre\u003E\u003Ccode class=\"language-html\"\u003E\u003Cspan class=\"hljs-meta\"\u003E&lt;!DOCTYPE \u003Cspan class=\"hljs-meta-keyword\"\u003Ehtml\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ehtml\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ehead\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Emeta\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Ehttp-equiv\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"Content-Type\"\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Econtent\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"text\u002Fhtml; charset=utf-8\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Etitle\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E简单地图\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Etitle\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Emeta\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Ename\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"viewport\"\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Econtent\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no\"\u003C\u002Fspan\u003E \u002F&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Escript\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Echarset\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"utf-8\"\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Esrc\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"https:\u002F\u002Fmap.qq.com\u002Fapi\u002Fgljs?v=1.exp&amp;key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Escript\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Estyle\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Etype\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"text\u002Fcss\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"css\"\u003E\n        \u003Cspan class=\"hljs-selector-tag\"\u003Ehtml\u003C\u002Fspan\u003E,\n        \u003Cspan class=\"hljs-selector-tag\"\u003Ebody\u003C\u002Fspan\u003E {\n            \u003Cspan class=\"hljs-attribute\"\u003Eheight\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E100%\u003C\u002Fspan\u003E;\n            \u003Cspan class=\"hljs-attribute\"\u003Emargin\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E0px\u003C\u002Fspan\u003E;\n            \u003Cspan class=\"hljs-attribute\"\u003Epadding\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E0px\u003C\u002Fspan\u003E\n        }\n        \u003Cspan class=\"hljs-selector-id\"\u003E#container\u003C\u002Fspan\u003E {\n            \u003Cspan class=\"hljs-attribute\"\u003Ewidth\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E100%\u003C\u002Fspan\u003E;\n            \u003Cspan class=\"hljs-attribute\"\u003Eheight\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E100%\u003C\u002Fspan\u003E\n        }\n    \u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Estyle\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ehead\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n \n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ebody\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Eonload\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"initMap()\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ediv\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Eid\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"container\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ediv\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Escript\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Etype\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"text\u002Fjavascript\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"javascript\"\u003E\n    \u003Cspan class=\"hljs-function\"\u003E\u003Cspan class=\"hljs-keyword\"\u003Efunction\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-title\"\u003EinitMap\u003C\u002Fspan\u003E(\u003Cspan class=\"hljs-params\"\u003E\u003C\u002Fspan\u003E) \u003C\u002Fspan\u003E{\n        \u003Cspan class=\"hljs-keyword\"\u003Evar\u003C\u002Fspan\u003E container = \u003Cspan class=\"hljs-built_in\"\u003Edocument\u003C\u002Fspan\u003E.getElementById(\u003Cspan class=\"hljs-string\"\u003E\"container\"\u003C\u002Fspan\u003E);\n        \u003Cspan class=\"hljs-keyword\"\u003Evar\u003C\u002Fspan\u003E center = \u003Cspan class=\"hljs-keyword\"\u003Enew\u003C\u002Fspan\u003E TMap.LatLng(\u003Cspan class=\"hljs-number\"\u003E39.984104\u003C\u002Fspan\u003E, \u003Cspan class=\"hljs-number\"\u003E116.307503\u003C\u002Fspan\u003E);\n        \u003Cspan class=\"hljs-comment\"\u003E\u002F\u002F初始化地图\u003C\u002Fspan\u003E\n        \u003Cspan class=\"hljs-keyword\"\u003Evar\u003C\u002Fspan\u003E map = \u003Cspan class=\"hljs-keyword\"\u003Enew\u003C\u002Fspan\u003E TMap.Map(container, {\n            \u003Cspan class=\"hljs-attr\"\u003Erotation\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E20\u003C\u002Fspan\u003E,\u003Cspan class=\"hljs-comment\"\u003E\u002F\u002F设置地图旋转角度\u003C\u002Fspan\u003E\n            \u003Cspan class=\"hljs-attr\"\u003Epitch\u003C\u002Fspan\u003E:\u003Cspan class=\"hljs-number\"\u003E30\u003C\u002Fspan\u003E, \u003Cspan class=\"hljs-comment\"\u003E\u002F\u002F设置俯仰角度（0~45）\u003C\u002Fspan\u003E\n            \u003Cspan class=\"hljs-attr\"\u003Ezoom\u003C\u002Fspan\u003E:\u003Cspan class=\"hljs-number\"\u003E12\u003C\u002Fspan\u003E,\u003Cspan class=\"hljs-comment\"\u003E\u002F\u002F设置地图缩放级别\u003C\u002Fspan\u003E\n            \u003Cspan class=\"hljs-attr\"\u003Ecenter\u003C\u002Fspan\u003E: center\u003Cspan class=\"hljs-comment\"\u003E\u002F\u002F设置地图中心点坐标\u003C\u002Fspan\u003E\n        });\n    }\n    \u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Escript\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ebody\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ehtml\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003C\u002Fcode\u003E\u003C\u002Fpre\u003E\n\u003Cp\u003E\u003Cins\u003E\u003Ca href=\"https:\u002F\u002Flbs.qq.com\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FcreateMap\" target=\"_blank\"\u003E新窗口打开\u003C\u002Fa\u003E\u003C\u002Fins\u003E    \u003Cins\u003E\u003Ca href=\"https:\u002F\u002Flbs.qq.com\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FcreateMap\" target=\"_blank\"\u003E在线试一试\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Fp\u003E\n\u003Cp\u003E\u003Cstrong\u003E示例2：\u003C\u002Fstrong\u003E\u003C\u002Fbr\u003E\n    本示例中，介绍如何异步加载api展现地图\u003C\u002Fp\u003E\n\u003Cpre\u003E\u003Ccode class=\"language-html\"\u003E\u003Cspan class=\"hljs-meta\"\u003E&lt;!DOCTYPE \u003Cspan class=\"hljs-meta-keyword\"\u003Ehtml\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ehtml\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ehead\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Emeta\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Ehttp-equiv\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"Content-Type\"\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Econtent\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"text\u002Fhtml; charset=utf-8\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Etitle\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E异步加载地图\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Etitle\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Emeta\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Ename\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"viewport\"\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Econtent\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no\"\u003C\u002Fspan\u003E \u002F&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Estyle\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Etype\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"text\u002Fcss\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"css\"\u003E\n        \u003Cspan class=\"hljs-selector-tag\"\u003Ehtml\u003C\u002Fspan\u003E,\n        \u003Cspan class=\"hljs-selector-tag\"\u003Ebody\u003C\u002Fspan\u003E {\n            \u003Cspan class=\"hljs-attribute\"\u003Eheight\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E100%\u003C\u002Fspan\u003E;\n            \u003Cspan class=\"hljs-attribute\"\u003Emargin\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E0px\u003C\u002Fspan\u003E;\n            \u003Cspan class=\"hljs-attribute\"\u003Epadding\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E0px\u003C\u002Fspan\u003E\n        }\n        \u003Cspan class=\"hljs-selector-id\"\u003E#container\u003C\u002Fspan\u003E {\n            \u003Cspan class=\"hljs-attribute\"\u003Ewidth\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E100%\u003C\u002Fspan\u003E;\n            \u003Cspan class=\"hljs-attribute\"\u003Eheight\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-number\"\u003E100%\u003C\u002Fspan\u003E\n        }\n    \u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Estyle\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ehead\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n \n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ebody\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Ediv\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-attr\"\u003Eid\u003C\u002Fspan\u003E=\u003Cspan class=\"hljs-string\"\u003E\"container\"\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ediv\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n    \u003Cspan class=\"hljs-tag\"\u003E&lt;\u003Cspan class=\"hljs-name\"\u003Escript\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\u003Cspan class=\"javascript\"\u003E\n    \u003Cspan class=\"hljs-function\"\u003E\u003Cspan class=\"hljs-keyword\"\u003Efunction\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-title\"\u003EinitMap\u003C\u002Fspan\u003E(\u003Cspan class=\"hljs-params\"\u003E\u003C\u002Fspan\u003E) \u003C\u002Fspan\u003E{\n        \u003Cspan class=\"hljs-keyword\"\u003Evar\u003C\u002Fspan\u003E map = \u003Cspan class=\"hljs-keyword\"\u003Enew\u003C\u002Fspan\u003E TMap.Map(\u003Cspan class=\"hljs-string\"\u003E\"container\"\u003C\u002Fspan\u003E, {\n            \u003Cspan class=\"hljs-attr\"\u003Epitch\u003C\u002Fspan\u003E:\u003Cspan class=\"hljs-number\"\u003E45\u003C\u002Fspan\u003E,\n            \u003Cspan class=\"hljs-attr\"\u003Ezoom\u003C\u002Fspan\u003E:\u003Cspan class=\"hljs-number\"\u003E12\u003C\u002Fspan\u003E,\n            \u003Cspan class=\"hljs-attr\"\u003Ecenter\u003C\u002Fspan\u003E: \u003Cspan class=\"hljs-keyword\"\u003Enew\u003C\u002Fspan\u003E TMap.LatLng(\u003Cspan class=\"hljs-number\"\u003E39.984104\u003C\u002Fspan\u003E, \u003Cspan class=\"hljs-number\"\u003E116.307503\u003C\u002Fspan\u003E)\n        });\n    }\n    \u003Cspan class=\"hljs-function\"\u003E\u003Cspan class=\"hljs-keyword\"\u003Efunction\u003C\u002Fspan\u003E \u003Cspan class=\"hljs-title\"\u003EloadScript\u003C\u002Fspan\u003E(\u003Cspan class=\"hljs-params\"\u003E\u003C\u002Fspan\u003E) \u003C\u002Fspan\u003E{\n        \u003Cspan class=\"hljs-comment\"\u003E\u002F\u002F创建script标签，并设置src属性添加到body中\u003C\u002Fspan\u003E\n        \u003Cspan class=\"hljs-keyword\"\u003Evar\u003C\u002Fspan\u003E script = \u003Cspan class=\"hljs-built_in\"\u003Edocument\u003C\u002Fspan\u003E.createElement(\u003Cspan class=\"hljs-string\"\u003E\"script\"\u003C\u002Fspan\u003E);\n        script.type = \u003Cspan class=\"hljs-string\"\u003E\"text\u002Fjavascript\"\u003C\u002Fspan\u003E;\n        script.src = \u003Cspan class=\"hljs-string\"\u003E\"https:\u002F\u002Fmap.qq.com\u002Fapi\u002Fgljs?v=1.exp&amp;key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77&amp;callback=initMap\"\u003C\u002Fspan\u003E;\n        \u003Cspan class=\"hljs-built_in\"\u003Edocument\u003C\u002Fspan\u003E.body.appendChild(script);\n    }\n    \u003Cspan class=\"hljs-built_in\"\u003Ewindow\u003C\u002Fspan\u003E.onload = loadScript;\n    \u003C\u002Fspan\u003E\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Escript\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ebody\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003Cspan class=\"hljs-tag\"\u003E&lt;\u002F\u003Cspan class=\"hljs-name\"\u003Ehtml\u003C\u002Fspan\u003E&gt;\u003C\u002Fspan\u003E\n\u003C\u002Fcode\u003E\u003C\u002Fpre\u003E\n\u003Cp\u003E\u003Cins\u003E\u003Ca href=\"https:\u002F\u002Flbs.qq.com\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FmapAsync\" target=\"_blank\"\u003E新窗口打开\u003C\u002Fa\u003E\u003C\u002Fins\u003E    \u003Cins\u003E\u003Ca href=\"https:\u002F\u002Flbs.qq.com\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FmapAsync\" target=\"_blank\"\u003E在线试一试\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Fp\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"2\"\u003EMapOptions \u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    地图配置参数，通过这个参数来控制初始化地图的中心点、缩放级别、俯仰角度等。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E属性名称                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ecenter\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图中心点经纬度。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ezoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图缩放级别，取值范围受 minZoom\u002FmaxZoom 限制（默认 3～20，支持小数）。若需放大到 22 级，需同时设置 maxZoom: 22。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EminZoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图最小缩放级别，默认为3。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EmaxZoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图最大缩放级别，默认为20，最大可设置为 22。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Erotation\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图在水平面上的旋转角度，顺时针方向为正，默认为0。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epitch\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图俯仰角度，取值范围为0~80，默认为0。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Escale\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图显示比例，默认为1。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eoffset\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EObject\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图中心与容器的偏移量，Object的格式为 {x:Number, y:Number}（右方下方为正，单位为像素）；\u003Cstrong\u003E中心点偏移功能不支持与MVTLayer共同使用\u003C\u002Fstrong\u003E。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ecursor\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图鼠标样式，需要符合css cursor属性规范，默认为’default’\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Edraggable\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否支持拖拽移动地图，默认为true。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Escrollable\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否支持鼠标滚轮缩放地图，默认为true。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EtouchZoomable\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否允许手势捏合缩放；默认为true。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epitchable\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否允许设置俯仰角度；默认为true。在2D视图下，此属性无效。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Erotatable\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否允许设置旋转角度；默认为true。在2D视图下，此属性无效。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EdoubleClickZoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否支持双击缩放地图，默认为true。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EmapZoomType\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#8\"\u003EMAP_ZOOM_TYPE\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图缩放焦点控制。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eboundary\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#2\"\u003ELatLngBounds\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图边界，设置后拖拽、缩放等操作无法将地图移动至边界外，默认为null。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EmapStyleId\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图样式ID，两类取值：① 内置主题 DEFAULT（默认浅色）、DARK（深色）、LIGHT（极简浅色）、GAME（游戏风），与key无关、无需控制台配置，直接生效；② 自定义样式”style[编号]”，需先在控制台创建并绑定到该key，未绑定时不报错、会静默回落为默认样式，详见 \u003Cins\u003E\u003Ca href=\"\u002Fdev\u002Fconsole\u002Fcustom\u002FmapStyle\"\u003E个性化地图配置页面\u003C\u002Fa\u003E\u003C\u002Fins\u003E。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EbaseMap\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBaseMap I BaseMap[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图底图，BaseMap目前只支持矢量底图 （\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#5\"\u003EVectorBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E） 、卫星底图 （\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#6\"\u003ESatelliteBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E） 、路况底图 （\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#7\"\u003ETrafficBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E） ，可以使用数组形式实现多种底图叠加。默认为 \u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#5\"\u003EVectorBaseMap\u003C\u002Fa\u003E\u003C\u002Fins\u003E ，如果传入null地图不显示任何地物。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EviewMode\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图视图模式，支持2D和3D，默认为3D。2D模式下不可对地图进行拖拽旋转，pitch和rotation始终保持为0。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EshowControl\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否显示地图上的控件，默认true。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ErenderOptions\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#10\"\u003EMapRenderOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地图渲染配置参数\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eclip\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#ClipOptions\"\u003EClipOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Eclip区域掩膜配置参数\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"10\"\u003EMapRenderOptions\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E  地图渲染配置参数属性\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E名称\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cbr\u003EpreserveDrawingBuffer                        \u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cbr\u003EBoolean                          \u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E保留地图的渲染缓冲，在一些结合开源库需要导出图片的场景下（如 dom-to-image html2canvas），需要设置这个参数为true；默认为false，\u003Ca href=\"\u002FwebDemoCenter\u002FglAPI\u002FglMap\u002FglMapOutput\"\u003E查看示例\u003C\u002Fa\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EenableBloom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否启用泛光效果（请确认浏览器支持WebGL2）\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EfogOptions\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#fogOptions\"\u003EfogOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E边际雾化设置\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EskyOptions\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#SkyOptions\"\u003ESkyOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E天空背景设置\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"SkyOptions\"\u003ESkyOptions 对象规范\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E  天空背景设置，可控制天空颜色、纹理和动态效果。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E名称\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ecolor\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E天空颜色，若使用纯色天空背景，可通过此参数设置天空颜色，支持\u003Ccode\u003E#RRGGBB\u003C\u002Fcode\u003E、\u003Ccode\u003Ergb()\u003C\u002Fcode\u003E、\u003Ccode\u003Ergba()\u003C\u002Fcode\u003E格式\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Esrc\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E天空纹理，若使用图片作为天空背景，可通过此参数设置天空纹理，可传入图片url或者base64编码。纹理图将头尾相接形成360度环形，跟随地图旋转。\u003C\u002Fbr\u003E 图片支持png、jpeg、jpg格式。 \u003C\u002Fbr\u003E建议图片分辨率 4096 * 700，如果天空出现黑色背景请降低图片分辨率直至图片显示。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ewidth\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E纹理宽度，不大于图片真实宽度\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eheight\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E纹理高度，不大于图片真实高度\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ehorizontal\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#IMAGE_DISPLAY\"\u003EIMAGE_DISPLAY\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E纹理水平方向呈现方式，默认为\u003Ccode\u003EIMAGE_DISPLAY.SCALE\u003C\u002Fcode\u003E，拉伸铺满\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Evertical\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#IMAGE_DISPLAY\"\u003EIMAGE_DISPLAY\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E纹理纵向呈现方式，默认为\u003Ccode\u003EIMAGE_DISPLAY.ORIGIN\u003C\u002Fcode\u003E，保持原图片高度\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ebrightness\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E天空亮度，默认为\u003Ccode\u003E1\u003C\u002Fcode\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eanimated\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EBoolean\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E是否开启云雾动画效果，默认为\u003Ccode\u003Efalse\u003C\u002Fcode\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"fogOptions\"\u003EFogOptions 对象规范\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E雾化参数。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E名称\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Ecolor\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E雾气颜色，支持#RRGGBB和rgb()格式，若不设置则使用矢量地图地面颜色\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"3\"\u003EFitBoundsOptions\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    地图自适应地理范围配置参数，可控制边距以及限制缩放等级。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E属性名称                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epadding\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber I Object\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E设定的地理范围与可视窗口之间的距离，可以通过{top:Number, bottom:Number, left:Number, right:Number}的格式明确各方向的边距，或仅传入一个数字统一各方向的边距，不可为负数。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EminZoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E调整视野时的最小缩放等级，默认值且最小值为地图的最小缩放等级。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EmaxZoom\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E调整视野时的最大缩放等级，默认值且最大值为地图的最大缩放等级。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eease\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FdocIndexMap#4\"\u003EEaseOptions\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E缓动配置，可设置地图视野变化过程的动画效果。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"animationOptions\"\u003EAnimationOptions 对象规范\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E动画参数。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth\u003E名称\u003C\u002Fth\u003E\n\u003Cth\u003E类型\u003C\u002Fth\u003E\n\u003Cth\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Eduration\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E动画周期时长，单位为ms，默认为1000\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Eloop\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E动画周期循环次数，若为\u003Ccode\u003EInfinity\u003C\u002Fcode\u003E则无限循环，默认为1\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"animationEvent\"\u003EAnimationEvent 对象规范\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E动画事件回调参数规范。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth\u003E名称\u003C\u002Fth\u003E\n\u003Cth\u003E类型\u003C\u002Fth\u003E\n\u003Cth\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Epercentage\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E动画进行百分比\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Eframe\u003C\u002Ftd\u003E\n\u003Ctd\u003EObject\u003C\u002Ftd\u003E\n\u003Ctd\u003E当前帧状态\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"mapKeyFrame\"\u003EMapKeyFrame 对象规范\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E地图动画关键帧对象。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth\u003E名称\u003C\u002Fth\u003E\n\u003Cth\u003E类型\u003C\u002Fth\u003E\n\u003Cth\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Epercentage\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E动画过程中该关键帧的百分比，取值范围为0~1\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Ecenter\u003C\u002Ftd\u003E\n\u003Ctd\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd\u003E地图中心点经纬度\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Ezoom\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E地图缩放级别\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Erotation\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E地图在水平面上的旋转角度\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Epitch\u003C\u002Ftd\u003E\n\u003Ctd\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd\u003E地图俯仰角度，取值范围为0~80\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"highlightOptions\"\u003EHighlightOptions 对象规范\u003C\u002Fh2\u003E\n\u003Cp\u003E地图高亮区域设置。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth\u003E名称\u003C\u002Fth\u003E\n\u003Cth\u003E类型\u003C\u002Fth\u003E\n\u003Cth\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd\u003Epaths\u003C\u002Ftd\u003E\n\u003Ctd\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng[]\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd\u003E高亮区域轮廓坐标点串\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003EhighlightColor\u003C\u002Ftd\u003E\n\u003Ctd\u003EString\u003C\u002Ftd\u003E\n\u003Ctd\u003E高亮色，区域内地图元素将与该色进行混合，支持\u003Ccode\u003Ergb()\u003C\u002Fcode\u003E，\u003Ccode\u003Ergba()\u003C\u002Fcode\u003E，\u003Ccode\u003E#RRGGBB\u003C\u002Fcode\u003E等形式，默认为\u003Ccode\u003Ergba(0, 0, 0, 0)\u003C\u002Fcode\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003EshadeColor\u003C\u002Ftd\u003E\n\u003Ctd\u003EString\u003C\u002Ftd\u003E\n\u003Ctd\u003E阴影色，区域外地图元素将与该色进行混合，支持\u003Ccode\u003Ergb()\u003C\u002Fcode\u003E，\u003Ccode\u003Ergba()\u003C\u002Fcode\u003E，\u003Ccode\u003E#RRGGBB\u003C\u002Fcode\u003E等形式，默认为\u003Ccode\u003Ergba(0, 0, 0, 0.4)\u003C\u002Fcode\u003E\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"ClipOptions\"\u003EClipOptions 对象规范\u003C\u002Fh2\u003E\n\u003Cp\u003E地图掩膜区域设置。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E名称\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Epaths\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Cins\u003E\u003Ca href=\"\u002FwebApi\u002FjavascriptGL\u002FglDoc\u002FglDocClass#1\"\u003ELatLng[]\u003C\u002Fa\u003E\u003C\u002Fins\u003E\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E掩膜区域轮廓坐标点串\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"4\"\u003EEaseOptions\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    地图缓动变化配置参数，可控制动画时长等。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E属性名称                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eduration\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E缓动动画时长，单位为ms，默认为500。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"5\"\u003EVectorBaseMap\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    VectorBaseMap 对象规范\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E属性名称                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etype\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E必须为vector。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Efeatures\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E矢量底图要素类型，通过控制features可以控制矢量底图中不同类型要素的显示与否，目前支持道路及底面（base）、建筑物（building3d）、建筑物平面(building2d)、poi文字（point）、道路文字（label）、道路箭头（arrow）；若features为非数组则默认为全部显示，若features为空数组不显示任何地物。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EbuildingRange\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E\u003Ccode\u003E[min, max]\u003C\u002Fcode\u003E, 用于设置建筑物显示层级区间。\u003Cstrong\u003Emin默认值为16.5\u003C\u002Fstrong\u003E, 最小值不低于14.5， 低于14.5则按照min=14.5 进行建筑渲染。\u003Cstrong\u003Emax 默认值为20\u003C\u002Fstrong\u003E，若地图实例启用了\u003Ccode\u003EenableExtendZoom\u003C\u002Fcode\u003E则默认值为25。buildingRange仅当features中包含building2d或者building3d时生效。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"6\"\u003ESatelliteBaseMap\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    SatelliteBaseMap 对象规范\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E属性名称                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etype\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E必须为satellite。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Efeatures\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E卫星图要素类型，目前支持卫星影像图（base）、路网图（road）；若features为非数组则默认为全部显示，若features为空数组不显示任何地物。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"7\"\u003ETrafficBaseMap\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    TrafficBaseMap 对象规范\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E属性名称                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E类型                            \u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Etype\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E须为traffic。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Efeatures\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E路况图要素类型，目前支持路况线网（base）、流动粒子（flow），默认为只显示路况线网图。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Efilter\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E指定特定类型的道路才显示路况，对线网和粒子图同时生效，可选值高速&quot;highway&quot;，快速路 “motorway” ，国道&quot;national&quot;，省道&quot;provincial&quot;，县道&quot;county&quot;，乡道&quot;country&quot;，其他道路&quot;other&quot;。默认不传或者传入非数组对象都显示，空数组都所有道路路况都不显示。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003Eopacity\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E路况线网图的透明度，默认为1。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EbaseColor\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E路况线网图颜色组合，长度为4的数组，0-3位分别对应流畅、缓行、拥堵、极度拥堵，颜色支持\u003Ccode\u003Ergb()\u003C\u002Fcode\u003E，\u003Ccode\u003Ergba()\u003C\u002Fcode\u003E，\u003Ccode\u003E#RRGGBB\u003C\u002Fcode\u003E等形式\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EbaseWidth\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003Enumber\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E路况线网图的宽度，必须是正整数\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EflowColor\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EString[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E路况流动粒子颜色组合，长度为4的数组，0-3位分别对应流畅、缓行、拥堵、极度拥堵，颜色支持\u003Ccode\u003Ergb()\u003C\u002Fcode\u003E，\u003Ccode\u003Ergba()\u003C\u002Fcode\u003E，\u003Ccode\u003E#RRGGBB\u003C\u002Fcode\u003E等形式。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EflowSpeed\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003ENumber[]\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E路况流动粒子速度组合，长度为4的数组，0-3位分别对应流畅、缓行、拥堵、极度拥堵，单位为pixel\u002Fs，默认为\u003Ccode\u003E[80, 30, 10, 5]\u003C\u002Fcode\u003E 。\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"8\"\u003ETMap.constants.MAP_ZOOM_TYPE 常量说明\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    地图缩放焦点常量。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E常量\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EMAP_ZOOM_TYPE.DEFAULT\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E默认缩放，双指中心位置（移动端），鼠标的光标位置（PC端）\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003EMAP_ZOOM_TYPE.CENTER\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E根据地图中心点缩放（移动端和PC端）\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003Cbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"9\"\u003ETMap.constants.LAYER_LEVEL 常量说明\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Cp\u003E    图层渲染层级常量。\u003C\u002Fp\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth style=\"text-align:left\"\u003E常量\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E说明\u003C\u002Fth\u003E\n\u003Cth style=\"text-align:left\"\u003E包含的图层类型\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.UNDERGROUND\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E地下层，底图下方，默认无图层在此层级\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E无\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.BASE\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E基础底图层，底图平面元素所在层级\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E矢量底图（卫星图、路况图）\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.GROUND\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E贴地层，用户创建的平面图层所在层级\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EImageTileLayer，ImageGroundLayer、CanvasGroundLayer\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.BUILDING\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E建筑层\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E矢量底图2D、3D建筑，个性化图层\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.OVERLAY_AA\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E需抗锯齿的覆盖物层\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E包括矢量图形中的线、面、体、模型以及通过可视化API创建图层\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.TEXT\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E文字层\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E矢量底图（POI文字、道路文字）\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd style=\"text-align:left\"\u003ELAYER_LEVEL.OVERLAY_NAA\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003E不需抗锯齿的覆盖物层\u003C\u002Ftd\u003E\n\u003Ctd style=\"text-align:left\"\u003EMultiMarker、MultiLabel\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n\u003Cp\u003E\u003C\u002Fbr\u003E\u003C\u002Fbr\u003E\u003C\u002Fp\u003E\n\u003Ch2 id=\"IMAGE_DISPLAY\"\u003ETMap.constants.IMAGE_DISPLAY 常量说明\u003C\u002Fh2\u003E\n\u003Chr\u003E\n\u003Ctable\u003E\n\u003Cthead\u003E\n\u003Ctr\u003E\n\u003Cth\u003E常量\u003C\u002Fth\u003E\n\u003Cth\u003E说明\u003C\u002Fth\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Fthead\u003E\n\u003Ctbody\u003E\n\u003Ctr\u003E\n\u003Ctd\u003EIMAGE_DISPLAY.ORIGIN\u003C\u002Ftd\u003E\n\u003Ctd\u003E保持图片原状态，不改变图片大小\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003EIMAGE_DISPLAY.SCALE\u003C\u002Ftd\u003E\n\u003Ctd\u003E拉伸图片以适应显示区域\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003Ctr\u003E\n\u003Ctd\u003EIMAGE_DISPLAY.REPEAT\u003C\u002Ftd\u003E\n\u003Ctd\u003E重复图片以铺满显示区域\u003C\u002Ftd\u003E\n\u003C\u002Ftr\u003E\n\u003C\u002Ftbody\u003E\n\u003C\u002Ftable\u003E\n",orderUrl:"\u002Fdev\u002Fconsole\u002Fticket\u002Fcreate?name=JavaScriptAPI GL",isAnchor:a,navInit:"\n        window.TLBSHeader.init({\n          container: document.getElementById('lbs-header'),\n          theme: 'light',\n          position: 'sticky',\n          zIndex: 9999,\n          activeMenu: 3,\n          background: true\n        });\n        window.TLBSFooter.init({\n          container: document.getElementById('lbs-footer'),\n          theme: 'light',\n        });\n      ",script:[{name:"header",src:"https:\u002F\u002Fmapapi.qq.com\u002Fweb\u002FlbsComponents\u002Fv\u002Flbs-header.js?v=4"},{name:"footer",src:"https:\u002F\u002Fmapapi.qq.com\u002Fweb\u002FlbsComponents\u002Fv\u002Flbs-footer.js"},{name:"statistic",src:"https:\u002F\u002Fmapapi.qq.com\u002Fweb\u002FlbsComponents\u002Fv\u002Flbs-statistic.js"}],showFeedback:bT,sidebarOpenedDepth:d,userAgent:"python-requests\u002F2.33.1"}],error:b,state:{doc:{keyword:c}},serverRendered:bT}}(1,null,"",0,"v_wyowywang",2,3,"0000-00-00 00:00:00","egbertshen","010c0601","010c0602","tannerdu","yihaolan","JavaScript API \u003Cstrong style","2024-10-28 16:03:16","2024-10-24 14:40:40","010c06","2024-10-24 14:40:39","cycasli","2024-10-28 16:03:17",6,"概述",9,5,"控件","v_vyezhang","示例","点聚合",7,4,"v_vjinluo","010c060101","2024-08-13 17:11:07","JavaScript API \u003Cstrong style=\"color:#3A8DF3\"\u003EGL\u003C\u002Fstrong\u003E","2025-04-24 15:28:43","010c060102","基础入门","2025-04-23 15:27:30","010c06011a","地图组件库","2025-02-20 17:42:36","010c060103","2026-12-07 16:12:41","010c060104","点标记&文本标记","2025-02-20 17:47:32","010c06010a","010c06010b","轨迹回放&小车移动","2025-02-20 17:45:09","010c060105",17,"2026-12-07 16:18:18","010c060106","2026-12-07 16:08:59","010c060107","信息窗口","2025-02-20 19:07:13","010c06010c","自定义覆盖物","2025-04-23 09:42:19","010c060108","自定义栅格图层",8,"2025-02-20 19:11:08","010c060109","个性化地图","2025-04-18 10:02:14","010c060114","baronyou","2025-02-20 19:13:58","010c060116","2025-02-20 19:16:00","010c060117","2021-10-21 18:03:51","010c060118","地图视角附加库","010c060110","2025-04-23 09:35:31","010c060111","几何计算附加库","2021-01-19 11:27:26","010c060119","服务类库","2025-02-20 19:26:42","010c06010d","点\u002F线\u002F面(围栏)编辑绘制","2024-10-24 14:40:41",15,"2025-02-20 19:28:09","010c06010e","距离\u002F面积测量工具","2025-04-23 09:38:53","010c06011b","支持代理服务转发方式接入key","2025-02-05 15:48:06","010c060201","2025-01-23 15:43:47","010c060202","2026-12-07 15:18:54","010c06020a","2026-12-07 16:17:01","010c06020b","2026-12-07 16:06:57","010c06020c","文本标记",22,"2025-10-16 15:24:48","010c06020d","DOM覆盖物","2025-01-15 16:25:33","010c06020e","信息窗体","2025-01-15 16:29:43","010c06020f","010c060203","2021-09-24 11:41:38","010c060204","2026-12-07 16:02:39","010c060205","事件","2020-11-17 10:16:14","010c060206","010c060207","2026-12-07 16:39:51","010c060208","2026-12-07 15:53:00","010c060209","附加库：几何计算库","2024-08-01 19:42:24","010c060212","附加库：服务类库","kopchen","010c060213","2021-11-04 10:16:54","010c060210","2026-12-07 16:33:48","010c060215","附加库：天气图层","2022-06-28 11:24:09","010c060211","010c060216","2026-12-07 16:23:08","010c0605","2022-03-02 16:47:34","010c0606","更新日志","2026-09-01 16:38:57","010c060a","2022-03-02 16:30:15","010c0607","2020-08-21 15:02:48","010c0608",true));</script><script src="https://mapapi.qq.com/web/lbs/lbsSite/v/873666a3a81a4bfde77c.js" defer></script><script src="https://mapapi.qq.com/web/lbs/lbsSite/v/39c32db4c734036a8742.js" defer></script><script src="https://mapapi.qq.com/web/lbs/lbsSite/v/39b9cd71ffd6faad9292.js" defer></script><script src="https://mapapi.qq.com/web/lbs/lbsSite/v/cd632ee81c443821c000.js" defer></script><script src="https://mapapi.qq.com/web/lbs/lbsSite/v/759411f1bea5923d8e0b.js" defer></script>
+  </body>
+</html>
