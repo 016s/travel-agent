@@ -188,11 +188,20 @@ def _weather(request: httpx.Request) -> dict:
     return realtime_body() if request.url.params.get("type") == "now" else weather_body()
 
 
-# 一张 1x1 的真 PNG:静态图接口成功时返回的是图片本身,不是 JSON
-PNG = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-    "0000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082"
-)
+def _png_1x1() -> bytes:
+    """一张 1x1 的 PNG(能被图片库真的解码,导出 PDF 时要读它):静态图接口成功时返回的是图片本身,不是 JSON。"""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)  # 1x1、8 位、RGB(没有透明通道,嵌进 PDF 时不会多出一层蒙版)
+    pixel = b"\x00" + bytes([30, 90, 210])  # 滤波方式 0 + 一个像素
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixel)) + chunk(b"IEND", b"")
+
+
+PNG = _png_1x1()
 
 
 def static_map(request: httpx.Request) -> httpx.Response:

@@ -7,15 +7,19 @@
   失败不缓存;任何失败都降级成「没有图 + 一句原因」,不抛异常,不影响行程本身。
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 
+from .itinerary import ItineraryDay
 from .maps import MapError, NoCoverageError, TencentMapProvider
 
 logger = logging.getLogger(__name__)
 
 STATIC_MAP_PATH = "/ws/staticmap/v2/"
 ATTRIBUTION = "地图数据:腾讯地图"
+# 导出 PDF 时,等地图的总时间上限(秒):超过的那几天不放图,整份 PDF 照常生成
+PDF_MAP_BUDGET = 20.0
 # 标记的编号只能是 0-9、A-Z:1-9 之后用 A-Z,一共 35 个。接口本身限制标记总数不超过 50
 MAX_MARKERS = 35
 MIN_POINTS = 1  # 一天只有一个地点也要标出它在哪;折线至少要 2 个点,所以单点只画标记
@@ -167,3 +171,40 @@ async def draw_route_map(provider: TencentMapProvider, city: str, places: list[s
     while len(cache) > CACHE_SIZE:
         cache.pop(next(iter(cache)))
     return result
+
+
+def day_places(day: ItineraryDay) -> list[str]:
+    """一天要画的地名,按面板上的顺序(ItineraryDay 已经严格按上午、下午、晚上排好):和前端发给
+    /api/map/route 的 places 同一个写法,所以同一天的图能共用缓存,PDF 里的编号也和面板、地图上的一致。"""
+    return [item.place.strip() for item in day.items]
+
+
+async def draw_itinerary_maps(
+    provider: TencentMapProvider, city: str, days: list[list[str]], budget: float | None = None
+) -> dict[int, RouteMap]:
+    """导出 PDF 用:给每天画路线图,返回 {第几天(从 0 起): 图},只含真的画出来了的。
+
+    - 一天一天地取,不并行:静态图个人 Key 每秒并发只有 5,TencentMapProvider 本身还在每个请求之间留间隔。
+    - 总共最多等 budget 秒(缺省 PDF_MAP_BUDGET):用完了,没取到的那几天就不放图。
+    - 没有一个地名的天不查任何东西;同一天内容没变用缓存(draw_route_map),不重复花额度。
+    - 不抛异常:任何一天出错都只是那天没有图。排版前先取好,排版过程中不发网络请求。"""
+    deadline = asyncio.get_running_loop().time() + (PDF_MAP_BUDGET if budget is None else budget)
+    maps: dict[int, RouteMap] = {}
+    for index, places in enumerate(days):
+        if not any(places):
+            continue
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            logger.warning("导出 PDF:等地图超过时间上限,第 %d 天起不放路线图", index + 1)
+            break
+        try:
+            drawn = await asyncio.wait_for(draw_route_map(provider, city, places), remaining)
+        except TimeoutError:
+            logger.warning("导出 PDF:等地图超过时间上限,第 %d 天起不放路线图", index + 1)
+            break
+        except Exception:  # noqa: BLE001 — 一天画不出来不能拖垮整份导出
+            logger.exception("导出 PDF:第 %d 天的路线图出错,这一天不放图", index + 1)
+            continue
+        if drawn.image is not None:
+            maps[index] = drawn
+    return maps

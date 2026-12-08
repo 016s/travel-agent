@@ -1,6 +1,6 @@
 """把行程草稿排成 PDF:封面、每天一页(从新的一页开始)、每天里按时段分组。
 
-纯函数:不调模型、不联网,只读传进来的行程。只导出行程本身,偏好笔记不在 Itinerary 里,
+纯函数:不调模型、不联网,只读传进来的行程(每天的路线图由调用方先取好再传进来,排版过程中不发请求)。只导出行程本身,偏好笔记不在 Itinerary 里,
 所以不会出现。文字的取舍和前端的 Markdown 导出(frontend/src/exportMarkdown.ts)保持一致:
 标「待更新」的条目写「未核对」,没有来源的现实信息写「未确认」,来源和日期带上。
 
@@ -8,12 +8,15 @@
 嵌进 PDF,不依赖用户电脑上有什么字体。子集之外的生僻字换成「?」,不会出现方块字。
 """
 
+import logging
+from collections.abc import Mapping
 from datetime import date
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
+from PIL import Image as PILImage
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -25,6 +28,7 @@ from reportlab.platypus import (
     BaseDocTemplate,
     Flowable,
     Frame,
+    Image,
     KeepTogether,
     NextPageTemplate,
     PageBreak,
@@ -34,6 +38,9 @@ from reportlab.platypus import (
 )
 
 from .itinerary import DayWeather, Fact, Itinerary, ItineraryDay, ItineraryItem, ItemLink, day_date, item_pairs, leg_state
+from .routemap import ATTRIBUTION, RouteMap
+
+logger = logging.getLogger(__name__)
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT = "VoyageSans"
@@ -50,6 +57,9 @@ MUTED = colors.HexColor("#6b7280")
 ACCENT = colors.HexColor("#0f6b66")
 WARN = colors.HexColor("#b45309")
 RULE = colors.HexColor("#d5d9de")
+
+MARGIN = 20 * mm
+PAGE_WIDTH = A4[0] - 2 * MARGIN  # 正文宽度,路线图按它缩放
 
 
 @lru_cache(maxsize=1)
@@ -92,6 +102,7 @@ def _styles() -> dict[str, ParagraphStyle]:
         "desc": style("desc", leftIndent=10),
         "line": style("line", fontSize=9.5, leading=15, leftIndent=10, textColor=MUTED),
         "tags": style("tags", fontSize=8.5, leading=13, leftIndent=10, textColor=MUTED),
+        "map_credit": style("map_credit", fontSize=8.5, leading=13, textColor=MUTED, spaceBefore=2, spaceAfter=8),
     }
 
 
@@ -161,39 +172,76 @@ def _travel_line(item: ItineraryItem, next_item: ItineraryItem | None) -> str | 
     return f"路程:到「{leg.to_place}」" + (f" · {detail}" if detail else "") + ("(手填)" if leg.user_edited else "")
 
 
-# --- 给后面的工单留的位置 -------------------------------------------------------------
-# 景点图片(#23、#25)放在条目下面,路线地图放在每天标题之后。现在返回空列表,版式不变;
-# 之后只要在这两个函数里返回对应的 Flowable,其余排版不用动。
+# --- 每天的路线图(#25) ---------------------------------------------------------------
+# 图由调用方先取好(routemap.draw_itinerary_maps),这里只排版。图按页面宽度缩放;宽度超过 MAX_IMAGE_PX
+# 的先缩小再嵌入:静态图实际是 1600 像素宽,铺满 170 毫米只要 1200 像素左右(约 180 dpi,打印也清楚),
+# 原图每张近 300 KB,缩小后一份 7 天的 PDF 不会因为路线图变得很大。
+MAX_IMAGE_PX = 1200
+JPEG_QUALITY = 85
 
 
-def _day_map_slot(day: ItineraryDay) -> list[Flowable]:
-    return []
+def fit_image(image: bytes) -> tuple[bytes, int, int] | None:
+    """返回 (可以嵌进 PDF 的图片, 宽, 高)。不超过 MAX_IMAGE_PX 的原样返回;太宽的缩小后重新编码成 JPEG。
+    图片读不出来返回 None:那一天就当没有图,整份 PDF 照常生成。"""
+    try:
+        with PILImage.open(BytesIO(image)) as opened:
+            opened.load()
+            width, height = opened.size
+            if width <= MAX_IMAGE_PX:
+                return image, width, height
+            size = (MAX_IMAGE_PX, max(1, round(height * MAX_IMAGE_PX / width)))
+            shrunk = opened.convert("RGB").resize(size, PILImage.Resampling.LANCZOS)
+    except Exception:  # noqa: BLE001 — Pillow 对坏图片会抛各种异常
+        logger.warning("导出 PDF:路线图读不出来,这一天不放图")
+        return None
+    out = BytesIO()
+    shrunk.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    return out.getvalue(), shrunk.width, shrunk.height
 
 
-def _item_image_slot(item: ItineraryItem) -> list[Flowable]:
-    return []
+def _day_map_slot(
+    route_map: RouteMap | None, items: int, st: dict[str, ParagraphStyle]
+) -> tuple[list[Flowable], list[str | None]]:
+    """每天标题和天气之后的路线图:图加一行来源。返回 (要排的内容, 每个条目的编号)。
+    没有图、图读不出来、图和条目对不上时,返回空内容和全是 None 的编号:不占位,条目也不编号
+    (编号只有图上真有标记时才有意义)。"""
+    nothing: tuple[list[Flowable], list[str | None]] = ([], [None] * items)
+    if route_map is None or route_map.image is None or len(route_map.labels) != items:
+        return nothing
+    fitted = fit_image(route_map.image)
+    if fitted is None:
+        return nothing
+    data, px_w, px_h = fitted
+    picture = Image(BytesIO(data), width=PAGE_WIDTH, height=PAGE_WIDTH * px_h / px_w)
+    return [picture, Paragraph(_text(ATTRIBUTION), st["map_credit"])], list(route_map.labels)
 
 
 # -------------------------------------------------------------------------------------
 
 
+def _hex(color) -> str:
+    return color.hexval().replace("0x", "#")
+
+
 def _item_flowables(
-    item: ItineraryItem, next_item: ItineraryItem | None, st: dict[str, ParagraphStyle]
+    item: ItineraryItem, next_item: ItineraryItem | None, st: dict[str, ParagraphStyle], number: str | None = None
 ) -> list[Flowable]:
-    out: list[Flowable] = [Paragraph(_text(item.place) if item.place else "未填写标题", st["place"])]
+    title = _text(item.place) if item.place else "未填写标题"
+    if number:  # 和路线图上的标记同一个编号;定位不到的条目没有编号
+        title = f'<font color="{_hex(ACCENT)}">{escape(number)}.</font> {title}'
+    out: list[Flowable] = [Paragraph(title, st["place"])]
     if item.description:
         out.append(Paragraph(_text(item.description), st["desc"]))
     travel = _travel_line(item, next_item)
     if travel:
         text = _text(travel)
         if travel.startswith(f"路程:{STALE_LABEL}"):
-            text = f'<font color="{WARN.hexval().replace("0x", "#")}">{text}</font>'
+            text = f'<font color="{_hex(WARN)}">{text}</font>'
         out.append(Paragraph(text, st["line"]))
     for fact in item.facts:
         out.append(Paragraph(_fact_text(fact), st["line"]))
     if item.links:
         out.append(Paragraph(_links_markup(item.links), st["line"]))
-    out.extend(_item_image_slot(item))
     tags = [USER_EDITED_LABEL if item.user_edited else SOURCE_LABEL[item.source]]
     if item.no_map_data and not item.user_edited:
         tags.append("无实时地图数据")
@@ -225,16 +273,23 @@ def _cover(it: Itinerary, st: dict[str, ParagraphStyle], exported_on: str) -> li
     return out
 
 
-def _day_flowables(it: Itinerary, day: ItineraryDay, st: dict[str, ParagraphStyle]) -> list[Flowable]:
+def _day_flowables(
+    it: Itinerary, day: ItineraryDay, st: dict[str, ParagraphStyle], route_map: RouteMap | None = None
+) -> list[Flowable]:
     when = day_date(it, day)
-    out: list[Flowable] = [Paragraph(f"第 {day.day} 天" + (f" · {_text(when)}" if when else ""), st["day"]), Rule(ACCENT, 1.2, 6)]
+    head: list[Flowable] = [
+        Paragraph(f"第 {day.day} 天" + (f" · {_text(when)}" if when else ""), st["day"]),
+        Rule(ACCENT, 1.2, 6),
+    ]
     if day.weather:
-        out.append(Paragraph(f"天气:{_weather_text(day.weather)}", st["weather"]))
-    out.extend(_day_map_slot(day))
+        head.append(Paragraph(f"天气:{_weather_text(day.weather)}", st["weather"]))
+    picture, numbers = _day_map_slot(route_map, len(day.items), st)
+    # 有图时标题、天气、图和来源放在一起:不让标题孤零零留在页底、图跑到下一页。没有图时版式和以前一样
+    out: list[Flowable] = [KeepTogether([*head, *picture])] if picture else head
     current: str | None = None
     # 条目已经严格按上午、下午、晚上排好(见 ItineraryDay),按时段分组
-    for item, next_item in item_pairs(day):
-        flows = _item_flowables(item, next_item, st)
+    for (item, next_item), number in zip(item_pairs(day), numbers):
+        flows = _item_flowables(item, next_item, st, number)
         if item.period != current:
             current = item.period
             # 时段标题和它下面的第一个条目放在一起,不让标题孤零零留在页底
@@ -246,20 +301,23 @@ def _day_flowables(it: Itinerary, day: ItineraryDay, st: dict[str, ParagraphStyl
     return out
 
 
-def build_story(it: Itinerary, exported_on: str) -> list[Flowable]:
-    """整份 PDF 的内容(封面 + 每天一页)。单独拿出来,测试可以直接检查每段文字。"""
+def build_story(it: Itinerary, exported_on: str, route_maps: Mapping[int, RouteMap] | None = None) -> list[Flowable]:
+    """整份 PDF 的内容(封面 + 每天一页)。单独拿出来,测试可以直接检查每段文字。
+    route_maps:{第几天(从 0 起): 那天的路线图};没有的那天没有图,条目也不编号。"""
     _register_fonts()
     st = _styles()
     story: list[Flowable] = _cover(it, st, exported_on)
-    for day in it.days:
-        story.extend([NextPageTemplate("day"), PageBreak(), *_day_flowables(it, day, st)])
+    for index, day in enumerate(it.days):
+        story.extend([NextPageTemplate("day"), PageBreak(), *_day_flowables(it, day, st, (route_maps or {}).get(index))])
     return story
 
 
-def itinerary_to_pdf(it: Itinerary, today: date | None = None) -> bytes:
+def itinerary_to_pdf(
+    it: Itinerary, today: date | None = None, route_maps: Mapping[int, RouteMap] | None = None
+) -> bytes:
     _register_fonts()
     buf = BytesIO()
-    margin = 20 * mm
+    margin = MARGIN
     doc = BaseDocTemplate(
         buf,
         pagesize=A4,
@@ -270,7 +328,7 @@ def itinerary_to_pdf(it: Itinerary, today: date | None = None) -> bytes:
         title=f"{it.destination}行程",
         author="Voyage 行程助理",
     )
-    frame = Frame(margin, margin, A4[0] - 2 * margin, A4[1] - 2 * margin, id="body", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+    frame = Frame(margin, margin, PAGE_WIDTH, A4[1] - 2 * margin, id="body", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 
     def footer(canvas, _doc):
         canvas.saveState()
@@ -283,5 +341,5 @@ def itinerary_to_pdf(it: Itinerary, today: date | None = None) -> bytes:
         [PageTemplate(id="cover", frames=[frame]), PageTemplate(id="day", frames=[frame], onPage=footer)]
     )
 
-    doc.build(build_story(it, (today or date.today()).isoformat()))
+    doc.build(build_story(it, (today or date.today()).isoformat(), route_maps))
     return buf.getvalue()

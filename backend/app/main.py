@@ -12,6 +12,7 @@ import openai
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -30,7 +31,7 @@ from .maps import MapProvider, TencentMapProvider
 from .meituan import MeituanSearch, MeituanTravel
 from .notes import NoteBook, NoteSaved
 from .pdf_export import itinerary_to_pdf
-from .routemap import ATTRIBUTION, draw_route_map, locate_route_points
+from .routemap import ATTRIBUTION, day_places, draw_itinerary_maps, draw_route_map, locate_route_points
 from .sync import describe_changes
 from .websearch import DeepSeekSearch, WebSearch
 from .httpdiag import redact
@@ -60,12 +61,6 @@ app.add_middleware(
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-
-
-@app.post("/api/export/pdf")
-def export_pdf(itinerary: Itinerary) -> Response:
-    """把面板上的行程排成 PDF 返回。行程由前端直接传来(面板上可能有还没保存的改动),这里不读库。"""
-    return Response(itinerary_to_pdf(itinerary), media_type="application/pdf")
 
 
 _model: BaseChatModel | None = None
@@ -120,6 +115,26 @@ def get_map_provider() -> MapProvider | None:
     if _maps is None and key:
         _maps = TencentMapProvider(key, secret_key=(os.environ.get("TENCENT_MAP_SK") or "").strip() or None)
     return _maps
+
+
+@app.post("/api/export/pdf")
+async def export_pdf(
+    itinerary: Itinerary, maps: MapProvider | None = Depends(get_map_provider)
+) -> Response:
+    """把面板上的行程排成 PDF 返回。行程由前端直接传来(面板上可能有还没保存的改动),这里不读库,
+    所以每天的地名也按传来的行程取。
+
+    先取图、再排版:每天的路线图(腾讯静态图,图由后端取,PDF 里只有图片本身、没有 Key)全部取好以后才开始排版,
+    排版过程中不发请求。取图最多等 PDF_MAP_BUDGET 秒;额度用完、被限流、网络错误、没配腾讯 Key、台湾或境外,
+    对应那一天就没有图,整份 PDF 照常生成。"""
+    route_maps = {}
+    if isinstance(maps, TencentMapProvider):
+        route_maps = await draw_itinerary_maps(
+            maps, itinerary.destination.strip(), [day_places(day) for day in itinerary.days]
+        )
+    # reportlab 排版是同步的计算,放到线程里,不卡住别的请求
+    pdf = await run_in_threadpool(itinerary_to_pdf, itinerary, None, route_maps)
+    return Response(pdf, media_type="application/pdf")
 
 
 class RouteMapRequest(BaseModel):

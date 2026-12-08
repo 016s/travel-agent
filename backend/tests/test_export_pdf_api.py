@@ -2,11 +2,18 @@
 
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph
 
-from app.main import app
+from app.main import app, get_map_provider
 from app.pdf_export import build_story
+
+
+@pytest.fixture(autouse=True)
+def no_map_provider():
+    """这个文件测的是文字和分页:不配地图,导出时不取路线图,也就不会真的去连腾讯(路线图见 test_export_pdf_map.py)。"""
+    app.dependency_overrides[get_map_provider] = lambda: None
 
 ITINERARY = {
     "destination": "成都",
