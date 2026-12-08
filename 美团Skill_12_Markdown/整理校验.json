@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-08",
+  "page_id": 12,
+  "skill_name": "meituan-travel",
+  "official_responses_successful": true,
+  "web_markdown_characters": 3577,
+  "web_markdown_lines": 180,
+  "download_skill_markdown_characters": 3386,
+  "web_markdown_preserved": true,
+  "download_markdown_preserved": true,
+  "web_and_download_are_different": true,
+  "zip_integrity": "passed",
+  "zip_contents": [
+    {
+      "path": "meituan-travel/",
+      "bytes": 0
+    },
+    {
+      "path": "__MACOSX/._meituan-travel",
+      "bytes": 163
+    },
+    {
+      "path": "meituan-travel/channel.json",
+      "bytes": 37
+    },
+    {
+      "path": "__MACOSX/meituan-travel/._channel.json",
+      "bytes": 163
+    },
+    {
+      "path": "meituan-travel/SKILL.md",
+      "bytes": 6270
+    },
+    {
+      "path": "__MACOSX/meituan-travel/._SKILL.md",
+      "bytes": 223
+    }
+  ],
+  "local_links_checked": 11,
+  "source_code_blocks_preserved": 3,
+  "errors": [],
+  "execution": "未安装 Skill 或 CLI，未配置 Token，未执行服务查询",
+  "artifacts": [
+    {
+      "path": "01_网页内容整理.md",
+      "bytes": 10101,
+      "sha256": "92f2d5bea02a4f4abc3c39158a8ef93904e472ce3d4bebfc307ba5933693ed33"
+    },
+    {
+      "path": "02_调用方式速查与版本差异.md",
+      "bytes": 5704,
+      "sha256": "3ea1bda69cedd1cba203f50cc8d98d15c1b23719cc7c3b12296391756387045b"
+    },
+    {
+      "path": "_source\\commonLib.0691350a.min.js",
+      "bytes": 701356,
+      "sha256": "bf024356da7119863dbac1b6c9a102cfbf20e0023ce7c152d4c4cb169e95c0c5"
+    },
+    {
+      "path": "_source\\commons.6255c6f8.min.js",
+      "bytes": 393504,
+      "sha256": "12b08337cf963ffd4f8261270ac552b5f1733eaa8688da11bd0b4eb11c4cfae3"
+    },
+    {
+      "path": "_source\\index.7e2c973d.min.js",
+      "bytes": 16797768,
+      "sha256": "14b674752f4af578e701ea4340eb2093670c0dbcd7dfd59f54242a3dca72ec55"
+    },
+    {
+      "path": "_source\\zRender.1a2594fd.min.js",
+      "bytes": 227878,
+      "sha256": "69c035c5561ddbb795a28cd2b0a42d09726cc452f2a810c33c6fd73457d383fd"
+    },
+    {
+      "path": "_source\\原始页面.html",
+      "bytes": 28311,
+      "sha256": "d47bab2dc9d6fb406b2dc8d891f0a9d0c2fd3d5f36bbd9ffbeb8f8ae46c93c4d"
+    },
+    {
+      "path": "_source\\正文数据.json",
+      "bytes": 7522,
+      "sha256": "321da11a0acfe10c7a03d53ac918d7983f66847c340192cc1ace115e638771c8"
+    },
+    {
+      "path": "_source\\详情数据.json",
+      "bytes": 1014,
+      "sha256": "213d88c91ca973119f3a552876b61b7452f93b599893c19810e357e1e5ead517"
+    },
+    {
+      "path": "channel.json",
+      "bytes": 37,
+      "sha256": "ded9ced42c8787f63c5c4c7bc5d7138a225c9e1a3c53590a2369f60294a28fd9"
+    },
+    {
+      "path": "README.md",
+      "bytes": 1681,
+      "sha256": "cbc38ea9232801edc60b15aacf72b2087372e4b00eb570f9ef3b9f642ac0b9f6"
+    },
+    {
+      "path": "SKILL原文.md",
+      "bytes": 7338,
+      "sha256": "0b1bd953bd1af1a94ca255b74f7a5ab540b37d0725667410c05dbdcb861e8f34"
+    },
+    {
+      "path": "官方Skill源文件包.zip",
+      "bytes": 4826,
+      "sha256": "f8aa6f043fd37a841c237b3815535e2597f0a3b83ba1e6dc472085f2460234c9"
+    },
+    {
+      "path": "官方包内SKILL.md",
+      "bytes": 6403,
+      "sha256": "ea27f5062ff86e823d8eb5cba0af76484f4e5cf741a7d725a9ba909df134d450"
+    }
+  ]
+}
