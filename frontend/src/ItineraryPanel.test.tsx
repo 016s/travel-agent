@@ -374,3 +374,92 @@ test('导出 PDF 失败时提示用户', async () => {
   vi.unstubAllGlobals()
   alert.mockRestore()
 })
+
+// ---------- 了解更多的链接 ----------
+
+const linked: Itinerary = {
+  destination: '成都',
+  assumptions: [],
+  days: [
+    {
+      day: 1,
+      items: [
+        {
+          period: 'morning',
+          place: '宽窄巷子',
+          description: '逛老街',
+          source: 'map',
+          links: [
+            { title: '宽窄巷子旅游攻略', url: 'http://dpurl.cn/abc', site: '大众点评' },
+            { title: '悠游宽窄', url: 'https://www.kzxz.com.cn/' },
+          ],
+        },
+        { period: 'afternoon', place: '武侯祠', description: '', source: 'map' },
+      ],
+    },
+  ],
+}
+
+test('条目下面显示「了解更多」和每个链接:新标签页打开,带 noopener noreferrer,不显示图片', () => {
+  const { container } = render(<ItineraryPanel itinerary={linked} />)
+  const kuan = screen.getByText('宽窄巷子').closest('li')!
+  expect(within(kuan).getByText(/了解更多/)).toBeInTheDocument()
+  const a = within(kuan).getByRole('link', { name: '大众点评 · 宽窄巷子旅游攻略' })
+  expect(a).toHaveAttribute('href', 'http://dpurl.cn/abc')
+  expect(a).toHaveAttribute('target', '_blank')
+  expect(a.getAttribute('rel')).toMatch(/noopener/)
+  expect(a.getAttribute('rel')).toMatch(/noreferrer/)
+  expect(within(kuan).getByRole('link', { name: '悠游宽窄' })).toHaveAttribute('href', 'https://www.kzxz.com.cn/')
+  expect(container.querySelector('img')).toBeNull()
+})
+
+test('只读和可编辑两种模式都显示了解更多链接', () => {
+  const { unmount } = render(<ItineraryPanel itinerary={linked} />)
+  expect(screen.getAllByRole('link', { name: /宽窄巷子旅游攻略/ })).toHaveLength(1)
+  unmount()
+  render(<ItineraryPanel itinerary={linked} onChange={vi.fn()} />)
+  expect(screen.getAllByRole('link', { name: /宽窄巷子旅游攻略/ })).toHaveLength(1)
+})
+
+test('没有链接的条目没有「了解更多」', () => {
+  render(<ItineraryPanel itinerary={linked} />)
+  const wuhou = screen.getByText('武侯祠').closest('li')!
+  expect(within(wuhou).queryByText(/了解更多/)).toBeNull()
+  expect(within(wuhou).queryByRole('link')).toBeNull()
+})
+
+test('javascript: 之类的地址绝不会渲染成可点的链接(即使绕过了解析直接传进来)', () => {
+  const bad: Itinerary = {
+    ...linked,
+    days: [
+      {
+        day: 1,
+        items: [
+          {
+            period: 'morning',
+            place: '宽窄巷子',
+            description: '',
+            source: 'map',
+            links: [
+              { title: '坏的', url: 'javascript:alert(1)' },
+              { title: '好的', url: 'https://example.com/ok' },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  const { container } = render(<ItineraryPanel itinerary={bad} />)
+  expect(screen.queryByRole('link', { name: /坏的/ })).toBeNull()
+  expect(container.innerHTML).not.toContain('javascript:')
+  expect(screen.getByRole('link', { name: '好的' })).toBeInTheDocument()
+})
+
+test('所有链接都是坏地址时不显示「了解更多」', () => {
+  const bad: Itinerary = {
+    ...linked,
+    days: [{ day: 1, items: [{ ...linked.days[0].items[0], links: [{ title: 'x', url: 'ftp://x' }] }] }],
+  }
+  render(<ItineraryPanel itinerary={bad} />)
+  expect(screen.queryByText(/了解更多/)).toBeNull()
+})

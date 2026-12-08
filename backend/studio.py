@@ -23,6 +23,7 @@ from app.agent import AgentContext, build_graph  # noqa: E402
 from app.main import (  # noqa: E402
     get_chat_model,
     get_map_provider,
+    get_meituan,
     get_weather_provider,
     get_web_search,
 )
@@ -35,6 +36,7 @@ def studio_context() -> AgentContext:
         maps=get_map_provider(),
         notes=None,
         web_search=get_web_search(),
+        meituan=get_meituan(),
     )
 
 

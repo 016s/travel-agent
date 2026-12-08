@@ -12,7 +12,7 @@ from datetime import date
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -33,7 +33,7 @@ from reportlab.platypus import (
     Spacer,
 )
 
-from .itinerary import DayWeather, Fact, Itinerary, ItineraryDay, ItineraryItem, day_date, item_pairs, leg_state
+from .itinerary import DayWeather, Fact, Itinerary, ItineraryDay, ItineraryItem, ItemLink, day_date, item_pairs, leg_state
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT = "VoyageSans"
@@ -137,6 +137,16 @@ def _fact_text(fact: Fact) -> str:
     return f"{label}:{_text(fact.text)}({' · '.join(parts)})"
 
 
+def _links_markup(links: list[ItemLink]) -> str:
+    """「了解更多」:每个链接可以点,地址也印出来(打印出来就没法点了)。标题和地址都是外部内容,先转义。"""
+    parts = []
+    for link in links:
+        name = _text(f"{link.site} · {link.title}" if link.site else link.title)
+        address = escape(link.url)
+        parts.append(f'<a href={quoteattr(link.url)} color="#0f6b66">{name}</a>({address})')
+    return "了解更多:" + " · ".join(parts)
+
+
 def _travel_line(item: ItineraryItem, next_item: ItineraryItem | None) -> str | None:
     """条目的路程一行:从这个条目到当天下一个条目。对不上现在的前后条目时写「未核对」(GLOSSARY:待更新)。"""
     state = leg_state(item, next_item)
@@ -181,6 +191,8 @@ def _item_flowables(
         out.append(Paragraph(text, st["line"]))
     for fact in item.facts:
         out.append(Paragraph(_fact_text(fact), st["line"]))
+    if item.links:
+        out.append(Paragraph(_links_markup(item.links), st["line"]))
     out.extend(_item_image_slot(item))
     tags = [USER_EDITED_LABEL if item.user_edited else SOURCE_LABEL[item.source]]
     if item.no_map_data and not item.user_edited:

@@ -1,6 +1,6 @@
 /** 行程条目、天气怎么用文字表达:面板显示和 Markdown 导出共用,改一处两边一起变。 */
 import { PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
-import type { DayWeather, Fact, ItineraryItem, TravelLeg } from './itinerary'
+import type { DayWeather, Fact, ItemLink, ItineraryItem, TravelLeg } from './itinerary'
 
 /** 对不上现在前后条目的路程,导出时显示为「未核对」(GLOSSARY:待更新) */
 export const STALE_EXPORT_LABEL = '未核对'
@@ -64,6 +64,19 @@ export const FACT_KIND_LABEL: Record<Fact['kind'], string> = {
 
 /** 来源链接只认 http(s):内容来自网页搜索,不能让 javascript: 之类的地址变成可点的链接 */
 export const isWebUrl = (url: string): boolean => /^https?:\/\//i.test(url)
+
+/** 一个了解更多链接显示的文字:「站点 · 标题」;没有站点就只写标题;标题是空的就用站点名,再没有就用域名 */
+export function linkLabel(link: ItemLink): string {
+  const title = link.title.trim()
+  const site = link.site?.trim()
+  if (title) return site ? `${site} · ${title}` : title
+  if (site) return site
+  try {
+    return new URL(link.url).hostname
+  } catch {
+    return link.url
+  }
+}
 
 /** 一条现实信息的来源说明:网站、页面日期、查询日期,如「四川省文旅厅 · 页面日期 2026-03-31 · 查询于 2026-12-07」。
  * 不含链接本身(面板和导出各自决定怎么放链接)。 */

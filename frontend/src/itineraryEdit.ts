@@ -110,7 +110,11 @@ export function updateItem(it: Itinerary, ref: ItemRef, patch: ItemPatch): Itine
   if (contentChanged) {
     edited = { ...old, place, description, user_edited: true }
     // 开放时间、门票、闭馆说的是原来那个地点:换了地点就不再适用,留着只会带着旧来源误导用户
-    if (place !== old.place) delete edited.facts
+    // 了解更多的链接同理:它们介绍的是原来那个地点
+    if (place !== old.place) {
+      delete edited.facts
+      delete edited.links
+    }
     if (toPeriod) {
       delete edited.period_label
       edited.period = patch.period!

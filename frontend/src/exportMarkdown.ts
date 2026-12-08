@@ -10,6 +10,7 @@ import {
   factProvenance,
   isWebUrl,
   legState,
+  linkLabel,
   sourceName,
   travelText,
   weatherParts,
@@ -23,11 +24,20 @@ function factLine(fact: Fact): string {
   const label = FACT_KIND_LABEL[fact.kind]
   if (fact.unconfirmed || !fact.url) return `${label}:未确认`
   const site = esc(fact.site_name || fact.url)
-  // 链接里的括号和空白会截断 Markdown 链接,转成百分号编码(encodeURIComponent 不编码括号,要自己来)
-  const encode = (c: string) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
-  const where = isWebUrl(fact.url) ? `[${site}](${fact.url.replace(/[()\s]/g, encode)})` : site
+  const where = isWebUrl(fact.url) ? `[${site}](${encodeUrl(fact.url)})` : site
   const parts = [...(fact.official ? ['官方'] : []), where, factProvenance(fact), ...(fact.needs_check ? ['数字待核对'] : [])]
   return `${label}:${esc(fact.text)}(${parts.join(' · ')})`
+}
+
+/** 链接地址里的括号和空白会截断 Markdown 链接,转成百分号编码(encodeURIComponent 不编码括号,要自己来) */
+const encodeUrl = (url: string): string =>
+  url.replace(/[()\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))
+
+/** 了解更多这一行:每个链接「[站点 · 标题](地址)」;不是 http(s) 的链接不导出(也不写它的地址);一个都没有就不写 */
+function linksLine(item: ItineraryItem): string | null {
+  const links = (item.links ?? []).filter((l) => isWebUrl(l.url))
+  if (links.length === 0) return null
+  return `了解更多:${links.map((l) => `[${esc(linkLabel(l))}](${encodeUrl(l.url)})`).join(' · ')}`
 }
 
 /** 这个条目的路程那一行:对得上现在的下一站就写方式和耗时(手填的标出来);对不上就写「未核对」;
@@ -48,6 +58,8 @@ function itemLines(item: ItineraryItem, next: ItineraryItem | undefined): string
   const lines = [`- ${text}(${tags.join(',')})`]
   const travel = travelLine(item, next)
   if (travel) lines.push(`  - ${travel}`)
+  const links = linksLine(item)
+  if (links) lines.push(`  - ${links}`)
   for (const fact of item.facts ?? []) lines.push(`  - ${factLine(fact)}`)
   return lines
 }

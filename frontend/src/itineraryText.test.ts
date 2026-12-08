@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 
 import type { ItineraryItem, TravelLeg } from './itinerary'
-import { legIssue, legState, travelText } from './itineraryText'
+import { legIssue, legState, linkLabel, travelText } from './itineraryText'
 
 const item = (place: string, travel?: TravelLeg): ItineraryItem => ({
   period: 'morning',
@@ -44,4 +44,15 @@ test('legIssue:对不上的路程,没手填过是「待更新」,手填过是「
   expect(legIssue(item('A', leg({ user_edited: true })), item('B'))).toBe('ok') // 手填过但对得上,没问题
   expect(legIssue(item('A', leg({ user_edited: true })), item('X'))).toBe('serious')
   expect(legIssue(item('A', leg({ user_edited: true })), undefined)).toBe('serious')
+})
+
+test('linkLabel:有来源站点就写「站点 · 标题」,没有就只写标题', () => {
+  expect(linkLabel({ title: '蜀大侠火锅', url: 'http://dpurl.cn/a', site: '大众点评' })).toBe('大众点评 · 蜀大侠火锅')
+  expect(linkLabel({ title: '蜀大侠火锅', url: 'http://dpurl.cn/a' })).toBe('蜀大侠火锅')
+})
+
+test('linkLabel:标题是空的就用站点名,站点也没有就用域名', () => {
+  expect(linkLabel({ title: '  ', url: 'http://dpurl.cn/a', site: '大众点评' })).toBe('大众点评')
+  expect(linkLabel({ title: '', url: 'https://www.kzxz.com.cn/path?q=1' })).toBe('www.kzxz.com.cn')
+  expect(linkLabel({ title: '', url: 'not a url' })).toBe('not a url')
 })

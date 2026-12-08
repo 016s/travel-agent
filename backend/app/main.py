@@ -27,6 +27,7 @@ from .llm import (
     is_context_overflow,
 )
 from .maps import MapProvider, TencentMapProvider
+from .meituan import MeituanSearch, MeituanTravel
 from .notes import NoteBook, NoteSaved
 from .pdf_export import itinerary_to_pdf
 from .routemap import ATTRIBUTION, draw_route_map, locate_route_points
@@ -173,6 +174,19 @@ def map_config() -> dict:
     proxy = (os.environ.get("TENCENT_MAP_JS_PROXY") or "").strip() or None
     key = (os.environ.get("TENCENT_MAP_JS_KEY") or "").strip() or None
     return {"js_key": None if proxy else key, "js_proxy": proxy}
+
+
+_meituan: MeituanSearch | None = None
+
+
+def get_meituan() -> MeituanSearch | None:
+    """美团旅行助手(查餐厅、酒店、景点门票,带大众点评链接)。没配置 MEITUAN_API_KEY 时返回 None,
+    agent 不提供 search_meituan,其余功能照常。Token 只在后端,不会发给浏览器。"""
+    global _meituan
+    token = (os.environ.get("MEITUAN_API_KEY") or "").strip()
+    if _meituan is None and token:
+        _meituan = MeituanTravel(token)
+    return _meituan
 
 
 _web_search: WebSearch | None = None
@@ -382,6 +396,7 @@ async def chat(
     weather: WeatherProvider | None = Depends(get_weather_provider),
     maps: MapProvider | None = Depends(get_map_provider),
     web_search: WebSearch | None = Depends(get_web_search),
+    meituan: MeituanSearch | None = Depends(get_meituan),
 ) -> StreamingResponse:
     stored = store.get(req.conversation_id) if req.conversation_id else None
     if req.conversation_id and stored is None:
@@ -429,7 +444,7 @@ async def chat(
             try:
                 notes = NoteBook(store, conversation_id) if conversation_id else None
                 agent_events = run_agent(
-                    model, history, req.itinerary, weather, maps, notes, changes, req.sync, web_search
+                    model, history, req.itinerary, weather, maps, notes, changes, req.sync, web_search, meituan
                 )
                 async for event in agent_events:
                     if isinstance(event, ItineraryUpdate):
@@ -449,6 +464,7 @@ async def chat(
                     os.environ.get("LLM_API_KEY"),
                     os.environ.get("TENCENT_MAP_KEY"),
                     os.environ.get("TENCENT_MAP_SK"),
+                    os.environ.get("MEITUAN_API_KEY"),
                 )
                 logger.warning("模型返回错误或无法解析的内容:%s", redact(str(e), secrets))
                 yield error_event(e)

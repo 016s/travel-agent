@@ -36,6 +36,18 @@ export type TravelLeg = {
   user_edited?: true
 }
 
+/** 条目下面的「了解更多」链接:点开是介绍这个地方的网页(大众点评、美团、携程、景区官网等) */
+export type ItemLink = {
+  title: string
+  /** 只会是 http(s) 地址(解析时丢掉别的) */
+  url: string
+  /** 来源站点名,如「大众点评」,由服务端按链接的域名填;没有就只显示标题 */
+  site?: string
+}
+
+/** 一个条目最多显示这么多个链接 */
+export const MAX_ITEM_LINKS = 3
+
 export type ItineraryItem = {
   /** 上午/下午/晚上;每天的条目严格按它排序 */
   period: Period
@@ -52,6 +64,8 @@ export type ItineraryItem = {
   user_edited?: boolean
   /** 开放时间、门票、闭馆等现实信息,各带来源或「未确认」;没有时没有这个字段 */
   facts?: Fact[]
+  /** 了解更多的链接(最多 3 个);没有时没有这个字段 */
+  links?: ItemLink[]
 }
 
 /** 当天的天气预报,只来自天气服务 */
@@ -135,6 +149,20 @@ function parseFact(raw: unknown): Fact {
   }
 }
 
+/** 了解更多的链接:标题不是字符串、地址不是 http(s) 的元素直接丢掉(不让一个坏链接毁掉整个行程),最多留 3 个;一个都没有就没有这个字段 */
+function parseLinks(raw: unknown): ItemLink[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const links: ItemLink[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+    const o = entry as Obj
+    if (typeof o.title !== 'string' || typeof o.url !== 'string' || !/^https?:\/\//i.test(o.url)) continue
+    links.push({ title: o.title, url: o.url, ...(typeof o.site === 'string' && o.site !== '' && { site: o.site }) })
+    if (links.length === MAX_ITEM_LINKS) break
+  }
+  return links.length > 0 ? links : undefined
+}
+
 /** 路程:起点、终点必须有;方式和耗时都没有就当作没有路程 */
 function parseTravel(raw: unknown): TravelLeg | undefined {
   if (raw == null) return undefined
@@ -169,6 +197,10 @@ function parseItem(raw: unknown): ItineraryItem {
     ...(typeof o.period_label === 'string' && o.period_label !== '' && { period_label: o.period_label }),
     ...(o.user_edited === true && { user_edited: true }),
     ...(Array.isArray(o.facts) && o.facts.length > 0 && { facts: o.facts.map(parseFact) }),
+    ...(() => {
+      const links = parseLinks(o.links)
+      return links ? { links } : {}
+    })(),
   }
 }
 

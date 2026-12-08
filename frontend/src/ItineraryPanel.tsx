@@ -4,7 +4,7 @@ import type { FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from
 import DayRouteMap from './DayRouteMap'
 import { downloadItineraryMarkdown, downloadItineraryPdf } from './exportActions'
 import { FORECAST_WINDOW_DAYS, PERIODS, PERIOD_LABEL, SOURCE_LABEL } from './itinerary'
-import type { Fact, Itinerary, ItineraryItem, Period } from './itinerary'
+import type { Fact, Itinerary, ItemLink, ItineraryItem, Period } from './itinerary'
 import { addItem, clearTravel, displayOrder, moveItem, removeItem, updateItem } from './itineraryEdit'
 import type { DropTarget, ItemPatch, ItemRef, TravelPatch, When } from './itineraryEdit'
 import {
@@ -12,6 +12,7 @@ import {
   USER_EDITED_LABEL,
   factProvenance,
   isWebUrl,
+  linkLabel,
   periodName,
   weatherParts,
 } from './itineraryText'
@@ -38,6 +39,23 @@ function weatherMissingText(date?: string): string {
 }
 
 const nameOf = (item: ItineraryItem) => item.place || '未命名条目'
+
+/** 条目下面的「了解更多」:每个链接在新标签页里打开,点开是介绍这个地方的网页。只认 http(s) 地址
+ * (javascript: 之类的绝不渲染成链接,即使数据没经过解析直接传进来);不放图片、不做预览。 */
+function ItemLinks({ links }: { links: ItemLink[] | undefined }) {
+  const safe = (links ?? []).filter((l) => isWebUrl(l.url))
+  if (safe.length === 0) return null
+  return (
+    <p className="item-links">
+      <span className="item-links-label">了解更多:</span>
+      {safe.map((link) => (
+        <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">
+          {linkLabel(link)}
+        </a>
+      ))}
+    </p>
+  )
+}
 
 /** 耗时输入框的内容是否合法:可以空着;填了就必须是 0~MAX_TRAVEL_MINUTES 的整数 */
 function validMinutes(raw: string): boolean {
@@ -636,6 +654,7 @@ export default function ItineraryPanel({
                               {item.facts?.map((fact, i) => (
                                 <FactLine key={`${fact.kind}-${i}`} fact={fact} />
                               ))}
+                              <ItemLinks links={item.links} />
                               {editable && (
                                 <div className="item-actions">
                                   <button

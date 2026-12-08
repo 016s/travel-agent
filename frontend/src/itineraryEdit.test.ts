@@ -385,3 +385,42 @@ test('地点只是多了空格,不算换了地点', () => {
   const out = updateItem(withSourcedFacts, { day: 0, index: 0 }, { place: '成都博物馆', description: 'x' })
   expect(out.days[0].items[0].facts).toEqual(sourcedFacts)
 })
+
+// ---------- 了解更多的链接(links)跟着地点走 ----------
+
+const someLinks = [{ title: '成都博物馆', url: 'http://dpurl.cn/BkFkacMz', site: '大众点评' }]
+const withSomeLinks: Itinerary = {
+  destination: '成都',
+  assumptions: [],
+  days: [
+    {
+      day: 1,
+      items: [
+        { period: 'morning', place: '成都博物馆', description: '', source: 'model', links: someLinks },
+        { period: 'afternoon', place: '武侯祠', description: '', source: 'model' },
+      ],
+    },
+  ],
+}
+
+test('改了地点,旧地点的了解更多链接一并去掉(它们说的是别的地方)', () => {
+  const out = updateItem(withSomeLinks, { day: 0, index: 0 }, { place: '四川博物院' })
+  expect(out.days[0].items[0].place).toBe('四川博物院')
+  expect(out.days[0].items[0].links).toBeUndefined()
+  expect('links' in out.days[0].items[0]).toBe(false)
+})
+
+test('只改描述、时段、路程、顺序,了解更多链接保留;地点没变就不算换地点', () => {
+  expect(updateItem(withSomeLinks, { day: 0, index: 0 }, { description: '看文物' }).days[0].items[0].links).toEqual(someLinks)
+  expect(updateItem(withSomeLinks, { day: 0, index: 0 }, { period: 'evening' }).days[0].items.find((i) => i.place === '成都博物馆')?.links).toEqual(someLinks)
+  expect(
+    updateItem(withSomeLinks, { day: 0, index: 0 }, { travel: { mode: '步行', minutes: 10 } }).days[0].items[0].links,
+  ).toEqual(someLinks)
+  expect(moveItem(withSomeLinks, { day: 0, index: 0 }, { day: 0, gap: 2 }).days[0].items.find((i) => i.place === '成都博物馆')?.links).toEqual(someLinks)
+  expect(updateItem(withSomeLinks, { day: 0, index: 0 }, { place: '成都博物馆', description: 'x' }).days[0].items[0].links).toEqual(someLinks)
+})
+
+test('新增条目没有了解更多链接;删除别的条目不动它', () => {
+  expect('links' in addItem(withSomeLinks, 0, { period: 'evening' }, '夜市').days[0].items[2]).toBe(false)
+  expect(removeItem(withSomeLinks, { day: 0, index: 1 }).days[0].items[0].links).toEqual(someLinks)
+})

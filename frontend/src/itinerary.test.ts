@@ -221,3 +221,52 @@ test('解析现实信息的「数字待核对」标记,没有时不带这个字�
   expect(flagged.needs_check).toBe(true)
   expect('needs_check' in plain).toBe(false)
 })
+
+// ---------- 了解更多的链接(links) ----------
+
+const withLinks = (links: unknown) => ({
+  ...valid,
+  days: [{ ...valid.days[0], items: [{ ...valid.days[0].items[0], links }] }],
+})
+const linksOf = (raw: unknown) => parseItinerary(raw).days[0].items[0].links
+
+test('解析条目上的链接:标题、地址、来源站点', () => {
+  const links = linksOf(
+    withLinks([
+      { title: '蜀大侠火锅(宽窄巷子店)', url: 'http://dpurl.cn/ilrFzKCz', site: '大众点评' },
+      { title: '官网', url: 'https://www.kzxz.com.cn/' },
+    ]),
+  )
+  expect(links).toEqual([
+    { title: '蜀大侠火锅(宽窄巷子店)', url: 'http://dpurl.cn/ilrFzKCz', site: '大众点评' },
+    { title: '官网', url: 'https://www.kzxz.com.cn/' },
+  ])
+})
+
+test('链接里不是 http(s) 的地址、没有标题的元素直接丢掉,不让整个行程报错', () => {
+  const links = linksOf(
+    withLinks([
+      { title: '坏的', url: 'javascript:alert(1)' },
+      { title: '也坏', url: 'data:text/html,x' },
+      { title: '相对路径', url: '/a/b' },
+      { url: 'https://example.com/no-title' },
+      { title: 123, url: 'https://example.com/x' },
+      'not-an-object',
+      null,
+      { title: '好的', url: 'https://example.com/ok' },
+    ]),
+  )
+  expect(links).toEqual([{ title: '好的', url: 'https://example.com/ok' }])
+})
+
+test('链接的 site 不是字符串就忽略;最多保留 3 个;没有有效链接就没有这个字段', () => {
+  expect(linksOf(withLinks([{ title: 'a', url: 'https://a.example.com', site: 5 }]))).toEqual([
+    { title: 'a', url: 'https://a.example.com' },
+  ])
+  const five = Array.from({ length: 5 }, (_, i) => ({ title: `t${i}`, url: `https://e.example.com/${i}` }))
+  expect(linksOf(withLinks(five))?.map((l) => l.title)).toEqual(['t0', 't1', 't2'])
+  expect(linksOf(withLinks([]))).toBeUndefined()
+  expect(linksOf(withLinks([{ title: 'x', url: 'javascript:1' }]))).toBeUndefined()
+  expect('links' in parseItinerary(withLinks('不是数组')).days[0].items[0]).toBe(false)
+  expect('links' in parseItinerary(valid).days[0].items[0]).toBe(false)
+})

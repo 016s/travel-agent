@@ -34,6 +34,7 @@
 | `get_travel_matrix` | 一次查几个地点(最多 6 个)两两之间的耗时,用来排一天的先后顺序 |
 | `get_intercity_route` | 两个城市之间的火车等公共交通:车次、发到时间、票价 |
 | `get_weather` | 逐日天气预报(腾讯天气,今天起 7 天;此刻的气象预警会一并提示) |
+| `search_meituan` | 查美团和大众点评上的真实商家:餐厅、酒店、景点门票、打卡地点,每个商家带一个大众点评链接(需要 `MEITUAN_API_KEY`) |
 
 个人开发者的额度很紧:**地点搜索每天 200 次**(`search_places`、`search_nearby` 共用),路线、距离矩阵、地理编码、关键词提示、天气等大多数接口每天 6000 次,**每秒并发 5**。距离矩阵按起终点的**对数**计量,并发也按对数算:个人 Key 一个请求最多算 5 对,所以多个地点会分成每个起点一个请求、中间留一秒,6 个地点大约要 7 秒。额度用完时工具会如实告诉助手,行程会按模型知识继续。跨城交通等能力个人 Key 不一定有权限,查不到时助手会改用联网搜索或请用户自己确认。台湾使用另一套坐标系,仍按"无实时地图数据"处理。
 
@@ -52,6 +53,12 @@
 - **静态图(兜底)**:没配 `TENCENT_MAP_JS_PROXY` / `TENCENT_MAP_JS_KEY`,或者交互地图加载失败(脚本打不开、Key 不对或域名没加白名单等)时,后端用腾讯静态图画一张图(`POST /api/map/route`,每次重画都花一次静态图额度),前端只显示图片。需要在控制台「配额管理 → 账户额度」给**静态图**接口分配额度。
 
 没配 `TENCENT_MAP_KEY` 时两个路线图接口(`/api/map/points`、`/api/map/route`)都返回 503,面板上说明原因,行程照常使用。冒烟验证静态图:`python -m smoke.route_map`(会把图存下来,请人工看一眼)。
+
+### 「了解更多」链接(美团和联网搜索)
+
+每个条目下面可以有最多 3 个「了解更多」链接,点开是介绍这个地方的网页(大众点评、美团、携程、景区官网……)。**不放图片**,只放链接。链接由服务端校验:只认助手本轮用 `search_meituan` 或联网搜索真的搜到过的,编的会被丢掉;用户改了条目的地点,旧链接跟着清掉。导出的 Markdown 和 PDF 里也有(PDF 会同时印出网址)。取舍见 [ADR-0009](docs/adr/0009-meituan-and-place-links.md)。
+
+美团用的是它的 Skill 接口(说明整理在 `美团Skill_12_Markdown/`):问一句自然语言,返回带大众点评链接的回答。Token 在[美团开发者中心](https://developer.meituan.com/zh/v2/dev/token)申请(需要入驻个人开发者),写进 `backend/.env` 的 `MEITUAN_API_KEY`,不要提交。只做只读查询,不订酒店机票。**只覆盖中国境内**;一次查询要十几秒。没配 Key 时没有 `search_meituan`,链接只来自联网搜索。验证:`python -m smoke.meituan`。
 
 ## 前置要求
 
@@ -97,6 +104,7 @@ pytest
 python -m smoke.deepseek     # 需要 LLM_API_KEY
 python -m smoke.weather_mcp  # 需要 WEATHER_MCP_URL
 python -m smoke.tencent_map  # 需要 TENCENT_MAP_KEY(也会人工检查周边搜索、耗时矩阵、跨城交通)
+python -m smoke.meituan      # 需要 MEITUAN_API_KEY(三次真实查询,每次十几秒)
 ```
 
 后端依赖只在 `backend/environment.yml` 中维护。新增或修改依赖后,执行 `conda env update -f environment.yml --prune`。pytest 配置在 `backend/pytest.ini`。
@@ -161,6 +169,7 @@ npm run lint
 | `backend/.env` | `WEATHER_MCP_URL` | 天气通 MCP 服务地址(阿里云市场/百炼开通后得到的 streamableHttp 地址,带访问凭证,不要提交;修改后需重启后端) |
 | `backend/.env` | `TENCENT_MAP_KEY` | 腾讯地图 WebService Key(景点、周边、路程、跨城交通,以及国内城市的天气;修改后需重启后端) |
 | `backend/.env` | `TENCENT_MAP_SK` | 可选。只有在腾讯位置服务控制台给这个 Key 开了「签名校验」才需要,填它的 Secret Key,不要提交 |
+| `backend/.env` | `MEITUAN_API_KEY` | 可选。美团旅行助手的 Token(开发者中心申请),用来查餐厅、酒店、景点门票和大众点评链接;只在后端,不要提交 |
 | `backend/.env` | `TENCENT_MAP_JS_PROXY` | 可选。浏览器里可拖动路线图用的代理地址(腾讯手册的代理方案,Key 不进浏览器,最安全)。两个都没配就用静态图 |
 | `backend/.env` | `TENCENT_MAP_JS_KEY` | 可选。浏览器里可拖动路线图用的 Key(会发给浏览器,要在控制台设置域名白名单,不要和 `TENCENT_MAP_KEY` 共用;配了 `TENCENT_MAP_JS_PROXY` 时不再使用)。没配就用静态图 |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |

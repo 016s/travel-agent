@@ -19,6 +19,7 @@ from .itinerary import (
     same_item_layout,
     weather_by_date,
     with_checked_legs,
+    with_verified_links,
     with_travel_kept,
     without_claimed_locks,
     with_user_marks,
@@ -48,6 +49,7 @@ from .maps import (
     format_places,
     format_route,
 )
+from .meituan import SEARCH_MEITUAN_TOOL, MeituanError, MeituanSearch, format_meituan
 from .websearch import (
     FETCH_PAGE_TOOL,
     WEB_SEARCH_TOOL,
@@ -91,6 +93,15 @@ class TurnFacts:
     route_minutes: set[int] = field(default_factory=set)  # get_route 返回过的耗时(分钟)
     sources: dict[str, SearchResult] = field(default_factory=dict)  # 链接 -> 本轮 web_search 搜到过的结果
     pages: dict[str, str] = field(default_factory=dict)  # 链接 -> 本轮 fetch_page 读过的原文,核对数字用
+    links: dict[str, tuple[str, str | None]] = field(default_factory=dict)  # 链接 -> (标题, 站点名):本轮 search_meituan 搜到过的
+
+
+def known_links(facts: TurnFacts) -> dict[str, tuple[str, str | None]]:
+    """本轮搜到过的、可以挂在条目下面当「了解更多」的链接:search_meituan 的结果,加上 web_search 的结果。
+    条目上的链接只认这些(见 itinerary.with_verified_links),模型自己编的会被丢掉。"""
+    found = {url: (r.title, r.site_name) for url, r in facts.sources.items()}
+    found.update(facts.links)
+    return found
 
 
 @dataclass
@@ -111,9 +122,19 @@ def external_tool(
     maps: MapProvider | None,
     facts: TurnFacts,
     web_search: WebSearch | None = None,
+    meituan: MeituanSearch | None = None,
 ) -> ExternalTool | None:
     """按工具名找到对应的外部查询;没有这个工具或对应服务没配置时返回 None。"""
     city = str(args.get("city") or "").strip()
+    if name == SEARCH_MEITUAN_TOOL.name and meituan is not None:
+        query = str(args.get("query") or "").strip()
+        return ExternalTool(
+            name=name,
+            label=f"正在查询美团和大众点评:{city}{query[:24]}",
+            subject="美团和大众点评",
+            fetch=lambda: _fetch_meituan(meituan, city, query, facts),
+            on_failure="可以改用 web_search 或地图查询,或者请用户自己去大众点评、美团上看,不要编造商家、评分、价格。",
+        )
     if name == WEB_SEARCH_TOOL.name and web_search is not None:
         query = str(args.get("query") or "").strip()
         general = args.get("general") is True
@@ -215,6 +236,18 @@ async def _fetch_weather(
             precipitation_probability=f.precipitation_probability,
         )
     return format_forecast(city, forecast)
+
+
+async def _fetch_meituan(meituan: MeituanSearch, city: str, query: str, facts: TurnFacts) -> str:
+    if not city:
+        raise ValueError("city 不能为空:请填要查的中国城市名,如「成都」")
+    if not query:
+        raise ValueError("query 不能为空:请用一句话说清楚要查什么")
+    result = await meituan.query(city, query[:200])
+    logger.info("美团查询 城市=%r 问题=%r 链接 %d 个", city, query[:60], len(result.links))
+    for link in result.links:
+        facts.links.setdefault(link.url, (link.title, None))  # 记下本轮搜到过的链接,提交行程时「了解更多」只认这些
+    return format_meituan(city, query, result)
 
 
 async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts, general: bool = False) -> str:
@@ -319,7 +352,7 @@ async def run_external(tool: ExternalTool, emit: Callable[[ToolActivity], None])
         logger.warning("工具 %s 失败:%s", tool.name, e)
         emit(activity("error"))
         return f"错误:{e}。"  # 不让模型当成"没有数据":它应该改正日期、换成具体城市重查
-    except (WeatherError, MapError, SearchError, ValueError) as e:
+    except (WeatherError, MapError, SearchError, MeituanError, ValueError) as e:
         logger.warning("工具 %s 失败:%s", tool.name, e)  # 这些异常的文案由我们自己写,不含密钥
         emit(activity("error"))
         return f"错误:{e}。{missing}"
@@ -387,6 +420,11 @@ def submit_itinerary(
     itinerary = with_verified_facts(
         itinerary, facts.sources, date.today().isoformat(), current if same_trip else None, facts.pages
     )
+    # 「了解更多」链接只认本轮 search_meituan 和 web_search 搜到过的;面板上原来就有的同一个地点的保留
+    itinerary, dropped_links = with_verified_links(itinerary, known_links(facts), current if same_trip else None)
     if not maps_available:
         itinerary = without_map_claims(itinerary)
-    return ItineraryUpdate(itinerary=itinerary), "行程已更新"
+    message = "行程已更新"
+    if dropped_links:
+        message += f"。有 {dropped_links} 个链接不是你本轮搜到过的,已经去掉;链接只能用 search_meituan 或 web_search 这一轮返回里出现的"
+    return ItineraryUpdate(itinerary=itinerary), message

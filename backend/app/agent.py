@@ -53,6 +53,7 @@ from .maps import (
     SEARCH_PLACES_TOOL,
     MapProvider,
 )
+from .meituan import SEARCH_MEITUAN_TOOL, MeituanSearch
 from .notes import (
     NOTES_RULE,
     SAVE_INFERENCE_TOOL,
@@ -182,6 +183,28 @@ WEB_SEARCH_RULE = (
     "③我把官网入口告诉你,出行前你自己到景区官网、官方公众号或打电话核实。」"
     "不要隐瞒没找到的事实,不要把旧信息当成最新信息,不要用低质量的内容硬下结论。"
 )
+MEITUAN_RULE = (
+    "找餐厅、酒店、景点和门票、打卡地点这类真实商家信息时,用 search_meituan 查美团和大众点评"
+    "(city 填中国城市名,query 用一句话说清楚要查什么;它只覆盖中国境内)。"
+    "景点之间的路程耗时仍然用 get_route。美团结果里价格的 X 是脱敏占位符,原样转述,不要还原成具体数字;"
+    "评分、距离也以它给的为准,不要自己改。"
+)
+LINKS_RULE_WITH_MEITUAN = (
+    "给条目写 links(「了解更多」链接,最多 3 个,点开是介绍这个地方的网页)时,只能用你本轮用 search_meituan 或 "
+    "web_search 查到过的链接,title 写商家或页面名;没查到就不写,不要编链接,服务端会去掉没有来源的。"
+    "链接必须直接介绍这个地方本身:商家页、景点介绍页、购票页、官网;不要放攻略合集、泛泛的新闻或和它不直接相关的页面,"
+    "宁可只放一个好的,也不要凑数。"
+)
+LINKS_RULE_WEB_ONLY = (
+    "给条目写 links(「了解更多」链接,最多 3 个,点开是介绍这个地方的网页)时,只能用你本轮用 web_search "
+    "查到过的链接,title 写页面名;没查到就不写,不要编链接,服务端会去掉没有来源的。"
+    "链接必须直接介绍这个地方本身:景点介绍页、购票页、官网;不要放攻略合集、泛泛的新闻或和它不直接相关的页面,"
+    "宁可只放一个好的,也不要凑数。"
+)
+LINKS_KEPT_NOTE = (
+    "条目里的 links 是已经核实过来源的「了解更多」链接(链接地址由服务端另外保存,这里不显示)。"
+    "提交行程时不用重新写它们:你没写、写错或换了说法,服务端会保留原来的;只有这次新搜到的才写。"
+)
 WEB_SEARCH_UNAVAILABLE_NOTICE = (
     "联网搜索当前不可用:开放时间、门票价格、闭馆这类现实信息你查不了,不要凭印象写具体数字或时间。"
     "条目的 facts 里如果要写这类信息,text 一律写「未确认」,并在回复里告诉用户这些没有核实、出行前请自行确认。"
@@ -219,6 +242,7 @@ class AgentState(TypedDict, total=False):
     weather: Annotated[dict[str, DayWeather], operator.or_]
     route_minutes: Annotated[set[int], operator.or_]
     sources: Annotated[dict[str, SearchResult], operator.or_]  # 链接 -> 本轮 web_search 搜到过的结果
+    links: Annotated[dict[str, tuple[str, str | None]], operator.or_]  # 链接 -> (标题, 站点名):本轮 search_meituan 搜到过的
     pages: Annotated[dict[str, str], operator.or_]  # 链接 -> 本轮 fetch_page 读过的原文
 
 
@@ -231,6 +255,7 @@ class AgentContext:
     maps: MapProvider | None = None
     notes: NoteBook | None = None  # 对话保存在会话里时才有;没有就不提供 save_note
     web_search: WebSearch | None = None  # 没有联网搜索(不是 DeepSeek,或没配 Key)就不提供 web_search
+    meituan: MeituanSearch | None = None  # 没配 MEITUAN_API_KEY 就不提供 search_meituan
 
 
 _WEEKDAYS = "一二三四五六日"
@@ -282,6 +307,7 @@ def _itinerary_for_prompt(itinerary: Itinerary) -> str:
                     {"kind": f["kind"], "text": f["text"], **({"unconfirmed": True} if f.get("unconfirmed") else {})}
                     for f in item["facts"]
                 ]
+            item.pop("links", None)  # 链接地址又长又多,不每轮都带着;由服务端保管(见 with_verified_links)
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -294,11 +320,16 @@ def _system_prompt(
     changes: list[str] | None = None,
     sync: bool = False,
     web_search_available: bool | None = True,
+    meituan_available: bool = False,
 ) -> str:
     base = f"{_today_line()}\n{SYSTEM_PROMPT}"
     # None = 这一轮不涉及联网(刷新路程期间只许查路程),既不说能用也不说不可用
     if web_search_available is not None:
         base += f"\n{WEB_SEARCH_RULE if web_search_available else WEB_SEARCH_UNAVAILABLE_NOTICE}"
+    if meituan_available:
+        base += f"\n{MEITUAN_RULE}"
+    if meituan_available or web_search_available:
+        base += f"\n{LINKS_RULE_WITH_MEITUAN if meituan_available else LINKS_RULE_WEB_ONLY}"
     if notes is not None:
         base += f"\n{NOTES_RULE}"
         if block := format_notes(notes.current(), notes.dismissed()):
@@ -327,6 +358,8 @@ def _system_prompt(
     )
     if any(item.facts for day in current.days for item in day.items):
         prompt += "\n" + FACTS_KEPT_NOTE
+    if any(item.links for day in current.days for item in day.items):
+        prompt += "\n" + LINKS_KEPT_NOTE
     if any(item.travel and item.travel.user_edited for day in current.days for item in day.items):
         prompt += "\n" + USER_TRAVEL_RULE
     # 严重问题:用户手填的路程对不上了。不管这一轮有没有新改动、是不是点同步,每一轮都带着,直到解决
@@ -372,6 +405,7 @@ def _offered_tools(
             else []
         ),
         *([WEB_SEARCH_TOOL, FETCH_PAGE_TOOL] if ctx.web_search else []),
+        *([SEARCH_MEITUAN_TOOL] if ctx.meituan else []),
     ]
 
 
@@ -391,6 +425,7 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
             ctx.notes,
             state.get("changes"),
             web_search_available=None if state.get("refresh") else ctx.web_search is not None,
+            meituan_available=ctx.meituan is not None and not state.get("refresh"),
         )
     )
     tools = _offered_tools(
@@ -516,6 +551,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         route_minutes=set(state.get("route_minutes") or ()),
         sources=dict(state.get("sources") or {}),
         pages=dict(state.get("pages") or {}),
+        links=dict(state.get("links") or {}),
     )
     results: list[ToolMessage] = []
     # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
@@ -536,7 +572,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
             saved, content = ctx.notes.save_inferred(args)
             if saved is not None:
                 emit(saved)
-        elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts, ctx.web_search)) is not None:
+        elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts, ctx.web_search, ctx.meituan)) is not None:
             content = await run_external(external, emit)
         elif name == UPDATE_ITINERARY_TOOL.name:
             update, content = submit_itinerary(
@@ -553,6 +589,7 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         "route_minutes": facts.route_minutes,
         "sources": facts.sources,
         "pages": facts.pages,
+        "links": facts.links,
     }
 
 
@@ -613,6 +650,7 @@ async def run_agent(
     changes: list[str] | None = None,
     sync: bool = False,
     web_search: WebSearch | None = None,
+    meituan: MeituanSearch | None = None,
 ) -> AsyncIterator[AgentEvent]:
     """sync 为真时走「同步」短路径(只调一次模型,见 sync_changes);changes 是用户在面板里的改动。"""
     kept, trimmed = trim_history(history)
@@ -624,7 +662,7 @@ async def run_agent(
             "sync": sync,
             "changes": changes or [],
         },
-        context=AgentContext(model, weather, maps, notes, web_search),
+        context=AgentContext(model, weather, maps, notes, web_search, meituan),
         config={"recursion_limit": RECURSION_LIMIT},
         stream_mode=["messages", "custom"],
     )

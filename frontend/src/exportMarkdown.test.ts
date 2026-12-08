@@ -304,3 +304,51 @@ test('来源里找不到数字的现实信息,导出里标「数字待核对」'
   }
   expect(itineraryToMarkdown(it)).toContain('门票:80 元([甲](https://a.com/x) · 页面日期未知 · 查询于 2026-12-07 · 数字待核对)')
 })
+
+// ---------- 了解更多的链接 ----------
+
+const oneItem = (links: Itinerary['days'][0]['items'][0]['links'], over = {}): Itinerary => ({
+  destination: '成都',
+  assumptions: [],
+  days: [{ day: 1, items: [{ period: 'morning', place: '宽窄巷子', description: '', source: 'model', links, ...over }] }],
+})
+
+test('每个条目的了解更多链接导出成一行,「站点 · 标题」做成链接', () => {
+  const md = itineraryToMarkdown(
+    oneItem([
+      { title: '蜀大侠火锅', url: 'http://dpurl.cn/ilrFzKCz', site: '大众点评' },
+      { title: '官网', url: 'https://www.kzxz.com.cn/' },
+    ]),
+  )
+  expect(md).toContain('  - 了解更多:[大众点评 · 蜀大侠火锅](http://dpurl.cn/ilrFzKCz) · [官网](https://www.kzxz.com.cn/)')
+})
+
+test('没有了解更多链接的条目不写这一行', () => {
+  expect(itineraryToMarkdown(oneItem(undefined))).not.toContain('了解更多')
+  expect(itineraryToMarkdown(oneItem([]))).not.toContain('了解更多')
+})
+
+test('链接的标题转义 Markdown 符号,地址里的括号和空格编码,免得截断链接', () => {
+  const md = itineraryToMarkdown(
+    oneItem([{ title: '火锅*[店]_1', url: 'https://example.com/a(b) c', site: '点评|站' }]),
+  )
+  expect(md).toContain('[点评\\|站 · 火锅\\*\\[店\\]\\_1](https://example.com/a%28b%29%20c)')
+})
+
+test('不是 http(s) 的链接导出里不写成链接,也不出现这个地址', () => {
+  const md = itineraryToMarkdown(oneItem([{ title: '坏链接', url: 'javascript:alert(1)' }]))
+  expect(md).not.toContain('javascript:')
+  expect(md).not.toContain('](')
+})
+
+test('了解更多这一行排在路程之后、现实信息之前,缩进和它们一致', () => {
+  const md = itineraryToMarkdown(
+    oneItem([{ title: 'a', url: 'https://a.example.com' }], {
+      facts: [{ kind: 'closure', text: '关闭', unconfirmed: true }],
+    }),
+  )
+  const lines = md.split('\n')
+  const at = lines.findIndex((l) => l.startsWith('  - 了解更多'))
+  expect(at).toBeGreaterThan(0)
+  expect(lines[at + 1]).toBe('  - 闭馆:未确认')
+})

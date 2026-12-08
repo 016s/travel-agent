@@ -1,5 +1,6 @@
 """结构化行程的数据模型,以及让模型生成/修改行程的 update_itinerary 工具。"""
 
+import re
 from datetime import date, timedelta
 from typing import Literal
 from urllib.parse import urlparse
@@ -41,6 +42,30 @@ class Fact(BaseModel):
     def _omit_empty(self, handler):
         data = handler(self)
         return {k: v for k, v in data.items() if v is not None}
+
+
+MAX_LINKS_PER_ITEM = 3
+
+
+class ItemLink(BaseModel):
+    """条目下面的「了解更多」链接:点开是介绍这个地方的网页(大众点评、美团、携程、景区官网……),不是图片。
+
+    服务端只认本轮真的搜到过的链接(见 with_verified_links):模型写的标题、站点名都不算数,
+    标题和站点由搜索结果、网址填写。site 由服务端填,不给模型看。"""
+
+    title: str
+    url: str
+    site: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler):
+        data = handler(self)
+        return {k: v for k, v in data.items() if v is not None}
+
+
+def is_web_url(url: object) -> bool:
+    """只认 http(s):内容来自网页搜索,javascript: 之类的地址不能变成可点的链接。"""
+    return isinstance(url, str) and bool(re.match(r"https?://[^\s]+$", url.strip(), re.IGNORECASE)) and len(url) <= 500
 
 
 class TravelLeg(BaseModel):
@@ -86,6 +111,13 @@ class ItineraryItem(BaseModel):
             "source=map 的条目,minutes 只能填 get_route 查到的值,没查到就不写这个字段"
         ),
     )
+    links: list[ItemLink] = Field(
+        default_factory=list,
+        description=(
+            "「了解更多」链接(最多 3 个):点开是介绍这个地方的网页,只写你本轮用 search_meituan 或 web_search "
+            "查到过的链接,title 写商家或页面名。不要编链接,没查到就不写;服务端会去掉没有来源的"
+        ),
+    )
     source: Source
     # 没有实时地图数据的条目(如台湾、没配地图 Key):内容来自模型知识,面板上会标注"无实时地图数据"
     no_map_data: bool = False
@@ -106,6 +138,20 @@ class ItineraryItem(BaseModel):
         v = v.strip() if v else None
         return v or None
 
+    @field_validator("links", mode="before")
+    @classmethod
+    def _keep_usable_links(cls, v):
+        """模型写的链接格式不对(缺地址、地址不是网页、不是对象)时悄悄去掉,不让整次提交失败;最多 3 个。"""
+        if not isinstance(v, list):
+            return []
+        usable = []
+        for entry in v:
+            if isinstance(entry, ItemLink):
+                entry = entry.model_dump()
+            if isinstance(entry, dict) and isinstance(entry.get("title"), str) and is_web_url(entry.get("url")):
+                usable.append(entry)
+        return usable[:MAX_LINKS_PER_ITEM]
+
     @field_validator("travel")
     @classmethod
     def _empty_leg_is_no_leg(cls, v: "TravelLeg | None") -> "TravelLeg | None":
@@ -119,8 +165,9 @@ class ItineraryItem(BaseModel):
         for key in ("period_label", "user_edited", "travel"):
             if data.get(key) is None:
                 data.pop(key, None)
-        if not data.get("facts"):
-            data.pop("facts", None)
+        for key in ("facts", "links"):
+            if not data.get(key):
+                data.pop(key, None)
         return data
 
 
@@ -364,7 +411,7 @@ def with_user_text_kept(itinerary: "Itinerary", current: "Itinerary") -> "Itiner
     for day, old_day in zip(itinerary.days, current.days):
         items = []
         for item, old in zip(day.items, old_day.items):
-            update: dict = {"facts": old.facts}
+            update: dict = {"facts": old.facts, "links": old.links}
             if old.user_edited:
                 update.update(place=old.place, description=old.description)
             items.append(item.model_copy(update=update))
@@ -430,6 +477,67 @@ def with_verified_facts(
     return itinerary.model_copy(update={"days": days})
 
 
+_SITE_BY_HOST = (
+    (("dpurl.cn", "dianping.com"), "大众点评"),
+    (("meituan.com", "meituan.net"), "美团"),
+    (("ctrip.com", "trip.com"), "携程"),
+    (("fliggy.com", "alitrip.com"), "飞猪"),
+    (("mafengwo.cn",), "马蜂窝"),
+)
+
+
+def site_label(url: str, hint: str | None = None) -> str:
+    """链接来自哪个站点:常见平台按网址认(模型和页面标题都可能写错),其他用搜索结果给的站点名,再不行用域名。"""
+    host = (urlparse(url).hostname or "").lower()
+    for domains, name in _SITE_BY_HOST:
+        if any(host == d or host.endswith("." + d) for d in domains):
+            return name
+    hint = (hint or "").strip()
+    # 搜索结果给的站点名有时只是个缩写(如「Sc」),不知所云:至少 4 个字符或者含中文才用,否则用域名
+    if hint and (len(hint) >= 4 or re.search(r"[一-鿿]", hint)):
+        return hint
+    return host
+
+
+def with_verified_links(
+    itinerary: "Itinerary",
+    known: dict[str, tuple[str, str | None]],
+    current: "Itinerary | None",
+) -> tuple["Itinerary", int]:
+    """条目上的「了解更多」链接只认来源。同一个条目按这个顺序取,最多 3 个:
+    1. 模型写的、本轮真的搜到过的(known:网址 -> (标题, 站点名),来自 search_meituan 和 web_search 的结果):
+       标题用搜索结果里的,站点名按网址填,模型写的标题和站点名不算数;
+    2. 面板行程里同一个地点原来就有的:原样保留(模型整份重提行程时常常漏抄,不能因此丢掉)。
+    模型写的、本轮没搜到过的链接一律丢掉,返回丢了几个,让提交结果能告诉模型。
+    用户换了地点的条目在面板行程里没有这个地点,原来的链接不会被带过去;同一个地点出现多次时按先后顺序一一对应。"""
+    by_place: dict[str, list[list[ItemLink]]] = {}
+    for day in current.days if current else []:
+        for item in day.items:
+            if item.links:
+                by_place.setdefault(item.place, []).append(item.links)
+    dropped = 0
+    days = []
+    for day in itinerary.days:
+        items = []
+        for item in day.items:
+            kept = by_place[item.place].pop(0) if by_place.get(item.place) else []
+            fresh: list[ItemLink] = []
+            for link in item.links:
+                found = known.get(link.url.strip())
+                if found is None:
+                    dropped += 1
+                    continue
+                title, hint = found
+                fresh.append(ItemLink(title=title.strip()[:60] or link.title, url=link.url.strip(), site=site_label(link.url, hint)))
+            merged: list[ItemLink] = []
+            for link in [*fresh, *kept]:
+                if all(link.url != other.url for other in merged):
+                    merged.append(link)
+            items.append(item.model_copy(update={"links": merged[:MAX_LINKS_PER_ITEM]}))
+        days.append(day.model_copy(update={"items": items}))
+    return itinerary.model_copy(update={"days": days}), dropped
+
+
 def with_user_marks(itinerary: "Itinerary", current: "Itinerary | None") -> "Itinerary":
     """面板编辑留下的标记以服务端为准:模型提交的行程里,条目的 user_edited、路程的 user_edited 一律丢弃,
     再按"同一个地点"从当前行程里带回来;period_label 模型没写就沿用当前的,写了就用模型的。
@@ -473,6 +581,7 @@ def _tool_parameters() -> dict:
     schema["$defs"].pop("DayWeather", None)
     schema["$defs"]["ItineraryItem"]["properties"].pop("user_edited", None)
     schema["$defs"]["TravelLeg"]["properties"].pop("user_edited", None)
+    schema["$defs"]["ItemLink"]["properties"].pop("site", None)
     # 现实信息的来源由服务端按搜索结果填(见 with_verified_facts),模型只写类型、内容和链接
     for field in ("site_name", "page_date", "checked_on", "official", "unconfirmed", "needs_check"):
         schema["$defs"]["Fact"]["properties"].pop(field, None)
@@ -485,6 +594,7 @@ UPDATE_ITINERARY_TOOL = ToolSpec(
         "创建或修改用户的行程。每次调用都传入完整的最新行程(会整体替换面板上的旧行程)。"
         "每个条目必须标明数据来源 source:map=地图数据,weather=天气服务,model=你自己的知识。"
         "period 取 morning/afternoon/evening;每天的条目按上午、下午、晚上的顺序写。"
+        "条目的 links 写「了解更多」链接,只能用你本轮查到过的。"
         "每个条目的 travel 写「从这个条目到当天下一个条目」的路程(from_place、to_place 都要写清楚),"
         "当天最后一个条目不写。每天的天气由系统自动填入,不需要你写。"
     ),
