@@ -19,6 +19,10 @@ services:
       # 没配口令(或太短)就拒绝启动:不会因为漏配而悄悄变成谁都能用的站
       REQUIRE_ACCESS_CODE: "1"
       TRAVEL_DB_PATH: /data/travel.db
+      # 聊天内容不能发给第三方。这里的优先级高于 env_file:backend/.env 里为本机调试开着的
+      # LANGSMITH_TRACING=true 不会带进线上容器
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     volumes:
       - travel-data:/data
     expose:
