@@ -1,5 +1,5 @@
 /** 导出的浏览器动作:下载成文件。Markdown 由 exportMarkdown 在前端生成,PDF 由后端生成。 */
-import { API_BASE_URL } from './conversations'
+import { apiFetch } from './api'
 import { itineraryToMarkdown } from './exportMarkdown'
 import type { Itinerary } from './itinerary'
 
@@ -24,7 +24,7 @@ export function downloadItineraryMarkdown(it: Itinerary): void {
 export async function downloadItineraryPdf(it: Itinerary): Promise<void> {
   let res: Response
   try {
-    res = await fetch(`${API_BASE_URL}/api/export/pdf`, {
+    res = await apiFetch('/api/export/pdf', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(it),
@@ -32,6 +32,7 @@ export async function downloadItineraryPdf(it: Itinerary): Promise<void> {
   } catch {
     throw new Error('无法连接后端,请稍后重试')
   }
+  if (res.status === 429) throw new Error('导出太频繁,请稍后再试')
   if (!res.ok) throw new Error(`导出 PDF 失败(HTTP ${res.status})`)
   saveBlob(await res.blob(), fileName(it, 'pdf'))
 }

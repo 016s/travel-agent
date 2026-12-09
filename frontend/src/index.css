@@ -1811,3 +1811,82 @@ button.travel-row-missing:hover {
 .item-body .item-links a:focus-visible {
   text-decoration: underline;
 }
+
+/* 公开部署的口令页:居中一张卡片,沿用全局的深色配色 */
+.access-gate {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.access-card {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 28px 24px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+}
+
+.access-card .brand {
+  margin: 0 0 4px;
+}
+
+.access-hint {
+  margin: 0 0 6px;
+  color: var(--fg-2);
+}
+
+.access-card label {
+  color: var(--fg-2);
+  font-size: 12.5px;
+}
+
+.access-card input {
+  background: var(--panel-2);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  padding: 9px 12px;
+  font: inherit;
+}
+
+.access-card input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.access-card [role='alert'] {
+  margin: 0;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 32%, transparent);
+  border-radius: var(--r-md);
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.access-card button {
+  margin-top: 4px;
+  background: var(--send);
+  color: var(--send-fg);
+  border: 0;
+  border-radius: var(--r-md);
+  padding: 9px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.access-card button:hover:not(:disabled) {
+  background: var(--send-hover);
+}
+
+.access-card button:disabled {
+  background: var(--send-off);
+  color: var(--send-off-fg);
+  cursor: not-allowed;
+}

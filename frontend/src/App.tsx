@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import AccessGate from './AccessGate'
+import { onAccessRequired } from './api'
 import BackendStatus from './BackendStatus'
 import Chat from './Chat'
 import {
@@ -62,6 +64,9 @@ export default function App() {
   const [session, setSession] = useState<Session>({ key: 0, conversation: null })
   const [error, setError] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(loadSidebarOpen)
+  // 公开部署时后端要访问口令:任何请求收到 401 就显示口令页(没开口令的后端永远不会触发)
+  const [needsCode, setNeedsCode] = useState(false)
+  useEffect(() => onAccessRequired(() => setNeedsCode(true)), [])
   // 最新的会话 key:被替换掉的旧聊天(回复还在流式输出)不能再改侧栏高亮
   const currentKey = useRef(session.key)
   useEffect(() => {
@@ -148,6 +153,7 @@ export default function App() {
     void refresh()
   }
 
+  if (needsCode) return <AccessGate onUnlocked={() => window.location.reload()} />
 
   return (
     <main className="app">

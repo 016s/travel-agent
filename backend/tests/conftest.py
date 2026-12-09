@@ -1,9 +1,20 @@
 import pytest
 
+from app import guard
 from app.main import app, get_map_provider, get_meituan, get_weather_provider
 from app.maps import TencentMapProvider
 
 from fakes import FakeWeather
+
+
+@pytest.fixture(autouse=True)
+def public_mode_is_off_by_default(monkeypatch):
+    """默认不是公开部署模式:backend/.env 里配了 ACCESS_CODE 的话,所有测试都会被口令拦住。
+    需要它的测试(test_access_guard_api.py)自己 monkeypatch.setenv。限流计数每个测试都清零。"""
+    for name in ("ACCESS_CODE", "REQUIRE_ACCESS_CODE", "LIMIT_CHAT_PER_MINUTE", "LIMIT_CHAT_PER_DAY", "LIMIT_CHAT_PER_DAY_TOTAL", "CORS_ORIGINS"):
+        monkeypatch.delenv(name, raising=False)
+    guard.reset()
+    yield
 
 
 @pytest.fixture(autouse=True)

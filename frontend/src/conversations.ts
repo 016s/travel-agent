@@ -1,7 +1,6 @@
+import { apiFetch } from './api'
 import { parseItinerary } from './itinerary'
 import type { Itinerary } from './itinerary'
-
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 export type ConversationSummary = { id: string; title: string; updated_at: string }
@@ -16,10 +15,12 @@ export type Conversation = ConversationSummary & {
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let res: Response
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, init)
+    res = await apiFetch(path, init)
   } catch {
     throw new Error('无法连接后端,请稍后重试')
   }
+  if (res.status === 401) throw new Error('需要访问口令')
+  if (res.status === 429) throw new Error('请求太频繁,请稍后再试')
   if (!res.ok) throw new Error(res.status === 404 ? '行程不存在或已被删除' : `服务异常(HTTP ${res.status})`)
   return res
 }

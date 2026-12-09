@@ -10,7 +10,7 @@ from pathlib import Path
 
 import openai
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
@@ -18,6 +18,16 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, Field, ValidationError
 
+from .guard import (
+    check_deploy_config,
+    client_owner,
+    code_is_valid,
+    limit_chat,
+    limit_export,
+    limit_map,
+    public_mode,
+    require_access,
+)
 from .itinerary import Itinerary
 from .agent import ItineraryUpdate, ToolActivity, run_agent
 from .llm import (
@@ -47,12 +57,22 @@ logger = logging.getLogger(__name__)
 
 # 按文件位置定位 backend/.env,不依赖启动时的工作目录;已存在的环境变量优先
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+check_deploy_config()  # 容器里没配口令就拒绝启动,见 guard.check_deploy_config
 
-app = FastAPI(title="Voyage 行程助理", version="2.0.0")
+# require_access 对所有接口生效:公开部署模式(配了 ACCESS_CODE)下没有口令一律 401,没配时什么都不拦(见 guard.py)
+app = FastAPI(title="Voyage 行程助理", version="2.0.0", dependencies=[Depends(require_access)])
+
+
+def _cors_origins() -> list[str]:
+    """本机开发的前端地址,加上 CORS_ORIGINS(逗号分隔)里额外允许的。
+    用 nginx 把前端和后端放在同一个域名下(docker-compose 的做法)时不需要配:同源没有跨域。"""
+    extra = [o.strip().rstrip("/") for o in (os.environ.get("CORS_ORIGINS") or "").split(",") if o.strip()]
+    return ["http://localhost:5173", "http://127.0.0.1:5173", *extra]
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -61,6 +81,13 @@ app.add_middleware(
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/access")
+async def access(request: Request) -> dict[str, bool]:
+    """前端启动时问一次:要不要口令(required),手里的口令对不对(ok)。不需要口令时 ok 总是 true。
+    输错太多次会被锁(429),见 guard.code_is_valid。"""
+    return {"required": public_mode(), "ok": code_is_valid(request)}
 
 
 _model: BaseChatModel | None = None
@@ -117,7 +144,7 @@ def get_map_provider() -> MapProvider | None:
     return _maps
 
 
-@app.post("/api/export/pdf")
+@app.post("/api/export/pdf", dependencies=[Depends(limit_export)])
 async def export_pdf(
     itinerary: Itinerary, maps: MapProvider | None = Depends(get_map_provider)
 ) -> Response:
@@ -143,7 +170,7 @@ class RouteMapRequest(BaseModel):
     places: list[Annotated[str, Field(max_length=100)]] = Field(min_length=1, max_length=30)
 
 
-@app.post("/api/map/route")
+@app.post("/api/map/route", dependencies=[Depends(limit_map)])
 async def route_map(
     req: RouteMapRequest, maps: MapProvider | None = Depends(get_map_provider)
 ) -> dict:
@@ -161,7 +188,7 @@ async def route_map(
     }
 
 
-@app.post("/api/map/points")
+@app.post("/api/map/points", dependencies=[Depends(limit_map)])
 async def route_points(
     req: RouteMapRequest, maps: MapProvider | None = Depends(get_map_provider)
 ) -> dict:
@@ -289,18 +316,32 @@ def get_store() -> ConversationStore:
     return _store
 
 
+def _require_own(store: ConversationStore, conv_id: str, owner: str | None) -> None:
+    """公开部署模式下,会话只有创建它的浏览器能碰。别人的会话和不存在的会话一样回 404:不透露它存在。
+    不隔离(owner 为 None)时什么都不查。"""
+    if owner is not None and store.owner_of(conv_id) != owner:
+        raise HTTPException(status_code=404, detail="行程不存在")
+
+
 @app.post("/api/conversations", status_code=201)
-def create_conversation(store: ConversationStore = Depends(get_store)) -> dict:
-    return asdict(store.create())
+def create_conversation(
+    store: ConversationStore = Depends(get_store), owner: str | None = Depends(client_owner)
+) -> dict:
+    return asdict(store.create(owner or ""))
 
 
 @app.get("/api/conversations")
-def list_conversations(store: ConversationStore = Depends(get_store)) -> list[dict]:
-    return [asdict(c) for c in store.list()]
+def list_conversations(
+    store: ConversationStore = Depends(get_store), owner: str | None = Depends(client_owner)
+) -> list[dict]:
+    return [asdict(c) for c in store.list(owner)]
 
 
 @app.get("/api/conversations/{conv_id}")
-def get_conversation(conv_id: str, store: ConversationStore = Depends(get_store)) -> dict:
+def get_conversation(
+    conv_id: str, store: ConversationStore = Depends(get_store), owner: str | None = Depends(client_owner)
+) -> dict:
+    _require_own(store, conv_id, owner)
     conv = store.get(conv_id)
     if conv is None:
         raise HTTPException(status_code=404, detail="行程不存在")
@@ -313,7 +354,10 @@ def get_conversation(conv_id: str, store: ConversationStore = Depends(get_store)
 
 
 @app.delete("/api/conversations/{conv_id}", status_code=204)
-def delete_conversation(conv_id: str, store: ConversationStore = Depends(get_store)) -> Response:
+def delete_conversation(
+    conv_id: str, store: ConversationStore = Depends(get_store), owner: str | None = Depends(client_owner)
+) -> Response:
+    _require_own(store, conv_id, owner)
     if not store.delete(conv_id):
         raise HTTPException(status_code=404, detail="行程不存在")
     return Response(status_code=204)
@@ -325,8 +369,13 @@ class NotePatch(BaseModel):
 
 @app.patch("/api/conversations/{conv_id}/notes/{note_id}")
 def update_note(
-    conv_id: str, note_id: int, patch: NotePatch, store: ConversationStore = Depends(get_store)
+    conv_id: str,
+    note_id: int,
+    patch: NotePatch,
+    store: ConversationStore = Depends(get_store),
+    owner: str | None = Depends(client_owner),
 ) -> dict:
+    _require_own(store, conv_id, owner)
     try:
         note = store.update_note(conv_id, note_id, patch.text)
     except ValueError as e:
@@ -338,8 +387,12 @@ def update_note(
 
 @app.delete("/api/conversations/{conv_id}/notes/{note_id}", status_code=204)
 def delete_note(
-    conv_id: str, note_id: int, store: ConversationStore = Depends(get_store)
+    conv_id: str,
+    note_id: int,
+    store: ConversationStore = Depends(get_store),
+    owner: str | None = Depends(client_owner),
 ) -> Response:
+    _require_own(store, conv_id, owner)
     if not store.delete_note(conv_id, note_id):
         raise HTTPException(status_code=404, detail="笔记不存在")
     return Response(status_code=204)
@@ -403,9 +456,10 @@ def _persist(
         logger.exception("保存会话失败")
 
 
-@app.post("/api/chat")
+@app.post("/api/chat", dependencies=[Depends(limit_chat)])
 async def chat(
     req: ChatRequest,
+    owner: str | None = Depends(client_owner),
     model: BaseChatModel = Depends(get_chat_model),
     store: ConversationStore = Depends(get_store),
     weather: WeatherProvider | None = Depends(get_weather_provider),
@@ -413,6 +467,8 @@ async def chat(
     web_search: WebSearch | None = Depends(get_web_search),
     meituan: MeituanSearch | None = Depends(get_meituan),
 ) -> StreamingResponse:
+    if req.conversation_id:
+        _require_own(store, req.conversation_id, owner)
     stored = store.get(req.conversation_id) if req.conversation_id else None
     if req.conversation_id and stored is None:
         raise HTTPException(status_code=404, detail="行程不存在")
@@ -425,7 +481,7 @@ async def chat(
     created = False
     if conversation_id is None and req.create_conversation:
         try:
-            conversation_id = store.create().id
+            conversation_id = store.create(owner or "").id
             created = True
         except Exception:
             # 存储出问题不能挡住聊天:本轮不保存,只记日志

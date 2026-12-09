@@ -5,7 +5,7 @@
  * - 没配,或者交互地图加载失败:后端画一张静态图(腾讯静态图,Key 不出后端),前端只显示图片。 */
 import { useCallback, useRef, useState } from 'react'
 
-import { API_BASE_URL } from './conversations'
+import { apiFetch } from './api'
 import type { TMapAccess } from './tmap'
 
 export type LatLng = { lat: number; lng: number }
@@ -45,7 +45,7 @@ function failed(places: string[], message: string): RouteMapResult {
 /** 浏览器里加载腾讯地图的方式:代理优先(Key 不进浏览器),其次是单独的浏览器 Key。读不到都当作没有,走静态图。 */
 async function fetchAccess(): Promise<TMapAccess | null> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/map/config`)
+    const res = await apiFetch('/api/map/config')
     if (!res.ok) return null
     const body = (await res.json()) as { js_key?: unknown; js_proxy?: unknown }
     if (typeof body.js_proxy === 'string' && body.js_proxy) return { proxy: body.js_proxy }
@@ -61,7 +61,7 @@ type Posted = { body: Record<string, unknown> } | { error: string }
 async function post(path: string, city: string, places: string[]): Promise<Posted> {
   let res: Response
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
+    res = await apiFetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ city, places }),

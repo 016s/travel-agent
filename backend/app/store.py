@@ -109,6 +109,10 @@ class ConversationStore:
             columns = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)")}
             if "agent_itinerary" not in columns:
                 conn.execute("ALTER TABLE conversations ADD COLUMN agent_itinerary TEXT")
+            # 公开部署时会话记在某个浏览器名下(见 guard.py);旧会话和本机使用时是空串
+            if "owner" not in columns:
+                conn.execute("ALTER TABLE conversations ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_conversations_owner ON conversations(owner)")
 
     @contextmanager
     def _session(self) -> Iterator[sqlite3.Connection]:
@@ -123,17 +127,24 @@ class ConversationStore:
         finally:
             conn.close()
 
-    def create(self) -> Conversation:
+    def create(self, owner: str = "") -> Conversation:
+        """新建会话。owner:公开部署时是浏览器的 id,会话只有它能看到;本机使用时不填。"""
         conv = Conversation(
             id=uuid.uuid4().hex, title=DEFAULT_TITLE, created_at=_now(), updated_at=_now()
         )
         with self._session() as conn:
             conn.execute(
-                "INSERT INTO conversations (id, title, itinerary, created_at, updated_at)"
-                " VALUES (?, ?, NULL, ?, ?)",
-                (conv.id, conv.title, conv.created_at, conv.updated_at),
+                "INSERT INTO conversations (id, title, itinerary, created_at, updated_at, owner)"
+                " VALUES (?, ?, NULL, ?, ?, ?)",
+                (conv.id, conv.title, conv.created_at, conv.updated_at, owner),
             )
         return conv
+
+    def owner_of(self, conv_id: str) -> str | None:
+        """会话属于谁;会话不存在返回 None(本机使用时创建的会话是空串)。"""
+        with self._session() as conn:
+            row = conn.execute("SELECT owner FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+        return None if row is None else row["owner"]
 
     def get(self, conv_id: str) -> Conversation | None:
         with self._session() as conn:
@@ -207,12 +218,14 @@ class ConversationStore:
                 (json.dumps(itinerary, ensure_ascii=False) if itinerary else None, conv_id),
             )
 
-    def list(self) -> list[Conversation]:
-        """按最近更新倒序,只含摘要(不带消息和行程)。"""
+    def list(self, owner: str | None = None) -> list[Conversation]:
+        """按最近更新倒序,只含摘要(不带消息和行程)。owner 给了就只列这个浏览器的,不给就全列。"""
+        where, args = ("WHERE owner = ?", (owner,)) if owner is not None else ("", ())
         with self._session() as conn:
             rows = conn.execute(
-                "SELECT id, title, created_at, updated_at FROM conversations"
-                " ORDER BY updated_at DESC, rowid DESC"
+                f"SELECT id, title, created_at, updated_at FROM conversations {where}"
+                " ORDER BY updated_at DESC, rowid DESC",
+                args,
             ).fetchall()
         return [Conversation(**dict(r)) for r in rows]
 

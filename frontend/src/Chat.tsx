@@ -6,7 +6,8 @@ import { parseItinerary } from './itinerary'
 import type { Itinerary } from './itinerary'
 import { parseSse } from './sse'
 
-import { API_BASE_URL, deleteNote, errorMessage, updateNote } from './conversations'
+import { apiFetch } from './api'
+import { deleteNote, errorMessage, updateNote } from './conversations'
 import type { ChatMessage, Note } from './conversations'
 import NotesPanel from './NotesPanel'
 
@@ -219,7 +220,7 @@ export default function Chat({
     try {
       let res: Response
       try {
-        res = await fetch(`${API_BASE_URL}/api/chat`, {
+        res = await apiFetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           // 把面板上当前的行程一并发给后端,模型才能在它的基础上修改

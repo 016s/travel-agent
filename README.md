@@ -159,6 +159,10 @@ npm run build               # 类型检查并构建
 npm run lint
 ```
 
+## 部署到云服务器
+
+`docker compose up -d --build` 一条命令起前端(nginx)和后端,对外只开一个端口;公开部署自带访问口令、按浏览器隔离会话和按 IP 限流。完整步骤(买什么服务器、选什么系统镜像、装 Docker、配口令、验证、运维、安全说明)见 [docs/deploy.md](docs/deploy.md),设计取舍见 [ADR-0010](docs/adr/0010-public-deployment.md)。
+
 ## 环境变量
 
 只列变量名,真实值写在本地 `.env`,不要提交。
@@ -175,4 +179,7 @@ npm run lint
 | `backend/.env` | `TENCENT_MAP_JS_PROXY` | 可选。浏览器里可拖动路线图用的代理地址(腾讯手册的代理方案,Key 不进浏览器,最安全)。两个都没配就用静态图 |
 | `backend/.env` | `TENCENT_MAP_JS_KEY` | 可选。浏览器里可拖动路线图用的 Key(会发给浏览器,要在控制台设置域名白名单,不要和 `TENCENT_MAP_KEY` 共用;配了 `TENCENT_MAP_JS_PROXY` 时不再使用)。没配就用静态图 |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
-| `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选 |
+| `backend/.env` | `ACCESS_CODE` | 可选。访问口令,配了就进入「公开部署模式」:所有接口要口令、会话按浏览器隔离、按 IP 限流(见 `docs/deploy.md`、ADR-0010)。没配时什么都不拦,本机开发照旧。至少 8 位 |
+| `backend/.env` | `LIMIT_CHAT_PER_MINUTE` / `LIMIT_CHAT_PER_DAY` / `LIMIT_CHAT_PER_DAY_TOTAL` | 可选。公开部署时每个 IP 每分钟 / 每天的聊天次数,和全站每天的总数(默认 8 / 80 / 400) |
+| `backend/.env` | `CORS_ORIGINS` | 可选。前后端分开部署时额外允许的前端地址,逗号分隔;用 docker-compose 部署(同一个域名)不需要 |
+| `frontend/.env` | `VITE_API_BASE_URL` | 后端地址,可选。不设用 `http://localhost:8000`;设成空表示和页面同一个域名(docker-compose 部署就是这样) |

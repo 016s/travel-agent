@@ -1,0 +1,14 @@
+# 构建上下文里不放密钥、数据和不需要的东西(Dockerfile 本身也只 COPY 需要的路径,这里是第二道保险)
+.git
+.vscode
+**/.env
+**/.env.*
+backend/data
+backend/tests
+backend/smoke
+**/__pycache__
+**/.pytest_cache
+frontend/node_modules
+frontend/dist
+*_Markdown
+docs
