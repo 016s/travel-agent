@@ -5,6 +5,7 @@ LangGraph 的 tools 节点调用这里的函数。工具失败一律降级成回
 """
 
 import logging
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -16,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 from .itinerary import (
     DayWeather,
     Itinerary,
+    lost_sources,
     same_item_layout,
     weather_by_date,
     with_checked_legs,
@@ -56,7 +58,9 @@ from .websearch import (
     SearchError,
     SearchResult,
     WebSearch,
+    find_source,
     format_page,
+    mentions_place,
     format_results,
     is_official,
     search_official_first,
@@ -94,6 +98,42 @@ class TurnFacts:
     sources: dict[str, SearchResult] = field(default_factory=dict)  # 链接 -> 本轮 web_search 搜到过的结果
     pages: dict[str, str] = field(default_factory=dict)  # 链接 -> 本轮 fetch_page 读过的原文,核对数字用
     links: dict[str, tuple[str, str | None]] = field(default_factory=dict)  # 链接 -> (标题, 站点名):本轮 search_meituan 搜到过的
+
+
+MAX_VERIFY_FETCHES = 8
+MAX_PARALLEL_VERIFY = 4
+
+
+async def read_pages_for_facts(args: dict[str, Any], facts: TurnFacts, web_search: WebSearch | None) -> None:
+    """提交行程前,把「摘要里没写地点名」的来源页面读一遍原文(并发,最多 MAX_VERIFY_FETCHES 个),
+    存进 facts.pages,让 with_verified_facts 能核对页面是不是真的在讲这个地点。读不到的就不核对(不拦)。
+    搜索摘要只有几百字,常常没提地名,只看摘要会误伤正确的来源。"""
+    if web_search is None:
+        return
+    wanted: list[str] = []
+    for day in args.get("days") or []:
+        for item in (day.get("items") or []) if isinstance(day, dict) else []:
+            if not isinstance(item, dict):
+                continue
+            place = str(item.get("place") or "")
+            for fact in item.get("facts") or []:
+                url = fact.get("url") if isinstance(fact, dict) else None
+                hit = find_source(facts.sources, url) if isinstance(url, str) else None
+                if hit is None or hit[0] in facts.pages or hit[0] in wanted:
+                    continue
+                r = hit[1]
+                if not mentions_place(place, r.title, r.summary, r.snippet):
+                    wanted.append(hit[0])
+    gate = asyncio.Semaphore(MAX_PARALLEL_VERIFY)
+
+    async def read(url: str) -> None:
+        async with gate:
+            try:
+                facts.pages[url] = (await web_search.fetch(url)).content
+            except Exception:  # noqa: BLE001 — 读不到只是没法核对,不影响提交
+                logger.info("核对来源时读不到页面,不核对:%s", urlparse(url).netloc)
+
+    await asyncio.gather(*(read(u) for u in wanted[:MAX_VERIFY_FETCHES]))
 
 
 def known_links(facts: TurnFacts) -> dict[str, tuple[str, str | None]]:
@@ -275,8 +315,10 @@ async def _fetch_web(web_search: WebSearch, query: str, facts: TurnFacts, genera
 
 async def _fetch_page(web_search: WebSearch, url: str, start: int, facts: TurnFacts) -> str:
     # 只读本轮 web_search 返回过的链接:来源校验也只认这些,不让模型借抓取工具去任意网址
-    if url not in facts.sources:
+    hit = find_source(facts.sources, url)
+    if hit is None:
         raise ValueError("只能读本轮 web_search 搜到过的链接,请先用 web_search 搜,再读结果里的链接")
+    url = hit[0]  # 用搜索结果里的原始链接:来源核对时按它找原文
     page = await web_search.fetch(url)
     facts.pages[url] = page.content  # 只在本轮内存里用来核对数字,不存库
     return format_page(page, url, start)
@@ -417,14 +459,28 @@ def submit_itinerary(
     # 面板编辑留下的标记(用户改过的条目、用户手填的路程)只在同一趟行程里带过去
     itinerary = with_user_marks(itinerary, same)
     itinerary = with_travel_kept(itinerary, same)
+    claimed = itinerary
     itinerary = with_verified_facts(
         itinerary, facts.sources, date.today().isoformat(), current if same_trip else None, facts.pages
     )
+    lost = lost_sources(claimed, itinerary, facts.sources, facts.pages)
+    if lost:
+        # 记下哪些现实信息没有拿到来源、为什么(不含对话内容和密钥):线上出现「未确认」时靠它排查
+        logger.info("现实信息没有有效来源,改成未确认 %d 条:%s", len(lost), [(p, k, why) for p, k, why in lost])
     # 「了解更多」链接只认本轮 search_meituan 和 web_search 搜到过的;面板上原来就有的同一个地点的保留
     itinerary, dropped_links = with_verified_links(itinerary, known_links(facts), current if same_trip else None)
     if not maps_available:
         itinerary = without_map_claims(itinerary)
     message = "行程已更新"
+    if lost:
+        kinds = {"opening_hours": "开放时间", "ticket_price": "门票", "closure": "闭馆"}
+        listed = "、".join(f"{p}的{kinds[k]}({why})" for p, k, why in lost[:8])
+        message += (
+            f"。有 {len(lost)} 条现实信息没有有效来源,已经改成「未确认」:{listed}。"
+            "facts 的 url 要原样复制本轮 web_search 结果里「链接:」后面的地址。"
+            "如果这些信息本轮确实搜到过,请用正确的链接重新调用 update_itinerary,提交完整的行程(destination 和所有天、所有条目都要带上,不要只交改动的部分);"
+            "没有搜到过的就保持未确认,回复里如实告诉用户这几条没有核实到来源,出行前请自行确认"
+        )
     if dropped_links:
         message += f"。有 {dropped_links} 个链接不是你本轮搜到过的,已经去掉;链接只能用 search_meituan 或 web_search 这一轮返回里出现的"
     return ItineraryUpdate(itinerary=itinerary), message

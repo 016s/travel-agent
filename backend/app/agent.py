@@ -19,6 +19,7 @@
 两种输出在同一条流里按产生顺序交错。
 """
 
+import asyncio
 import json
 import operator
 from collections.abc import AsyncIterator, Callable
@@ -80,10 +81,12 @@ from .sync import (
     travel_conflicts,
 )
 from .tools import (
+    ExternalTool,
     ItineraryUpdate,
     ToolActivity,
     TurnFacts,
     external_tool,
+    read_pages_for_facts,
     run_external,
     submit_itinerary,
 )
@@ -139,7 +142,12 @@ SYSTEM_PROMPT = (
 # 查询(天气、景点、路线)最多用这么多轮;之后只允许提交行程并回复,否则模型可能把轮数
 # 全花在查询上,用户既看不到行程也得不到总结。多出来的 2 轮:提交行程 + 文字回复。
 MAX_LOOKUP_ROUNDS = 6
-MAX_TOOL_ROUNDS = MAX_LOOKUP_ROUNDS + 2
+# 同一轮里并发执行的查询个数;美团单次要十几秒、容易被限流,单独压低
+MAX_PARALLEL_LOOKUPS = 4
+MAX_PARALLEL_MEITUAN = 2
+# 提交行程 + 文字回复 + 1 轮纠错:提交时有现实信息因为链接对不上被改成「未确认」,工具结果会告诉模型,
+# 它可以用正确的链接重新提交一次。平时提交后直接回复就结束,不会多花这一轮
+MAX_TOOL_ROUNDS = MAX_LOOKUP_ROUNDS + 3
 MAPS_UNAVAILABLE_NOTICE = (
     "地图工具当前不可用(没有配置):所有条目都按你自己的知识规划,source 填 model,"
     "no_map_data 设为 true,并在回复里告诉用户这份行程没有实时地图数据。"
@@ -159,12 +167,38 @@ WEB_SEARCH_RULE = (
     # 一般问题:旅游以外的、需要最新信息的问题也联网查
     "回答旅游以外的、需要最新信息的问题(新闻、新品、产品和价格、赛事、政策等)时,也先用 web_search 联网查,"
     "general 填 true,再回答;回答里说明信息的来源和日期,查不到就如实说明,凭已有知识回答的要提醒可能不是最新的。"
-    # 查什么、怎么写进条目
-    "景点的开放时间、门票价格、闭馆或临时调整这类会变的现实信息,不能凭印象写。"
-    "用 web_search 联网查,把查到的写进条目的 facts(kind 取 opening_hours / ticket_price / closure),"
-    "url 填你搜到的那条结果的链接,不要自己编链接。优先采用官方来源(结果里标了【官方】的政府网站、景区官网)。"
-    "不是每个条目都要查:只查用户关心的、或对安排有影响的(比如需要预约、周几闭馆)。"
-    "查到的信息和你的印象不一致时,以查到的为准;只有非官方来源时,在 text 里说明是非官方来源。"
+    # 查什么
+    "景点的开放时间、门票价格、闭馆或临时调整这类会变的现实信息,不能凭印象写,要用 web_search 联网查。"
+    "哪些条目必须查:博物馆、展馆、收费景点、需要预约或购票的地方、有固定闭馆日的地方、演出和展览。"
+    "不需要查的:没有门票、也没有闭馆日的街区、步行街、江边、公园和普通餐厅;这些条目不写 facts,也不要为了凑数写「未确认」。"
+    # 写到哪:界面上条目下面有「开放时间、门票、闭馆」三行,每行带来源链接,这是这类信息唯一该出现的位置
+    "这类信息只有一个正确的位置:条目的 facts。界面会把 facts 显示成条目下面的「开放时间」「门票」「闭馆」三行,"
+    "每行后面附带可以点开的来源;写在别处用户看不到来源,也没法核实。"
+    "每条 fact 写一种信息:kind 取 opening_hours(开放时间,含停止入场时间)、"
+    "ticket_price(门票价格,含免票政策、是否要预约、在哪里预约购票)、closure(每周闭馆日、节假日和临时调整);"
+    "fact 的 text 只写这一项信息本身,简短准确,例如「周二至周日 9:00-17:00,16:00 停止入场」;"
+    "url 填你搜到的那条结果的链接:原样复制结果里「链接:」后面的整串地址,不要改、不要截断、不要自己编链接。"
+    "优先采用官方来源(结果里标了【官方】的政府网站、景区官网)。"
+    "每条 fact 的来源必须是直接讲这个地点的页面:这个地点的名字要出现在那条搜索结果的标题或摘要里。"
+    "本轮会搜到几十条结果,给后面的条目挑来源时尤其要核对:不要拿别的景点、别的区、别的活动的页面凑数"
+    "(比如拿一篇社区活动的通知当城市规划展示馆的开放时间);没有直接讲它的页面,就老实写「未确认」。"
+    # 描述里放什么、不放什么
+    "条目的 description 只写这个地方值得去的理由、看点、玩法、推荐顺序和这次的时间安排(如「建议逛 2.5 小时」),"
+    "不要在 description 里重复这些数字和日期;"
+    "开放时间、停止入场时间、门票价格、免票政策、预约和购票方式、闭馆日、临时调整,一律只写在 facts 里,"
+    "不要写进 description,哪怕只是顺带提一句(「周一闭馆」「需预约」「成人票 30 元」都不要写在 description)。"
+    "查到了就写进 facts,不要因为已经写在 description 或回复里就省掉 facts。"
+    "没有查到来源的信息,description 里同样不能出现具体的时间、价格和日期:只在 facts 里写「未确认」。"
+    "不写 facts 的条目(街区、公园、江边等),description 里也不要断言「免费」「免票」「全天开放」「几点闭馆」「要预约」;"
+    "「预约」「闭馆早」「下午关门」这类说法同样算门票和闭馆信息,有就写进 facts 的 ticket_price / closure,不要留在 description。"
+    # 用户要求补放时
+    "用户在对话里要求把门票、开放时间放进条目时:去搜(已经搜到过的直接用),然后调用 update_itinerary,"
+    "把它们写进对应条目的 facts,附上来源链接,同时把 description 里重复的那几句删掉;"
+    "不要只在回复文字里回答,也不要只改 description。条目的 facts 里已经标着「未确认」的,用户要求补充时要重新搜索,查到后用新的 facts 替换它。"
+    # 提交前自检
+    "调用 update_itinerary 前逐个条目检查:必须查的条目是不是都写了 facts;每条 fact 的 url 是不是原样复制自搜索结果;"
+    "description 里是不是还留着时间、价格、闭馆的内容。"
+    "查到的信息和你的印象不一致时,以查到的为准;只有非官方来源时,在这条 fact 的 text 里注明是非官方来源。"
     # 怎么判断结果
     "搜索结果不一定都可信、都相关、都够新,每条都要自己判断:它说的是不是你要查的这个地方"
     "(同名或相邻的别的景点、泛泛的政务页面不算,相关度高也可能说的是别的地方);"
@@ -176,8 +210,8 @@ WEB_SEARCH_RULE = (
     "摘要不够用,就用 fetch_page 读搜到的那条结果的原文,核对摘要说的是不是真的;"
     "重要的信息(开放时间、闭馆)找两个来源交叉核对,说法不一致就如实告诉用户,不要自己挑一个。"
     # 实在找不到:未确认 + 如实说明 + 下一步
-    "试过之后仍没有可靠、相关、够新的来源:facts 里写「未确认」;只有较旧或非官方的来源时可以写出来,"
-    "但要在 text 里说明。回复里要说清楚哪些信息没有查到可靠来源,可以这样讲:"
+    "试过之后仍没有可靠、相关、够新的来源:这一项的 fact 写「未确认」(text 就是这三个字,不带 url);"
+    "只有较旧或非官方的来源时可以写出来,但要在这条 fact 的 text 里注明。回复里要说清楚哪些信息没有查到可靠来源,可以这样讲:"
     "「我查了公开网页,暂时没有找到能确认……的可靠来源,可能是这个信息没有公开、最近有变动,"
     "或者关键词没对上。你可以:①我换关键词再查;②你把官网或公众号上的内容发给我,我按它整理;"
     "③我把官网入口告诉你,出行前你自己到景区官网、官方公众号或打电话核实。」"
@@ -292,7 +326,7 @@ def trim_history(
 FACTS_KEPT_NOTE = (
     "条目里的 facts 是已经核实过来源的现实信息(来源链接等由服务端另外保存,这里不显示)。"
     "提交行程时不用重新写它们:你没写、写错或换了说法,服务端会保留原来核实过的;"
-    "只有这次重新联网查过,才写新的 facts。"
+    "只有这次重新联网查过,才写新的 facts。条目的 description 里不要再复述开放时间、门票、闭馆。"
 )
 
 
@@ -553,36 +587,66 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
         pages=dict(state.get("pages") or {}),
         links=dict(state.get("links") or {}),
     )
-    results: list[ToolMessage] = []
-    # 逐个执行,不并发:同一轮里后面的调用(提交行程)要用到前面查到的事实
-    for call in last.tool_calls:
-        name, args = call["name"], call["args"]
-        no_lookup_needed = (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name, SAVE_INFERENCE_TOOL.name)
+    calls = last.tool_calls
+    contents: list[str | None] = [None] * len(calls)
+    lookups: list[tuple[int, ExternalTool]] = []  # (这是第几个调用, 要执行的外部查询)
+    local = (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name, SAVE_INFERENCE_TOOL.name)
+    # 第一遍:按顺序分类。不需要联网的(记笔记、提交行程)留到查询都做完之后;被拒绝的当场有结果;外部查询攒起来
+    for i, call in enumerate(calls):
+        name = call["name"]
         if state.get("refresh") and name not in (UPDATE_ITINERARY_TOOL.name, GET_ROUTE_TOOL.name):
             # 刷新路程期间只许查路程和提交行程,模型硬调别的也不执行
-            content = REFRESH_ONLY_ROUTES_RESULT
-        elif name not in no_lookup_needed and not lookups_allowed:
-            content = LOOKUPS_EXHAUSTED_RESULT
-        elif name == SAVE_NOTE_TOOL.name and ctx.notes is not None:
+            contents[i] = REFRESH_ONLY_ROUTES_RESULT
+        elif name not in local and not lookups_allowed:
+            contents[i] = LOOKUPS_EXHAUSTED_RESULT
+        elif (
+            (name == SAVE_NOTE_TOOL.name and ctx.notes is not None)
+            # 只在用户有改动的这一轮才有记推测的工具;模型凭空调用就当没有
+            or (name == SAVE_INFERENCE_TOOL.name and ctx.notes is not None and state.get("changes"))
+            or name == UPDATE_ITINERARY_TOOL.name
+        ):
+            continue
+        elif (external := external_tool(name, call["args"], ctx.weather, ctx.maps, facts, ctx.web_search, ctx.meituan)) is not None:
+            lookups.append((i, external))
+        else:
+            contents[i] = f"错误:未知工具 {name}"
+    # 第二遍:同一轮里的查询互不依赖,并发执行(串行的话,几个各要十几秒的美团查询要排队几十秒)。
+    # 地图接口自己有间隔和限流重试(maps.TencentMapProvider),并发不会撞上每秒上限;
+    # 美团单独限制并发,免得被限流。run_external 不抛异常,失败都变成给模型的文字
+    pools = {SEARCH_MEITUAN_TOOL.name: asyncio.Semaphore(MAX_PARALLEL_MEITUAN)}
+    shared = asyncio.Semaphore(MAX_PARALLEL_LOOKUPS)
+
+    async def run_lookup(tool: ExternalTool) -> str:
+        async with pools.get(tool.name, shared):
+            return await run_external(tool, emit)
+
+    for (i, _), content in zip(lookups, await asyncio.gather(*(run_lookup(t) for _, t in lookups))):
+        contents[i] = content
+    # 第三遍:按原来的顺序处理记笔记和提交行程。提交时本轮所有查询的结果都已经在 facts 里了
+    for i, call in enumerate(calls):
+        if contents[i] is not None:
+            continue
+        name, args = call["name"], call["args"]
+        if name == SAVE_NOTE_TOOL.name:
             saved, content = ctx.notes.save_stated(args)
             if saved is not None:
                 emit(saved)
-        elif name == SAVE_INFERENCE_TOOL.name and ctx.notes is not None and state.get("changes"):
-            # 只在用户有改动的这一轮才有这个工具;模型凭空调用就当没有
+        elif name == SAVE_INFERENCE_TOOL.name:
             saved, content = ctx.notes.save_inferred(args)
             if saved is not None:
                 emit(saved)
-        elif (external := external_tool(name, args, ctx.weather, ctx.maps, facts, ctx.web_search, ctx.meituan)) is not None:
-            content = await run_external(external, emit)
-        elif name == UPDATE_ITINERARY_TOOL.name:
+        else:  # update_itinerary
+            await read_pages_for_facts(args, facts, ctx.web_search)
             update, content = submit_itinerary(
                 args, facts, current, ctx.maps is not None, routes_only=bool(state.get("refresh"))
             )
             if update is not None:
                 emit(update)
-        else:
-            content = f"错误:未知工具 {name}"
-        results.append(ToolMessage(content, tool_call_id=call["id"], name=name))
+        contents[i] = content
+    results = [
+        ToolMessage(content or "", tool_call_id=call["id"], name=call["name"])
+        for call, content in zip(calls, contents)
+    ]
     return {
         "messages": results,
         "weather": facts.weather,

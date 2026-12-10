@@ -16,7 +16,7 @@ from test_chat_api import make_client, parse_sse, teardown_function  # noqa: F40
 from test_itinerary_api import ITINERARY, post_chat, tool_call_response
 
 
-def hit(url: str, title: str = "标题", summary: str = "开放时间 8:00-18:00", date: str | None = "2026-03-10T16:00:00+00:00",
+def hit(url: str, title: str = "宽窄巷子开放时间和门票", summary: str = "开放时间 8:00-18:00", date: str | None = "2026-03-10T16:00:00+00:00",
         authority: int = 3, site_name: str | None = "某网站", rerank: float = 2.0) -> dict:
     return {
         "rerank_score": rerank,
@@ -240,7 +240,8 @@ def test_a_query_that_already_limits_the_site_is_not_limited_again():
 
 
 def test_an_official_source_is_marked_official_on_the_fact_and_unofficial_ones_are_not():
-    search, _ = search_service([("site:gov.cn", [GOV])])
+    gov = hit("https://wlt.sc.gov.cn/notice", "宽窄巷子恢复开放通知", "3月31日起恢复正常开放", site_name="四川省文旅厅")
+    search, _ = search_service([("site:gov.cn", [gov])])
     use(search)
     submitted = trip_with(fact("opening_hours", "3月31日起恢复开放", "https://wlt.sc.gov.cn/notice"))
     fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), tool_call_response(submitted, "u1"), "好"])

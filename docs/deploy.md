@@ -48,9 +48,11 @@ git clone https://github.com/016s/travel-agent.git && cd travel-agent
 bash scripts/setup-keys.sh          # 交互式向导,写 backend/.env(DeepSeek、天气通、腾讯地图、美团的 Key)
 ```
 
-然后往 `backend/.env` 末尾加访问口令(**至少 8 位,别和任何别的密码一样**):
+向导只问各种 Key。**`LLM_BASE_URL` 和 `LLM_MODEL` 也是必填项,没有默认值,向导不会替你填**,缺了发消息时会提示「模型未配置」。再往 `backend/.env` 末尾加这两行和访问口令(口令**至少 8 位,别和任何别的密码一样**)。追加之前先补一个换行:文件末尾没有换行时,新内容会粘到上一行的值后面,把那个 Key 弄坏,而且看起来没有任何异常:
 
 ```bash
+[ -n "$(tail -c1 backend/.env)" ] && echo >> backend/.env
+printf 'LLM_BASE_URL=https://api.deepseek.com\nLLM_MODEL=deepseek-flash\n' >> backend/.env
 echo "ACCESS_CODE=$(openssl rand -base64 12 | tr -d '/+=')" >> backend/.env
 grep -c '^ACCESS_CODE=' backend/.env   # 应该输出 1;口令本身用 grep ACCESS_CODE backend/.env 看,发给面试官
 ```
@@ -95,10 +97,11 @@ curl -s -H "X-Access-Code: 口令" -H "X-Client-Id: $(openssl rand -hex 16)" htt
 ## 6. 日常运维
 
 ```bash
-docker compose logs -f backend              # 看后端日志(看到的是访问记录和错误,不含 Key 和对话内容)
+docker compose logs -f backend              # 看后端日志:访问记录、错误、联网搜索结果数、来源被改成「未确认」的原因。不含 Key,但有搜索词和地名
+docker compose logs -t --since 30m backend | grep -E "联网搜索|没有有效来源|POST /api/chat"   # 带时间,按时间对应是哪一次对话
 docker compose logs -f web                  # nginx 访问日志
 git pull && docker compose up -d --build    # 更新到新版本(会话数据在数据卷里,不会丢)
-docker compose restart backend              # 改了 backend/.env 之后要重启才生效(限流计数也会清零)
+docker compose up -d backend                # 改了 backend/.env 之后用它(限流计数也会清零)。注意:`restart` 不会重新读 .env,改了也不生效
 docker compose down                         # 停止(数据保留);加 -v 会连数据库一起删掉
 ```
 
@@ -117,7 +120,7 @@ docker run --rm -v travel-agent_travel-data:/data -v "$PWD":/backup alpine cp /d
 - 没有口令的请求一律 401;口令输错 10 次锁 10 分钟;口令太短或没配,后端拒绝启动。
 - 每个浏览器只能看到自己的行程和偏好笔记;别人的会话和不存在的一样回 404。
 - 按 IP 限制聊天、导出 PDF、路线图的次数,聊天另有全站每天总数,额度不会被一个人刷光。
-- 所有密钥只在后端容器的环境变量里,不进镜像、不进 Git、不发给浏览器;日志里对 Key 脱敏;LangSmith 追踪关闭,对话内容不会发给第三方。
+- 所有密钥只在后端容器的环境变量里,不进镜像、不进 Git、不发给浏览器;日志里对 Key 脱敏;LangSmith 追踪在 compose 里强制关闭(优先于 `backend/.env`,本机调试开着它也不会带到线上),对话内容不会发给第三方。
 - 容器用非 root、只读文件系统、去掉全部特权运行;后端端口不对外。
 
 **没有解决的**(需要你知道):
@@ -145,4 +148,4 @@ WEB_PORT=8080 docker compose up --build
 | 回复一次性出现,不是逐字 | 前面又套了别的代理(CDN、云厂商的负载均衡)在缓冲;直接用服务器 IP 访问确认 |
 | 所有访客都显示 429 | 看起来像同一个 IP(IPv6 经 Docker 用户态代理会丢失来源 IP);安全组只放行 IPv4,或调大 `LIMIT_*` |
 | 面试官说「请求太频繁」 | 触发了限流,等一分钟;当天次数用完要等第二天,或调大 `LIMIT_CHAT_PER_DAY` 后重启后端 |
-| 口令页一直提示口令不对 | 注意首尾空格;输错太多会被锁 10 分钟(`docker compose restart backend` 可立即清零) |
+| 口令页一直提示口令不对 | 注意首尾空格;输错太多会被锁 10 分钟(`docker compose up -d --force-recreate backend` 可立即清零) |

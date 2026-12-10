@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator, model_serializer, model_
 
 from .llm import ToolSpec
 from .placelinks import is_app_short_link, is_product_title, is_search_link, search_link
-from .websearch import SearchResult, is_official, numbers_not_in
+from .websearch import SearchResult, find_source, is_official, mentions_place, numbers_not_in
 
 Period = Literal["morning", "afternoon", "evening"]
 # map = 地图数据,weather = 天气服务,model = 模型知识
@@ -103,7 +103,13 @@ class ItineraryItem(BaseModel):
         description="旧数据遗留的时段显示名。已有条目原样保留,新增条目不要填。",
     )
     place: str
-    description: str = ""
+    description: str = Field(
+        default="",
+        description=(
+            "这个地方值得去的理由、看点、玩法和时间安排。不要写开放时间、门票价格、预约购票方式、闭馆日:"
+            "它们只写在 facts 里"
+        ),
+    )
     travel: TravelLeg | None = Field(
         default=None,
         description=(
@@ -128,8 +134,10 @@ class ItineraryItem(BaseModel):
     facts: list[Fact] = Field(
         default_factory=list,
         description=(
-            "这个地点会变化的现实信息(开放时间、门票、闭馆)。每条必须有 web_search 搜到的来源链接;"
-            "没有可靠来源就把 text 写「未确认」,不要凭印象填。没查过的信息不要写在这里"
+            "这个地点会变化的现实信息的唯一位置:开放时间(opening_hours)、门票和预约(ticket_price)、闭馆(closure),"
+            "界面显示在条目下面,每条附来源链接。博物馆、展馆、收费景点、需要预约或有闭馆日的地方必须写;"
+            "这些信息不要写进 description。每条必须有 web_search 搜到的来源链接(原样复制);"
+            "没有可靠来源就把这条 fact 的 text 写「未确认」,不要凭印象填。没查过的信息不要写在这里"
         ),
     )
 
@@ -474,9 +482,16 @@ def with_verified_facts(
             kept = by_place[item.place].pop(0) if by_place.get(item.place) else []
             fresh: list[Fact] = []
             for fact in item.facts:
-                found = sources.get(fact.url) if fact.url else None
+                # 链接写得和搜索结果差一个 #1、末尾斜杠、http/https 都算同一个页面(find_source);
+                # 仍然只认本轮真的搜到过的页面
+                hit = find_source(sources, fact.url) if fact.url else None
+                found = hit[1] if hit else None
                 if found is not None:
                     evidence = (found.title, found.summary, found.snippet, (pages or {}).get(found.url, ""))
+                    # 读过原文、而且原文和摘要里都没有这个地点:页面讲的是别的地方,不能当来源,留给「未确认」。
+                    # 没读过原文(读不到、超出上限)就无法判断,不拦:摘要很短,常常没写地名
+                    if found.url in (pages or {}) and not mentions_place(item.place, *evidence):
+                        continue
                     fresh.append(
                         Fact(
                             kind=fact.kind,
@@ -499,6 +514,31 @@ def with_verified_facts(
             items.append(item.model_copy(update={"facts": facts}))
         days.append(day.model_copy(update={"items": items}))
     return itinerary.model_copy(update={"days": days})
+
+
+def lost_sources(
+    before: "Itinerary", after: "Itinerary", sources: dict[str, SearchResult], pages: dict[str, str] | None = None
+) -> list[tuple[str, FactKind, str]]:
+    """模型写了具体内容、但 with_verified_facts 因为没有有效来源改成「未确认」的现实信息:
+    [(地点, 种类, 原因)]。用来告诉模型哪些没有被采纳、为什么,也记进日志方便排查。
+    原因有三种:没写 url;url 不是本轮 web_search 搜到过的页面;页面是搜到过的,但没有提到这个地点。"""
+    lost: list[tuple[str, FactKind, str]] = []
+    for day_before, day_after in zip(before.days, after.days):
+        for item_before, item_after in zip(day_before.items, day_after.items):
+            unconfirmed = {f.kind for f in item_after.facts if f.unconfirmed}
+            seen: set[FactKind] = set()
+            for fact in item_before.facts:
+                if fact.kind in unconfirmed and fact.kind not in seen and fact.text.strip() != UNCONFIRMED_TEXT:
+                    seen.add(fact.kind)
+                    hit = find_source(sources, fact.url) if fact.url else None
+                    if not fact.url:
+                        why = "没有写 url"
+                    elif hit is None:
+                        why = "url 不是本轮 web_search 返回过的页面"
+                    else:
+                        why = "这个页面讲的不是这个地点(原文里没有它的名字),请换一个直接介绍它的页面,没有就写「未确认」"
+                    lost.append((item_before.place, fact.kind, why))
+    return lost
 
 
 _SITE_BY_HOST = (
@@ -549,12 +589,12 @@ def with_verified_links(
             kept = by_place[item.place].pop(0) if by_place.get(item.place) else []
             fresh: list[ItemLink] = []
             for link in item.links:
-                found = known.get(link.url.strip())
-                if found is None:
+                hit = find_source(known, link.url)
+                if hit is None:
                     dropped += 1
                     continue
-                title, hint = found
-                fresh.append(ItemLink(title=title.strip()[:60] or link.title, url=link.url.strip(), site=site_label(link.url, hint)))
+                real_url, (title, hint) = hit  # 用搜索结果里的链接,不用模型转抄的(可能少了符号)
+                fresh.append(ItemLink(title=title.strip()[:60] or link.title, url=real_url, site=site_label(real_url, hint)))
             merged: list[ItemLink] = []
             for link in [*fresh, *kept]:
                 if all(link.url != other.url for other in merged):

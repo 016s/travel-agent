@@ -57,6 +57,14 @@ logger = logging.getLogger(__name__)
 
 # 按文件位置定位 backend/.env,不依赖启动时的工作目录;已存在的环境变量优先
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+# 日志:本项目自己的记录(搜索、来源被改成「未确认」的原因……)默认输出 INFO,否则线上看不到;
+# 别的库保持 WARNING。httpx / httpcore 在 INFO 级别会把完整请求地址写进日志,而地图 Key、天气通
+# 地址就在请求地址里,所以它们必须停在 WARNING 以上。LOG_LEVEL 可以改本项目的级别(如 WARNING)
+logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("app").setLevel((os.environ.get("LOG_LEVEL") or "INFO").upper())
+for _noisy in ("httpx", "httpcore", "mcp"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 check_deploy_config()  # 容器里没配口令就拒绝启动,见 guard.check_deploy_config
 
 # require_access 对所有接口生效:公开部署模式(配了 ACCESS_CODE)下没有口令一律 401,没配时什么都不拦(见 guard.py)

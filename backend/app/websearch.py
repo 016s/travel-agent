@@ -244,10 +244,50 @@ def _failure(kind: str, what: str, status: int, retried: bool) -> SearchError:
     return SearchError(text, kind)
 
 
+_RESULT_MARKER = re.compile(r"(#\d+)+$")
+
+
+def clean_result_url(url: str) -> str:
+    """搜索接口会在结果链接末尾追加 #1、#7#28#7 这样的序号(实测真实返回)。它不是页面地址的一部分
+    (带不带读到的网页一样),但模型复制链接时常常把它丢掉,严格比较就对不上。入口处去掉。"""
+    return _RESULT_MARKER.sub("", url)
+
+
+def link_key(url: str) -> str:
+    """比较两个链接是不是同一个页面用的键:不分 http/https、大小写和 www.,忽略 # 之后的部分和末尾的 /。
+    查询参数(?id=…)要保留:很多政府网站靠它区分不同的页面。"""
+    parts = urlparse(url.strip())
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{host}{parts.path.rstrip('/')}{query}"
+
+
+def find_source[T](known: dict[str, T], url: str) -> tuple[str, T] | None:
+    """在本轮搜到过的链接里找模型写的这一个:先精确匹配,再按 link_key 匹配。
+    返回 (搜索结果里的原始链接, 对应的值);没搜到过就是 None。仍然只认本轮真的搜到过的页面。"""
+    url = url.strip()
+    if url in known:
+        return url, known[url]
+    key = link_key(url)
+    if not key:
+        return None
+    for candidate, value in known.items():
+        if link_key(candidate) == key:
+            return candidate, value
+    # 政府网站常在链接里带一个随机参数(?WxUg5ztDmi=1793…),模型转抄时常常漏掉整段查询。
+    # 只在模型写的链接完全没有查询、而且本轮搜到的链接里恰好只有一条路径相同时才算同一页:
+    # 同一个路径下有好几个 ?id= 不同的页面(模型抄错了 id)时,猜不出是哪个,不认。
+    if "?" not in url:
+        same_path = [(c, v) for c, v in known.items() if link_key(c).split("?")[0] == key]
+        if len(same_path) == 1:
+            return same_path[0]
+    return None
+
+
 def _to_result(row: dict) -> SearchResult:
     return SearchResult(
         title=row.get("title") or "",
-        url=row.get("url") or "",
+        url=clean_result_url(row.get("url") or ""),
         summary=row.get("summary") or row.get("snippet") or "",
         snippet=row.get("snippet") or "",
         site_name=row.get("site_name"),
@@ -376,6 +416,31 @@ def official_query(query: str) -> str:
     """同一个搜索词限定到政府网站的版本:先搜官方,搜不到再搜全网。
     先截短再加限定,免得接口按长度上限截断时把 site: 切掉。"""
     return query[: MAX_QUERY_CHARS - len(_OFFICIAL_SUFFIX)] + _OFFICIAL_SUFFIX
+
+
+_BRACKETS = re.compile(r"[((\[【][^))\]】]*[))\]】]")
+_SKIP = re.compile(r"[\s·・、,,\-—_()()\[\]【】]+")
+
+
+def place_names(place: str) -> list[str]:
+    """一个地点在网页里可能的写法:去掉括号里的补充(「上海博物馆(东馆)」->「上海博物馆」),
+    也试把括号里的内容并进去(「上海博物馆东馆」)。空白和间隔号不影响比较。太短(不足 2 个字)的不用。"""
+    full = _SKIP.sub("", _BRACKETS.sub(lambda m: m.group(0)[1:-1], place))
+    base = _SKIP.sub("", _BRACKETS.sub("", place))
+    return [n for n in dict.fromkeys((full, base)) if len(n) >= 2]
+
+
+def mentions_place(place: str, *evidence: str) -> bool:
+    """来源页面(标题、摘要、读过的原文)里有没有提到这个地点。没有,说明模型从本轮搜到的几十条结果里
+    挑错了:链接确实是搜到过的,但页面讲的是别的地方(同一轮要给十几个地点各挑一条来源,后面的最容易错)。
+    地点名无法识别时(太短)不挡,免得误伤。"""
+    names = place_names(place)
+    if not names:
+        return True
+    text = _SKIP.sub("", "".join(evidence))
+    if not re.search(r"[\u4e00-\u9fff]", text):
+        return True  # 英文等页面(如 english.shanghai.gov.cn):中文地名对不上不代表讲的是别处,不拦
+    return any(n in text for n in names)
 
 
 def numbers_not_in(text: str, *evidence: str) -> bool:

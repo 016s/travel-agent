@@ -5,6 +5,7 @@ import ItineraryPanel from './ItineraryPanel'
 import { parseItinerary } from './itinerary'
 import type { Itinerary } from './itinerary'
 import { parseSse } from './sse'
+import { toolActivityText, withToolStatus } from './toolActivity'
 
 import { apiFetch } from './api'
 import { deleteNote, errorMessage, updateNote } from './conversations'
@@ -89,6 +90,8 @@ export default function Chat({
   // 对话超出模型上下文:重试没有用,要引导用户带着行程开新对话
   const [contextTooLong, setContextTooLong] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
+  // 同一轮里几个查询是同时进行的:正在进行的都记着,最后一个结束才清掉提示,不是第一个结束就清
+  const runningTools = useRef<string[]>([])
   // 刷新页面时先拿服务端存的行程,再看有没有没同步的草稿盖上去
   const [itinerary, setItinerary] = useState<Itinerary | null>(
     () => loadDraft(conversationId, initialItinerary) ?? initialItinerary,
@@ -271,7 +274,8 @@ export default function Chat({
             addNotice(askedAt, '已同步:助理已收到你的改动')
           } else if (event === 'tool') {
             const { status, label } = data as { status: string; label: string }
-            setToolActivity(status === 'running' ? label : null)
+            runningTools.current = withToolStatus(runningTools.current, status, label)
+            setToolActivity(toolActivityText(runningTools.current))
           } else if (event === 'error') {
             finished = true
             failed = true
@@ -302,6 +306,7 @@ export default function Chat({
     } catch (err) {
       setError(errorMessage(err, '发生未知错误'))
     } finally {
+      runningTools.current = []
       setToolActivity(null)
       setSending(false)
       if (targetId) onSaved?.()
