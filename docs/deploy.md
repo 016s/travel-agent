@@ -45,17 +45,18 @@ docker compose version          # 能显示版本就装好了
 
 ```bash
 git clone https://github.com/016s/travel-agent.git && cd travel-agent
-bash scripts/setup-keys.sh          # 交互式向导,写 backend/.env(DeepSeek、天气通、腾讯地图、美团的 Key)
+bash scripts/setup-keys.sh          # 交互式向导,写 backend/.env(DeepSeek 的 Key、接口地址、模型名,天气通 MCP 地址,腾讯地图 Key;美团 Token 可选)
 ```
 
-向导只问各种 Key。**`LLM_BASE_URL` 和 `LLM_MODEL` 也是必填项,没有默认值,向导不会替你填**,缺了发消息时会提示「模型未配置」。再往 `backend/.env` 末尾加这两行和访问口令(口令**至少 8 位,别和任何别的密码一样**)。追加之前先补一个换行:文件末尾没有换行时,新内容会粘到上一行的值后面,把那个 Key 弄坏,而且看起来没有任何异常:
+向导会问 DeepSeek 的 API Key、接口地址(`LLM_BASE_URL`)和模型名(`LLM_MODEL`),以及天气通地址、腾讯地图 Key,最后是可选的美团 Token(回车跳过)。还差**访问口令**(**至少 8 位,别和任何别的密码一样**),往 `backend/.env` 末尾追加一行。追加之前先补一个换行:文件末尾没有换行时,新内容会粘到上一行的值后面,把那个 Key 弄坏,而且看起来没有任何异常:
 
 ```bash
 [ -n "$(tail -c1 backend/.env)" ] && echo >> backend/.env
-printf 'LLM_BASE_URL=https://api.deepseek.com\nLLM_MODEL=deepseek-flash\n' >> backend/.env
 echo "ACCESS_CODE=$(openssl rand -base64 12 | tr -d '/+=')" >> backend/.env
 grep -c '^ACCESS_CODE=' backend/.env   # 应该输出 1;口令本身用 grep ACCESS_CODE backend/.env 看,发给面试官
 ```
+
+> 用 DeepSeek 官方服务时接口地址填 `https://api.deepseek.com`,模型名填 `deepseek-chat`(或控制台上开通的其他模型名)。
 
 可选的调整(都写在 `backend/.env`):
 

@@ -237,17 +237,69 @@ ask_required_url() {
   return 1
 }
 
+# ask_required_visible KEY "提示" 与 ask_required 一样必填(最多问 3 次),
+# 但输入可见、直接显示在屏幕上:用于接口地址、模型名这类不是秘密、需要看清有没有粘对的值。
+# 已有配置时直接按回车保留(和库里的 ask 一致)。
+ask_required_visible() {
+  local key="$1" prompt="$2" attempt value
+  for attempt in 1 2 3; do
+    printf -v "$key" '%s' ""
+    ask "$key" "$prompt" || true
+    value="${!key//[[:space:]]/}"
+    if [[ -n "$value" ]]; then
+      printf -v "$key" '%s' "$value"
+      return 0
+    fi
+    (( attempt < 3 )) && warn "没有输入内容,请重新输入(还可以再试 $((3 - attempt)) 次)"
+  done
+  return 1
+}
+
+# ask_required_visible_url KEY "提示" 与 ask_required_visible 一样,但值必须以 http:// 或 https:// 开头。
+ask_required_visible_url() {
+  local key="$1" prompt="$2" attempt value
+  for attempt in 1 2 3; do
+    printf -v "$key" '%s' ""
+    ask "$key" "$prompt" || true
+    value="${!key//[[:space:]]/}"
+    if [[ "$value" == http://* || "$value" == https://* ]]; then
+      printf -v "$key" '%s' "$value"
+      return 0
+    fi
+    if [[ -n "$value" ]]; then
+      (( attempt < 3 )) && warn "这不是以 http:// 或 https:// 开头的地址(还可以再试 $((3 - attempt)) 次)"
+    else
+      (( attempt < 3 )) && warn "没有输入内容,请重新输入(还可以再试 $((3 - attempt)) 次)"
+    fi
+  done
+  return 1
+}
+
+# ask_optional KEY "提示" 读取一个可选的值(隐藏输入),用于不配也能用的项。
+# 已有配置时直接按回车保留;空输入直接跳过(不重问、不列入待办);拿到非空值返回 0(存入 $KEY)。
+ask_optional() {
+  local key="$1" prompt="$2" value
+  printf -v "$key" '%s' ""
+  ask_secret "$key" "$prompt" || true
+  value="${!key//[[:space:]]/}"
+  if [[ -n "$value" ]]; then
+    printf -v "$key" '%s' "$value"
+    return 0
+  fi
+  return 1
+}
+
 run_wizard() {
 
 # 默认写到 backend/.env,与从哪个目录运行无关。
 # WIZARD_ENV_FILE 用来改写目标文件(自动化测试用它指向临时文件,绝不能碰真实的 .env)。
 ENV_FILE="${WIZARD_ENV_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/backend/.env}"
 
-TOTAL_STAGES=3
+TOTAL_STAGES=4
 
-banner "Voyage:配置 DeepSeek、腾讯地图与天气通"
+banner "Voyage:配置 DeepSeek、腾讯地图、天气通与美团"
 
-stage "DeepSeek:模型 API Key"
+stage "DeepSeek:模型 API Key、接口地址与模型名"
 say "聊天用的模型。Key 只会写进 backend/.env(已被 git 忽略)。"
 open_url "https://platform.deepseek.com/api_keys"
 step "登录后进入「API keys」页面,点「创建 API key」,起个名字。"
@@ -259,7 +311,19 @@ else
   warn "没有输入 DeepSeek Key,已跳过(没有写入任何内容)"
   SKIPPED+=("DeepSeek API Key:重新运行 bash scripts/setup-keys.sh 补上")
 fi
-note "LLM_BASE_URL / LLM_MODEL 也是必填项,没有默认值,向导不会替你填:请手动写进 backend/.env(见 README 的环境变量表)。"
+note "接口地址和模型名都是必填项,没有默认值;用 DeepSeek 官方服务时地址是 https://api.deepseek.com,模型名如 deepseek-chat(见 README 的环境变量表)。"
+if ask_required_visible_url LLM_BASE_URL "模型接口地址(如 https://api.deepseek.com):"; then
+  write_env LLM_BASE_URL "$LLM_BASE_URL"
+else
+  warn "没有输入有效的模型接口地址,已跳过(没有写入任何内容)"
+  SKIPPED+=("模型接口地址 LLM_BASE_URL:重新运行 bash scripts/setup-keys.sh 补上")
+fi
+if ask_required_visible LLM_MODEL "模型名(如 deepseek-chat):"; then
+  write_env LLM_MODEL "$LLM_MODEL"
+else
+  warn "没有输入模型名,已跳过(没有写入任何内容)"
+  SKIPPED+=("模型名 LLM_MODEL:重新运行 bash scripts/setup-keys.sh 补上")
+fi
 pause "按 Enter 继续"
 
 stage "腾讯地图:WebService Key"
@@ -272,7 +336,6 @@ step "到「配额管理 → 账户额度」给这个 Key 分配调用额度(只
 step "复制生成的 Key。"
 note "个人开发者额度:地点搜索每天 200 次,其余大多数接口每天 6000 次,并发 5。"
 note "如果控制台给这个 Key 开了「签名校验」,还要把 Secret Key 手动写进 backend/.env 的 TENCENT_MAP_SK(见 README)。"
-note "想让助手查美团和大众点评的真实商家(餐厅、酒店、景点门票):到美团开发者中心(developer.meituan.com)申请 Token,手动写进 backend/.env 的 MEITUAN_API_KEY(见 README「了解更多链接」)。不配也能用。"
 note "想要行程面板里可拖动、缩放的路线图:另建一把 Key(不要勾选产品,在控制台设域名白名单 localhost),手动写进 backend/.env 的 TENCENT_MAP_JS_KEY;或配代理 TENCENT_MAP_JS_PROXY(见 README「每天的路线图」)。不配则用静态图。"
 if ask_required TENCENT_MAP_KEY "粘贴腾讯地图 WebService Key:"; then
   write_env TENCENT_MAP_KEY "$TENCENT_MAP_KEY"
@@ -294,6 +357,17 @@ if ask_required_url WEATHER_MCP_URL "粘贴天气通 MCP 地址:"; then
 else
   warn "没有输入有效的天气通地址,已跳过(没有写入任何内容)"
   SKIPPED+=("天气通 MCP 地址:重新运行 bash scripts/setup-keys.sh 补上;在此之前天气只能用腾讯天气(今天起 7 天)")
+fi
+
+stage "美团(可选):旅行助手 Token"
+say "让助手能查美团和大众点评上的真实商家(餐厅、酒店、景点门票),条目下面多出「了解更多」链接。"
+say "不配也能用:只是没有美团查询,链接只来自联网搜索。Token 只会写进 backend/.env(已被 git 忽略),输入时不会回显。"
+open_url "https://developer.meituan.com/zh/v2/dev/token"
+step "登录美团开发者中心(需要入驻个人开发者),进入「旅行助手」的 Token 页面。"
+step "复制 Token。"
+note "留空直接按回车就跳过这一项(可选);以后想配重新运行 bash scripts/setup-keys.sh 即可。"
+if ask_optional MEITUAN_API_KEY "粘贴美团 Token(回车跳过):"; then
+  write_env MEITUAN_API_KEY "$MEITUAN_API_KEY"
 fi
 
 finish

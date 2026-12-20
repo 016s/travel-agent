@@ -275,7 +275,7 @@ test('换成另一个行程(目的地不同)后,不会把上一个行程的图�
 type Call = { kind: string; args: unknown[] }
 
 /**
- * 假的腾讯地图 JS API GL:只记录怎么被调用的。方法的有无严格照「腾讯地图JavaScriptGL_Markdown」参考手册:
+ * 假的腾讯地图 JS API GL:只记录怎么被调用的。方法的有无严格照「api-docs/腾讯地图JavaScriptGL_Markdown」参考手册:
  * - Map:有 destroy、fitBounds、setBoundary 等;
  * - MultiMarker:没有 destroy,只能 setMap(null) 移除、setGeometries / setStyles 更新;
  * - MultiPolyline:有 destroy、setGeometries、setStyles。

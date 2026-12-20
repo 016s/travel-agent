@@ -10,5 +10,5 @@ backend/smoke
 **/.pytest_cache
 frontend/node_modules
 frontend/dist
-*_Markdown
+api-docs
 docs

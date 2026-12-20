@@ -1,6 +1,6 @@
 /** 腾讯地图 JavaScript API GL(可拖动、缩放的交互地图)的最小类型声明和脚本加载。
  *
- * 声明只包含本项目用到的类和方法,且严格照仓库里的「腾讯地图JavaScriptGL_Markdown」参考手册:
+ * 声明只包含本项目用到的类和方法,且严格照「api-docs/腾讯地图JavaScriptGL_Markdown」参考手册:
  * 手册里没有的方法(比如 MultiMarker.destroy)这里就不声明,调用会在编译时报错。
  * 脚本从 map.qq.com 加载;Key 的两种给法见 loadTMap。 */
 

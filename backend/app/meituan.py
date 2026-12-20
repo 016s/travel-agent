@@ -1,6 +1,6 @@
 """美团旅行助手(skill):查餐厅、酒店、景点和门票、打卡地点,结果带大众点评链接。
 
-美团官方给的是一个命令行工具(npm 包 `@meituan-travel/ht-ai`,说明见仓库根目录的「美团Skill_12_Markdown」),
+美团官方给的是一个命令行工具(npm 包 `@meituan-travel/ht-ai`,说明见「api-docs/美团Skill_12_Markdown」),
 它做的事只有一件:向 MEITUAN_URL 发一个 HTTP 请求。读过包里的代码(只读文本,没有运行)之后,后端直接发同样的
 请求,不需要装 Node 和那个包,也就不会让第三方的 npm 代码碰到我们的 Token:
 

@@ -1,6 +1,6 @@
 """腾讯地图接口的假服务:用 httpx.MockTransport 按路径返回和真实接口同形状的 JSON,不发任何网络请求。
 
-返回体的字段取自「腾讯地图Web服务API_Markdown」里的接口文档。个别细节(比如行政区划搜索的 level)
+返回体的字段取自「api-docs/腾讯地图Web服务API_Markdown」里的接口文档。个别细节(比如行政区划搜索的 level)
 文档没写明,这里没有用到。"""
 
 from collections.abc import Callable

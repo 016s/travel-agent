@@ -1,26 +1,42 @@
-# 密钥:只允许出现在本地 .env,绝不入库
+# 密钥：只允许出现在本地 .env，绝不入库
 .env
+
+# 忽略所有以 .env. 开头的文件（任意目录层级），如 .env.local、.env.production
 .env.*
+
+# 否定规则：不要忽略 .env.example，把它保留下来作为配置模板
 !.env.example
 
-# Python
+# Python 虚拟环境目录
 .venv/
+
+# Python 字节码缓存目录
 __pycache__/
+
+# Python 编译产物
 *.pyc
+
+# pytest 缓存目录
 .pytest_cache/
 
-# Node
+# Node 依赖目录
 node_modules/
+
+# 前端构建产物目录
 dist/
 
-# 本地数据
+# 本地数据库文件
 *.db
 *.sqlite3
 
+# macOS 系统生成的文件
 .DS_Store
 
-# LangGraph Studio(langgraph dev)的本地运行数据
+# LangGraph Studio（langgraph dev）的本地运行数据
 .langgraph_api/
 
-# 抓取美团 Skill 页面时附带的前端压缩脚本(约 17 MB,没有价值),留在本机、不入库
-美团Skill_12_Markdown/_source/*.min.js
+# VS Code 的本机编辑器设置，不入库
+.vscode/
+
+# 抓取美团 Skill 页面时附带的前端压缩脚本（约 17 MB，没有价值），留在本机、不入库
+api-docs/美团Skill_12_Markdown/_source/*.min.js

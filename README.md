@@ -6,7 +6,7 @@
 
 1. 克隆仓库,安装前置要求里的 conda 与 Node.js。
 2. 创建后端环境:`cd backend && conda env create -f environment.yml`。
-3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek Key、腾讯地图 Key 和天气通 MCP 地址(最后一项可以跳过,天气会退到腾讯天气),脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。某一项没有输入时会重新追问,连续 3 次仍为空就跳过这一项(不会写入空值),结束时列出跳过的项,之后重新运行即可补上;已配置的 Key 直接按回车就保留。
+3. 配置 Key:在仓库根目录运行 `bash scripts/setup-keys.sh`,按提示申请并粘贴 DeepSeek API Key、接口地址和模型名、腾讯地图 Key 和天气通 MCP 地址(最后一项可以跳过,天气会退到腾讯天气),最后是可选的美团 Token(回车跳过即可,不配就没有美团查询),脚本会写入 `backend/.env`(已被 git 忽略,不会入库)。必填项没有输入时会重新追问,连续 3 次仍为空就跳过这一项(不会写入空值),结束时列出跳过的项,之后重新运行即可补上;已配置的值直接按回车就保留。
 4. 启动后端:`cd backend && conda activate travel-agent && uvicorn app.main:app --reload --port 8000`。
 5. 启动前端(另开终端):`cd frontend && npm install && npm run dev`,打开 <http://localhost:5173>。
 6. 对话试试:“想去成都玩三天”。右侧会出现行程草稿,每天带天气预报(出发日期在未来 15 天内),景点和路程耗时来自腾讯地图。
@@ -22,7 +22,7 @@
 
 ## 地图能力(腾讯地图)
 
-地图、景点、路程和国内天气来自[腾讯位置服务 WebService API](https://lbs.qq.com/service/webService/webServiceGuide/overview)(接口说明整理在 `腾讯地图Web服务API_Markdown/`)。Key 的申请:到[控制台](https://lbs.qq.com/dev/console/key/add)创建应用和 Key,在 Key 的设置里启用 **WebServiceAPI**,再到「配额管理 → 账户额度」给这个 Key **分配额度**(只创建 Key 不会自动有额度)。如果给 Key 开了「签名校验」,把它的 Secret Key 写进 `TENCENT_MAP_SK`。
+地图、景点、路程和国内天气来自[腾讯位置服务 WebService API](https://lbs.qq.com/service/webService/webServiceGuide/overview)(接口说明整理在 `api-docs/腾讯地图Web服务API_Markdown/`)。Key 的申请:到[控制台](https://lbs.qq.com/dev/console/key/add)创建应用和 Key,在 Key 的设置里启用 **WebServiceAPI**,再到「配额管理 → 账户额度」给这个 Key **分配额度**(只创建 Key 不会自动有额度)。如果给 Key 开了「签名校验」,把它的 Secret Key 写进 `TENCENT_MAP_SK`。
 
 助手能用的地图工具:
 
@@ -46,7 +46,7 @@
 
 路线图有两种形态:
 
-- **可拖动、缩放的交互地图(推荐)**:用腾讯地图 JavaScript API GL(接口说明整理在 `腾讯地图JavaScriptGL_Markdown/`),在浏览器里加载。后端只返回坐标和编号(`POST /api/map/points`)以及怎么加载地图(`GET /api/map/config`)。路线是点到点的直线,不是真实道路;只能拖动和缩放,不能旋转、倾斜;用内置的深色样式。两种配法,二选一:
+- **可拖动、缩放的交互地图(推荐)**:用腾讯地图 JavaScript API GL(接口说明整理在 `api-docs/腾讯地图JavaScriptGL_Markdown/`),在浏览器里加载。后端只返回坐标和编号(`POST /api/map/points`)以及怎么加载地图(`GET /api/map/config`)。路线是点到点的直线,不是真实道路;只能拖动和缩放,不能旋转、倾斜;用内置的深色样式。两种配法,二选一:
   - **代理(更安全)**:`TENCENT_MAP_JS_PROXY` 填你自己服务器上的代理地址,按腾讯手册「支持代理服务转发方式接入key」配好 Nginx,Key 留在服务器上,浏览器里完全没有。
   - **直接给 Key**:`TENCENT_MAP_JS_KEY` 填一把单独的 Key。它会出现在浏览器里,所以要在腾讯位置服务控制台给它设置**域名白名单**(本地开发填 `localhost`);JavaScript API GL 不需要勾选任何产品。不要和后端调 WebService 的那把(`TENCENT_MAP_KEY`)共用,后者始终不出后端。
   两个都配了以代理为准。写进 `backend/.env` 后需重启后端。
@@ -60,7 +60,7 @@
 
 每个条目下面可以有最多 3 个「了解更多」链接,点开是介绍这个地方的网页(大众点评、美团、携程、景区官网……)。**不放图片**,只放链接。美团给的短链接在电脑上只会唤起美团 App,所以美团来源的链接会换成**搜索链接**(点开是用 360 搜索「店名 城市 大众点评」,结果里就是大众点评的网页);购票、商品类的链接美团只能在 App 里买,去掉地址、只留名称和价格。链接由服务端校验:只认助手本轮用 `search_meituan` 或联网搜索真的搜到过的,编的会被丢掉;用户改了条目的地点,旧链接跟着清掉。导出的 Markdown 和 PDF 里也有(PDF 会同时印出网址)。取舍见 [ADR-0009](docs/adr/0009-meituan-and-place-links.md)。
 
-美团用的是它的 Skill 接口(说明整理在 `美团Skill_12_Markdown/`):问一句自然语言,返回带大众点评链接的回答。Token 在[美团开发者中心](https://developer.meituan.com/zh/v2/dev/token)申请(需要入驻个人开发者),写进 `backend/.env` 的 `MEITUAN_API_KEY`,不要提交。只做只读查询,不订酒店机票。**只覆盖中国境内**;一次查询要十几秒。没配 Key 时没有 `search_meituan`,链接只来自联网搜索。验证:`python -m smoke.meituan`。
+美团用的是它的 Skill 接口(说明整理在 `api-docs/美团Skill_12_Markdown/`):问一句自然语言,返回带大众点评链接的回答。Token 在[美团开发者中心](https://developer.meituan.com/zh/v2/dev/token)申请(需要入驻个人开发者),写进 `backend/.env` 的 `MEITUAN_API_KEY`,不要提交。只做只读查询,不订酒店机票。**只覆盖中国境内**;一次查询要十几秒。没配 Key 时没有 `search_meituan`,链接只来自联网搜索。验证:`python -m smoke.meituan`。
 
 ## 前置要求
 
