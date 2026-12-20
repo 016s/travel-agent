@@ -76,7 +76,7 @@ export default function InteractiveRouteMap({
     unavailable.current = onUnavailable
   })
   // access 是对象,每次渲染都是新的:用它的内容当依赖
-  const accessId = 'proxy' in access ? `proxy:${access.proxy}` : `key:${access.key}`
+  const accessId = `key:${access.key}`
 
   // 建地图;收起或换访问方式时销毁
   useEffect(() => {

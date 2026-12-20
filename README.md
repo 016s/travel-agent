@@ -46,11 +46,8 @@
 
 路线图有两种形态:
 
-- **可拖动、缩放的交互地图(推荐)**:用腾讯地图 JavaScript API GL(接口说明整理在 `api-docs/腾讯地图JavaScriptGL_Markdown/`),在浏览器里加载。后端只返回坐标和编号(`POST /api/map/points`)以及怎么加载地图(`GET /api/map/config`)。路线是点到点的直线,不是真实道路;只能拖动和缩放,不能旋转、倾斜;用内置的深色样式。两种配法,二选一:
-  - **代理(更安全)**:`TENCENT_MAP_JS_PROXY` 填你自己服务器上的代理地址,按腾讯手册「支持代理服务转发方式接入key」配好 Nginx,Key 留在服务器上,浏览器里完全没有。
-  - **直接给 Key**:`TENCENT_MAP_JS_KEY` 填一把单独的 Key。它会出现在浏览器里,所以要在腾讯位置服务控制台给它设置**域名白名单**(本地开发填 `localhost`);JavaScript API GL 不需要勾选任何产品。不要和后端调 WebService 的那把(`TENCENT_MAP_KEY`)共用,后者始终不出后端。
-  两个都配了以代理为准。写进 `backend/.env` 后需重启后端。
-- **静态图(兜底)**:没配 `TENCENT_MAP_JS_PROXY` / `TENCENT_MAP_JS_KEY`,或者交互地图加载失败(脚本打不开、Key 不对或域名没加白名单等)时,后端用腾讯静态图画一张图(`POST /api/map/route`,每次重画都花一次静态图额度),前端只显示图片。需要在控制台「配额管理 → 账户额度」给**静态图**接口分配额度。
+- **可拖动、缩放的交互地图(推荐)**:用腾讯地图 JavaScript API GL(接口说明整理在 `api-docs/腾讯地图JavaScriptGL_Markdown/`),在浏览器里加载。后端只返回坐标和编号(`POST /api/map/points`)以及怎么加载地图(`GET /api/map/config`)。路线是点到点的直线,不是真实道路;只能拖动和缩放,不能旋转、倾斜;用内置的深色样式。它复用 `TENCENT_MAP_KEY`(同一把 Key,不需要单独配置):这把 Key 会出现在浏览器里,所以要在腾讯位置服务控制台给它设置**域名白名单**(本地开发填 `localhost`,线上填实际访问的域名/IP);JavaScript API GL 不需要勾选任何产品。
+- **静态图(兜底)**:没配 `TENCENT_MAP_KEY`,或者交互地图加载失败(脚本打不开、画图时出错等)时,后端用腾讯静态图画一张图(`POST /api/map/route`,每次重画都花一次静态图额度),前端只显示图片。需要在控制台「配额管理 → 账户额度」给**静态图**接口分配额度。注意:Key 鉴权失败(域名不在白名单、Key 无效)时腾讯脚本本身仍会加载,页面里显示鉴权失败的提示,不会自动退回静态图。
 
 **导出 PDF 时每天也有路线图**(#25):`POST /api/export/pdf` 先由后端一天一天地取静态图(PDF 里只有图片本身,没有 Key 和图片地址),取好才排版;图按页面宽度缩放,下面写「地图数据:腾讯地图」,有图的那天条目前面的编号和图上一致。同一天内容没变用缓存,不重复花静态图额度。一次导出最多等 20 秒(`routemap.PDF_MAP_BUDGET`),超过的天数不放图;额度用完、被限流、网络错误、没配 `TENCENT_MAP_KEY`、台湾和境外,那一天不放图,整份 PDF 照常生成。导出一份 N 天的行程最多花 N 次静态图额度。
 
@@ -173,11 +170,9 @@ npm run lint
 | `backend/.env` | `LLM_API_KEY` | 模型 API Key(必填) |
 | `backend/.env` | `LLM_MODEL` | 模型名(必填,如 `deepseek-chat`) |
 | `backend/.env` | `WEATHER_MCP_URL` | 天气通 MCP 服务地址(阿里云市场/百炼开通后得到的 streamableHttp 地址,带访问凭证,不要提交;修改后需重启后端) |
-| `backend/.env` | `TENCENT_MAP_KEY` | 腾讯地图 WebService Key(景点、周边、路程、跨城交通,以及国内城市的天气;修改后需重启后端) |
+| `backend/.env` | `TENCENT_MAP_KEY` | 腾讯地图 Key(景点、周边、路程、跨城交通,以及国内城市的天气;修改后需重启后端)。浏览器里可拖动的交互地图也复用它,会出现在浏览器里,要在控制台给它设域名白名单 |
 | `backend/.env` | `TENCENT_MAP_SK` | 可选。只有在腾讯位置服务控制台给这个 Key 开了「签名校验」才需要,填它的 Secret Key,不要提交 |
 | `backend/.env` | `MEITUAN_API_KEY` | 可选。美团旅行助手的 Token(开发者中心申请),用来查餐厅、酒店、景点门票和大众点评链接;只在后端,不要提交 |
-| `backend/.env` | `TENCENT_MAP_JS_PROXY` | 可选。浏览器里可拖动路线图用的代理地址(腾讯手册的代理方案,Key 不进浏览器,最安全)。两个都没配就用静态图 |
-| `backend/.env` | `TENCENT_MAP_JS_KEY` | 可选。浏览器里可拖动路线图用的 Key(会发给浏览器,要在控制台设置域名白名单,不要和 `TENCENT_MAP_KEY` 共用;配了 `TENCENT_MAP_JS_PROXY` 时不再使用)。没配就用静态图 |
 | `backend/.env` | `TRAVEL_DB_PATH` | 会话数据库路径(留空默认 `backend/data/travel.db`) |
 | `backend/.env` | `ACCESS_CODE` | 可选。访问口令,配了就进入「公开部署模式」:所有接口要口令、会话按浏览器隔离、按 IP 限流(见 `docs/deploy.md`、ADR-0010)。没配时什么都不拦,本机开发照旧。至少 8 位 |
 | `backend/.env` | `LIMIT_CHAT_PER_MINUTE` / `LIMIT_CHAT_PER_DAY` / `LIMIT_CHAT_PER_DAY_TOTAL` | 可选。公开部署时每个 IP 每分钟 / 每天的聊天次数,和全站每天的总数(默认 8 / 80 / 400) |

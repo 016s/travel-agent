@@ -35,13 +35,13 @@ type Queue = (Response | Error)[]
 
 /** 按地址分发的后端桩:config 给浏览器地图 Key(没有就是静态图),route 是静态图,points 是坐标 */
 function mockApi(
-  opts: { jsKey?: string | null; jsProxy?: string | null; route?: Queue; points?: Queue; configFails?: boolean } = {},
+  opts: { jsKey?: string | null; route?: Queue; points?: Queue; configFails?: boolean } = {},
 ) {
   const queues = { route: [...(opts.route ?? [])], points: [...(opts.points ?? [])] }
   const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
     if (url.endsWith('/api/map/config')) {
       if (opts.configFails) throw new Error('network')
-      return new Response(JSON.stringify({ js_key: opts.jsKey ?? null, js_proxy: opts.jsProxy ?? null }), { status: 200 })
+      return new Response(JSON.stringify({ js_key: opts.jsKey ?? null }), { status: 200 })
     }
     const kind = url.endsWith('/api/map/points') ? 'points' : 'route'
     const next = queues[kind].shift()
@@ -62,7 +62,6 @@ function mockApi(
 afterEach(() => {
   vi.unstubAllGlobals()
   delete (window as { TMap?: unknown }).TMap
-  delete (window as { _TMapSecurityConfig?: unknown })._TMapSecurityConfig
   document.querySelectorAll('script[src*="gljs"]').forEach((s) => s.remove())
 })
 
@@ -137,7 +136,7 @@ test('生成期间显示进度', async () => {
     'fetch',
     vi.fn((url: string) =>
       url.endsWith('/api/map/config')
-        ? Promise.resolve(new Response(JSON.stringify({ js_key: null, js_proxy: null })))
+        ? Promise.resolve(new Response(JSON.stringify({ js_key: null })))
         : new Promise<Response>((resolve) => (finish = resolve)),
     ),
   )
@@ -564,26 +563,6 @@ test('交互地图画图时出错(接口和预期不一致等):不会让页面�
   expect(await within(day1()).findByRole('img', { name: '第 1 天路线图' })).toBeInTheDocument()
   expect(api.sent('route')).toHaveLength(1)
   expect(tmap.of('map')).toHaveLength(1)
-})
-
-test('配了代理地址:脚本地址里没有 Key,按手册先设置 _TMapSecurityConfig.serviceHost', async () => {
-  mockApi({
-    jsProxy: 'http://127.0.0.1:8080/_TMapService',
-    points: [pointsReply({ points: pts([1, 101], [2, 102], [3, 103]), labels: ['1', '2', '3'] })],
-  })
-  render(<ItineraryPanel itinerary={itinerary} />)
-
-  await userEvent.click(toggle())
-
-  const script = await vi.waitFor(() => {
-    const el = document.querySelector('script[src*="gljs"]')
-    expect(el).not.toBeNull()
-    return el!
-  })
-  expect(script.getAttribute('src')).toBe('https://map.qq.com/api/gljs?v=1.exp') // 没有 key=
-  expect((window as { _TMapSecurityConfig?: unknown })._TMapSecurityConfig).toEqual({
-    serviceHost: 'http://127.0.0.1:8080/_TMapService',
-  })
 })
 
 test('交互地图:一天只有一个地点时只画标记、不画折线,并缩放到这个点附近(不是缩到最大级别)', async () => {

@@ -65,7 +65,8 @@ grep -c '^ACCESS_CODE=' backend/.env   # 应该输出 1;口令本身用 grep ACC
 | `LIMIT_CHAT_PER_MINUTE` | 8 | 每个 IP 每分钟最多发几轮聊天 |
 | `LIMIT_CHAT_PER_DAY` | 80 | 每个 IP 每天最多几轮。**同一个公司网络出口 IP 一样,几位面试官共用这个数** |
 | `LIMIT_CHAT_PER_DAY_TOTAL` | 400 | 全站每天最多几轮,用完后当天所有人都不能聊 |
-| `TENCENT_MAP_JS_KEY` / `TENCENT_MAP_JS_PROXY` | 不配 | 浏览器里可拖动的交互地图。用 IP 访问时不用配,会自动退回静态图(功能完整,只是不能拖动) |
+
+行程面板里可拖动的交互地图复用 `TENCENT_MAP_KEY`(这把 Key 会出现在浏览器里)。用域名访问时在腾讯控制台给它设好域名白名单即可;用 IP 访问时若没法加白名单,页面会显示地图鉴权失败的提示,可考虑不配 Key 改用静态图(功能完整,只是不能拖动)。
 
 `backend/.env` 不会进入镜像,也不会被提交到 Git(已在 `.gitignore`)。
 

@@ -2,7 +2,7 @@
  *
  * 声明只包含本项目用到的类和方法,且严格照「api-docs/腾讯地图JavaScriptGL_Markdown」参考手册:
  * 手册里没有的方法(比如 MultiMarker.destroy)这里就不声明,调用会在编译时报错。
- * 脚本从 map.qq.com 加载;Key 的两种给法见 loadTMap。 */
+ * 脚本从 map.qq.com 加载;Key 的给法见 loadTMap。 */
 
 type Options = Record<string, unknown>
 
@@ -50,22 +50,19 @@ export interface TMapNamespace {
 declare global {
   interface Window {
     TMap?: TMapNamespace
-    /** 代理方案(手册「支持代理服务转发方式接入key」):必须在加载脚本之前设置 */
-    _TMapSecurityConfig?: { serviceHost: string }
   }
 }
 
-/** 浏览器里怎么拿到腾讯地图脚本的访问权限 */
-export type TMapAccess = { key: string } | { proxy: string }
+/** 浏览器里加载腾讯地图脚本用的访问 Key(和后端地图工具共用 TENCENT_MAP_KEY) */
+export type TMapAccess = { key: string }
 
 const SCRIPT_TIMEOUT_MS = 15_000
 let loading: Promise<TMapNamespace> | null = null
 
 /**
  * 加载腾讯地图脚本。已经加载过就直接用;失败(网络、超时、脚本没有定义 TMap)时拒绝,下次可以重试。
- * 两种给法:
- * - key:脚本地址里带 key,这把 Key 会出现在浏览器里,要在腾讯控制台设域名白名单;
- * - proxy:按手册的代理方案,Key 留在你自己的服务器上,浏览器里完全没有。
+ * 脚本地址里带 key(和后端地图工具共用 TENCENT_MAP_KEY):这把 Key 会出现在浏览器里,
+ * 要在腾讯位置服务控制台给它设域名白名单。
  */
 export function loadTMap(access: TMapAccess): Promise<TMapNamespace> {
   if (window.TMap) return Promise.resolve(window.TMap)
@@ -78,12 +75,7 @@ export function loadTMap(access: TMapAccess): Promise<TMapNamespace> {
       reject(new Error(reason))
     }
     const timer = setTimeout(() => fail('腾讯地图脚本加载超时'), SCRIPT_TIMEOUT_MS)
-    if ('proxy' in access) {
-      window._TMapSecurityConfig = { serviceHost: access.proxy }
-      script.src = 'https://map.qq.com/api/gljs?v=1.exp'
-    } else {
-      script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${encodeURIComponent(access.key)}`
-    }
+    script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${encodeURIComponent(access.key)}`
     script.async = true
     script.onload = () => {
       clearTimeout(timer)

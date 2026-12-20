@@ -392,35 +392,22 @@ def test_the_same_places_are_not_resolved_twice():
     assert len(seen) == first
 
 
-# --- 浏览器端的地图 Key(腾讯 JavaScript API):另一把 Key,不是后端调 WebService 用的那把 ---
+# --- 浏览器端的地图 Key(腾讯 JavaScript API):和地图工具共用同一把 TENCENT_MAP_KEY ---
 
 
-def test_map_config_gives_the_js_key_only_when_configured(monkeypatch):
+def test_map_config_gives_the_map_key_only_when_configured(monkeypatch):
     client = TestClient(app)
-    monkeypatch.delenv("TENCENT_MAP_JS_KEY", raising=False)
-    monkeypatch.delenv("TENCENT_MAP_JS_PROXY", raising=False)
-    assert client.get("/api/map/config").json() == {"js_key": None, "js_proxy": None}
+    monkeypatch.delenv("TENCENT_MAP_KEY", raising=False)
+    assert client.get("/api/map/config").json() == {"js_key": None}
 
-    monkeypatch.setenv("TENCENT_MAP_JS_KEY", "  js-key-123  ")
-    assert client.get("/api/map/config").json() == {"js_key": "js-key-123", "js_proxy": None}
-
-
-def test_map_config_can_give_a_proxy_address_instead_so_no_key_reaches_the_browser(monkeypatch):
-    # 腾讯手册的「代理服务转发方式接入key」:Key 留在自己的服务器上,浏览器只知道代理地址
-    monkeypatch.setenv("TENCENT_MAP_JS_KEY", "js-key-123")
-    monkeypatch.setenv("TENCENT_MAP_JS_PROXY", " http://127.0.0.1:8080/_TMapService ")
-
-    body = TestClient(app).get("/api/map/config").json()
-
-    assert body == {"js_key": None, "js_proxy": "http://127.0.0.1:8080/_TMapService"}  # 有代理就不再给 Key
+    monkeypatch.setenv("TENCENT_MAP_KEY", "  map-key-123  ")
+    assert client.get("/api/map/config").json() == {"js_key": "map-key-123"}
 
 
-def test_map_config_never_reveals_the_webservice_key(monkeypatch):
-    monkeypatch.setenv("TENCENT_MAP_KEY", "secret-webservice-key")
+def test_map_config_does_not_reveal_the_signature_secret(monkeypatch):
+    monkeypatch.setenv("TENCENT_MAP_KEY", "map-key-123")
     monkeypatch.setenv("TENCENT_MAP_SK", "secret-sk")
-    monkeypatch.delenv("TENCENT_MAP_JS_KEY", raising=False)
-    monkeypatch.delenv("TENCENT_MAP_JS_PROXY", raising=False)
 
     res = TestClient(app).get("/api/map/config")
 
-    assert "secret-webservice-key" not in res.text and "secret-sk" not in res.text
+    assert "secret-sk" not in res.text

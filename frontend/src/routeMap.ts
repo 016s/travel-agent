@@ -1,8 +1,8 @@
 /** 每天的路线图:向后端要数据,并按天缓存。
  *
- * 有两种形态,由后端是否配了浏览器地图的访问方式(TENCENT_MAP_JS_PROXY 或 TENCENT_MAP_JS_KEY)决定:
+ * 有两种形态,由后端是否配了 TENCENT_MAP_KEY 决定:
  * - 配了:后端只给坐标和编号,浏览器里画可拖动、缩放的交互地图(腾讯 JavaScript API);
- * - 没配,或者交互地图加载失败:后端画一张静态图(腾讯静态图,Key 不出后端),前端只显示图片。 */
+ * - 没配,或者交互地图加载失败:后端画一张静态图(腾讯静态图),前端只显示图片。 */
 import { useCallback, useRef, useState } from 'react'
 
 import { apiFetch } from './api'
@@ -42,13 +42,12 @@ function failed(places: string[], message: string): RouteMapResult {
   return { image: null, points: null, access: null, labels: places.map(() => null), message, attribution: '' }
 }
 
-/** 浏览器里加载腾讯地图的方式:代理优先(Key 不进浏览器),其次是单独的浏览器 Key。读不到都当作没有,走静态图。 */
+/** 浏览器里加载腾讯地图用的 Key:后端返回的 js_key(和地图工具共用 TENCENT_MAP_KEY)。读不到当作没有,走静态图。 */
 async function fetchAccess(): Promise<TMapAccess | null> {
   try {
     const res = await apiFetch('/api/map/config')
     if (!res.ok) return null
-    const body = (await res.json()) as { js_key?: unknown; js_proxy?: unknown }
-    if (typeof body.js_proxy === 'string' && body.js_proxy) return { proxy: body.js_proxy }
+    const body = (await res.json()) as { js_key?: unknown }
     if (typeof body.js_key === 'string' && body.js_key) return { key: body.js_key }
     return null
   } catch {

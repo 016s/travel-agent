@@ -215,15 +215,12 @@ async def route_points(
 
 @app.get("/api/map/config")
 def map_config() -> dict:
-    """浏览器里加载腾讯地图(JavaScript API GL)要用的访问方式,两种二选一:
-    - TENCENT_MAP_JS_PROXY:你自己服务器上的代理地址(腾讯手册「支持代理服务转发方式接入key」),
-      Key 留在代理那边,浏览器里完全没有,最安全;
-    - TENCENT_MAP_JS_KEY:一把单独的 Key,会发给浏览器,要在腾讯控制台设域名白名单。
-    两者都不是后端调 WebService 用的那把(TENCENT_MAP_KEY),那把始终不出后端。
-    配了代理就不再给 Key。都没配时为 null,前端退回静态图。"""
-    proxy = (os.environ.get("TENCENT_MAP_JS_PROXY") or "").strip() or None
-    key = (os.environ.get("TENCENT_MAP_JS_KEY") or "").strip() or None
-    return {"js_key": None if proxy else key, "js_proxy": proxy}
+    """浏览器里加载腾讯地图(JavaScript API GL)要用的访问方式:和地图工具、静态图共用同一把 Key
+    (TENCENT_MAP_KEY)。这把 Key 会发给浏览器,所以要在腾讯位置服务控制台给它设域名白名单
+    (本地开发填 localhost,线上填实际访问的域名/IP)。
+    没配时为 null,前端退回后端画的静态图。"""
+    key = (os.environ.get("TENCENT_MAP_KEY") or "").strip() or None
+    return {"js_key": key}
 
 
 _meituan: MeituanSearch | None = None
