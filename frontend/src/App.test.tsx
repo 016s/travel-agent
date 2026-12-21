@@ -94,8 +94,8 @@ test('显示历史行程列表,点开后恢复对话和行程,并能继续对话
   const chat = calls.find((c) => c.path === '/api/chat')!
   expect(chat.body.conversation_id).toBe('c1')
   expect(chat.body.create_conversation).toBeUndefined()
-  expect(chat.body.messages.at(-1)).toEqual({ role: 'user', content: '加一天' })
-  expect(chat.body.messages).toHaveLength(3)
+  expect(chat.body.message).toBe('加一天')
+  expect(chat.body.messages).toBeUndefined()
   expect(chat.body.itinerary.destination).toBe('成都')
 })
 
@@ -120,7 +120,8 @@ test('新建行程清空当前对话,首次发送才创建会话,已有行程不
   const first = calls.find((c) => c.path === '/api/chat')!
   expect(first.body.create_conversation).toBe(true)
   expect(first.body.conversation_id).toBeUndefined()
-  expect(first.body.messages).toEqual([{ role: 'user', content: '想去杭州' }])
+  expect(first.body.message).toBe('想去杭州')
+  expect(first.body.messages).toBeUndefined()
   expect(first.body.itinerary).toBeUndefined()
 
   // 拿到后端告知的 id 之后,后续消息都发到这个会话
@@ -381,7 +382,8 @@ test('对话太长时点"从当前行程开启新对话":清空对话但保留�
   await screen.findByText('收到')
 
   const second = calls.filter((c) => c.path === '/api/chat')[1]
-  expect(second.body.messages).toEqual([{ role: 'user', content: '第二天轻松点' }])
+  expect(second.body.message).toBe('第二天轻松点')
+  expect(second.body.messages).toBeUndefined()
   expect(second.body.conversation_id).toBeUndefined()
   expect(second.body.create_conversation).toBe(true)
   expect(second.body.itinerary.destination).toBe('成都')

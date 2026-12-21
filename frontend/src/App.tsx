@@ -208,6 +208,7 @@ export default function App() {
           initialMessages={session.conversation?.messages}
           initialItinerary={session.conversation?.itinerary ?? session.seedItinerary ?? null}
           initialNotes={session.conversation?.notes}
+          initialTurn={session.conversation?.turn ?? null}
           onConversationCreated={(id) => {
             if (currentKey.current === session.key) setActiveId(id)
           }}

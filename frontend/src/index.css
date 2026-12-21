@@ -632,6 +632,16 @@ button {
   color: var(--fg-3);
 }
 
+.who .unfinished {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--fg-3);
+}
+
 .typing {
   display: flex;
   gap: 4px;

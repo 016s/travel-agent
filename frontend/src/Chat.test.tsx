@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -44,11 +44,11 @@ test('发送消息后显示用户消息和流式回复', async () => {
   const [url, init] = fetchMock.mock.calls[0]
   expect(url).toMatch(/\/api\/chat$/)
   expect(JSON.parse(init.body)).toEqual({
-    messages: [{ role: 'user', content: '你好' }],
+    message: '你好',
   })
 })
 
-test('第二轮请求会带上之前的对话历史', async () => {
+test('第二轮请求只发新消息,历史由服务端保存', async () => {
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(
@@ -67,11 +67,8 @@ test('第二轮请求会带上之前的对话历史', async () => {
   await userEvent.click(screen.getByRole('button', { name: '发送' }))
   await screen.findByText('好')
 
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body).messages).toEqual([
-    { role: 'user', content: '去成都' },
-    { role: 'assistant', content: '几天?' },
-    { role: 'user', content: '三天' },
-  ])
+  const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+  expect(second).toEqual({ message: '三天' })
 })
 
 test('后端返回 error 事件时显示错误提示', async () => {
@@ -113,7 +110,7 @@ test('流在没有结束事件时中断,提示回复中断并保留已收到的�
   expect(screen.getByText('前半句')).toBeInTheDocument()
 })
 
-test('出错且没有任何文字时不留下空的助手消息,下一轮历史也不含它', async () => {
+test('出错且没有任何文字时不留下空的助手消息', async () => {
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(sseResponse(['event: error\ndata: {"message":"上游中断"}\n\n']))
@@ -133,10 +130,7 @@ test('出错且没有任何文字时不留下空的助手消息,下一轮历史�
   await userEvent.click(screen.getByRole('button', { name: '发送' }))
   await screen.findByText('好')
 
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body).messages).toEqual([
-    { role: 'user', content: '你好' },
-    { role: 'user', content: '再试一次' },
-  ])
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ message: '再试一次' })
 })
 
 test('HTTP 错误显示服务端给出的原因,而不是无法连接', async () => {
@@ -580,7 +574,8 @@ test('同步按钮只在有未同步改动时可点;点击后把改过的行程�
 
   expect(fetchMock).toHaveBeenCalledTimes(1)
   const body = JSON.parse(fetchMock.mock.calls[0][1].body)
-  expect(body).toMatchObject({ sync: true, conversation_id: 'c1', messages: savedHistory })
+  expect(body).toMatchObject({ sync: true, conversation_id: 'c1' })
+  expect(body.message).toBeUndefined()
   expect(body.itinerary.days[0].items[0]).toMatchObject({ place: '人民公园', user_edited: true })
 
   expect(screen.getByText(/已同步/)).toBeInTheDocument()
@@ -633,7 +628,8 @@ test('带着未同步改动发消息:自动同步只发一次请求、不单独�
   expect(fetchMock).toHaveBeenCalledTimes(1) // 不会先发一个同步请求、再发一个消息请求
   const body = JSON.parse(fetchMock.mock.calls[0][1].body)
   expect(body.sync).toBeUndefined() // 这是一条普通消息,不是点"同步"
-  expect(body.messages.at(-1)).toEqual({ role: 'user', content: '再加一个景点' })
+  expect(body.message).toBe('再加一个景点')
+  expect(body.messages).toBeUndefined()
   expect(body.itinerary.days[0].items[0].place).toBe('人民公园')
 
   expect(screen.getByText(/已同步/)).toBeInTheDocument()
@@ -852,4 +848,267 @@ test('点同步等待助手回话时也显示三个点', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('助理正在回复')
   finish()
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+})
+
+// ---------- 可续跑轮次(ADR-0012) ----------
+
+const snapshotEvent = (overrides: Record<string, unknown> = {}) =>
+  `event: snapshot\ndata: ${JSON.stringify({
+    turn_id: 't1',
+    status: 'running',
+    partial_text: '',
+    tool_activity: null,
+    retry: null,
+    error: null,
+    code: null,
+    sync: false,
+    ...overrides,
+  })}\n\n`
+
+test('刷新后最后一轮还在服务端运行:自动接上,按快照显示半截文字再接收增量', async () => {
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => (finish = resolve))
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode(snapshotEvent({ partial_text: '前半句' })))
+      await gate
+      controller.enqueue(
+        encoder.encode('event: delta\ndata: {"text":"后半句"}\n\nevent: done\ndata: {}\n\n'),
+      )
+      controller.close()
+    },
+  })
+  const fetchMock = vi.fn().mockResolvedValue(new Response(stream, { status: 200 }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(
+    <Chat
+      conversationId="c1"
+      initialMessages={[{ role: 'user', content: '你好' }]}
+      initialTurn={{
+        turn_id: 't1',
+        status: 'running',
+        partial_text: '前半句',
+        tool_activity: null,
+        retry: null,
+        error: null,
+        code: null,
+        sync: false,
+      }}
+    />,
+  )
+
+  expect(await screen.findByText('前半句')).toBeInTheDocument()
+  expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/conversations\/c1\/events$/)
+  // 运行中输入框和发送按钮都不可用
+  expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+  finish()
+  expect(await screen.findByText('前半句后半句')).toBeInTheDocument()
+  expect(screen.queryByText('未完成')).toBeNull()
+  expect(screen.getByRole('textbox', { name: '消息' })).toBeEnabled()
+})
+
+test('回复流中途断开:自动重连并先按服务端快照替换本地半截文字', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(sseResponse(['event: delta\ndata: {"text":"前半"}\n\n']))
+    .mockResolvedValueOnce(
+      sseResponse([
+        snapshotEvent({ partial_text: '前半句后半' }),
+        'event: delta\ndata: {"text":"句"}\n\nevent: done\ndata: {}\n\n',
+      ]),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(<Chat conversationId="c1" initialMessages={[{ role: 'user', content: '你好' }]} />)
+  await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '继续')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByText('前半')).toBeInTheDocument()
+  // 1 秒退避后自动连上 GET events,快照整体替换本地半截文字
+  expect(await screen.findByText('前半句后半句', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(fetchMock.mock.calls[1][0]).toMatch(/\/api\/conversations\/c1\/events$/)
+  expect(screen.queryByText('前半')).toBeNull()
+  expect(screen.queryByText('未完成')).toBeNull()
+})
+
+test('断线重连 3 次都失败:提示连接中断,可以手动重新连接', async () => {
+  vi.useFakeTimers()
+  try {
+    let calls = 0
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      calls += 1
+      if (init?.method === 'POST') {
+        return sseResponse(['event: delta\ndata: {"text":"前半"}\n\n'])
+      }
+      if (calls <= 4) throw new TypeError('Failed to fetch')
+      return sseResponse([snapshotEvent({ status: 'done', partial_text: '' })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<Chat conversationId="c1" initialMessages={[{ role: 'user', content: '你好' }]} />)
+    fireEvent.change(screen.getByRole('textbox', { name: '消息' }), { target: { value: '继续' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByText('前半')).toBeInTheDocument()
+
+    // 1s / 2s / 4s 三次自动重连都失败
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000)
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('连接中断')
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新连接' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeEnabled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('模型自动重试时显示进度并清掉上一次的半截文字', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode('event: delta\ndata: {"text":"旧的半截"}\n\n'))
+      controller.enqueue(encoder.encode('event: retry\ndata: {"attempt":1,"total":2}\n\n'))
+      await gate
+      controller.enqueue(
+        encoder.encode('event: delta\ndata: {"text":"新的回复"}\n\nevent: done\ndata: {}\n\n'),
+      )
+      controller.close()
+    },
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, { status: 200 })))
+
+  render(<Chat />)
+  await userEvent.type(screen.getByRole('textbox'), '你好')
+  await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+  expect(await screen.findByText('正在重试 (1/2)…')).toBeInTheDocument()
+  expect(screen.queryByText('旧的半截')).toBeNull()
+  release()
+  expect(await screen.findByText('新的回复')).toBeInTheDocument()
+  expect(screen.queryByText(/正在重试/)).toBeNull()
+})
+
+test('最新一轮失败时显示未完成、错误和重新生成;点击后重跑并拉取服务端消息', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      sseResponse(['event: delta\ndata: {"text":"恢复了"}\n\nevent: done\ndata: {}\n\n']),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'c1',
+          title: '新行程',
+          updated_at: 'now',
+          messages: [
+            { role: 'user', content: '你好' },
+            { role: 'assistant', content: '恢复了' },
+          ],
+          itinerary: null,
+          notes: [],
+          turn: { turn_id: 't1', status: 'done', partial_text: '', tool_activity: null, retry: null, error: null, code: null, sync: false },
+        }),
+        { status: 200 },
+      ),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  render(
+    <Chat
+      conversationId="c1"
+      initialMessages={[
+        { role: 'user', content: '你好' },
+        { role: 'assistant', content: '前半句', unfinished: true },
+      ]}
+      initialTurn={{
+        turn_id: 't1',
+        status: 'failed',
+        partial_text: '前半句',
+        tool_activity: null,
+        retry: null,
+        error: '模型调用失败,请稍后重试',
+        code: null,
+        sync: false,
+      }}
+    />,
+  )
+
+  expect(screen.getByText('前半句')).toBeInTheDocument()
+  expect(screen.getByText('未完成')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('模型调用失败')
+  await userEvent.click(screen.getByRole('button', { name: '重新生成' }))
+
+  expect(await screen.findByText('恢复了')).toBeInTheDocument()
+  expect(screen.queryByText('前半句')).toBeNull()
+  expect(screen.queryByText('未完成')).toBeNull()
+  expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+  expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/conversations\/c1\/regenerate$/)
+  expect(fetchMock.mock.calls[0][1].method).toBe('POST')
+  expect(fetchMock.mock.calls[1][0]).toMatch(/\/api\/conversations\/c1$/)
+})
+
+test('同步轮失败不单独给重新生成按钮', () => {
+  render(
+    <Chat
+      conversationId="c1"
+      initialMessages={[
+        { role: 'user', content: '你好' },
+        { role: 'assistant', content: '好的' },
+      ]}
+      initialTurn={{
+        turn_id: 't1',
+        status: 'failed',
+        partial_text: '',
+        tool_activity: null,
+        retry: null,
+        error: '模型调用失败,请稍后重试',
+        code: null,
+        sync: true,
+      }}
+    />,
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent('模型调用失败')
+  expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+})
+
+test('上下文超长的失败不显示重新生成,只引导开启新对话', () => {
+  render(
+    <Chat
+      conversationId="c1"
+      onStartFromItinerary={vi.fn()}
+      initialTurn={{
+        turn_id: 't1',
+        status: 'failed',
+        partial_text: '',
+        tool_activity: null,
+        retry: null,
+        error: '这段对话太长,超出了模型能处理的长度。',
+        code: 'context_too_long',
+        sync: false,
+      }}
+    />,
+  )
+  expect(screen.getByRole('button', { name: '从当前行程开启新对话' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
 })
