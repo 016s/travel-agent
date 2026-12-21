@@ -454,6 +454,11 @@ class TurnManager:
         )
         try:
             state = await self.graph.aget_state(config)
+            if input_state is not None:
+                # 本轮消息从现有消息之后开始;agent 据此把以前轮次的历史只保留用户/助手的文字并裁剪,
+                # 本轮消息(含工具调用和结果)原样保留(见 agent.history_for_model)
+                existing = (state.values.get("messages") if state and state.values else None) or []
+                input_state["turn_start"] = len(existing)
             if state and state.values:
                 if latest_itinerary is None:
                     latest_itinerary = state.values.get("latest_itinerary") or state.values.get("itinerary")

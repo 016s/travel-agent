@@ -266,6 +266,9 @@ AgentEvent = TextDelta | ItineraryUpdate | ToolActivity | NoteSaved
 class AgentState(TypedDict, total=False):
     # 对话消息(不含系统提示:系统提示每次调用模型时现拼)。add_messages 按 id 追加
     messages: Annotated[list[AnyMessage], add_messages]
+    # 本轮第一条消息在 messages 里的下标;之前的是以前轮次的对话。给模型看历史时只取之前的
+    # 用户/助手文字并裁剪,本轮的消息(含工具调用和结果)原样保留(见 history_for_model)
+    turn_start: int
     itinerary: Itinerary | None  # 请求带来的、面板上当前的行程;本轮提交的新行程不写回这里
     latest_itinerary: Itinerary | None  # 本轮已经提交过的最新行程(没提交过就是 None)
     rounds: int  # 本轮已经调用过模型的次数
@@ -324,6 +327,60 @@ def trim_history(
     while len(kept) > 1 and kept[0].type != "human":
         kept.pop(0)
     return kept, len(kept) < len(history)
+
+
+def _plain_history(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """以前轮次的对话只留用户和助手的文字(2.0 之前前端发来的历史就是这样)。
+
+    工具调用和工具结果只在发生它们的那一轮里给模型看,不跨轮带进后面的请求:否则每轮的
+    联网搜索、地图、美团结果都会一直堆在历史里,请求越来越大、变慢,甚至超出上下文。
+    同一轮里分几次说的文字合成一条(2.0 之前前端也是把流式文字拼成一条助手消息)。
+    """
+    plain: list[BaseMessage] = []
+    for message in messages:
+        if not isinstance(message.content, str) or not message.content.strip():
+            continue
+        if isinstance(message, HumanMessage):
+            _append_text(plain, HumanMessage(content=message.content), "\n")
+        elif isinstance(message, AIMessage):
+            # 只有工具调用、没有说话内容的回复不进历史;有文字的去掉 tool_calls 只留文字
+            _append_text(plain, AIMessage(content=message.content), "")
+    return plain
+
+
+def _append_text(plain: list[BaseMessage], message: HumanMessage | AIMessage, sep: str) -> None:
+    if plain and plain[-1].type == message.type:
+        plain[-1] = message.__class__(content=f"{plain[-1].content}{sep}{message.content}")
+    else:
+        plain.append(message)
+
+
+def _split_turn(messages: list[BaseMessage], turn_start: Any) -> tuple[list[BaseMessage], list[BaseMessage]]:
+    """把消息分成 (以前轮次的历史, 本轮的消息)。
+
+    turn_start 由 turns.py / run_agent 在本轮开始时记下;旧 checkpoint 或直接调用图时没有这个字段,
+    退回到最后一条用户消息作为本轮起点。
+    """
+    start = turn_start if isinstance(turn_start, int) and 0 <= turn_start <= len(messages) else None
+    if start is None:
+        start = 0
+        for i in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[i], HumanMessage):
+                start = i
+                break
+    return messages[:start], messages[start:]
+
+
+def history_for_model(state: AgentState) -> tuple[list[BaseMessage], list[BaseMessage], bool]:
+    """给模型的 (裁剪后的以前轮次纯文字历史, 本轮消息, 历史是否被裁剪)。
+
+    只对以前轮次的历史做字数裁剪;本轮的消息(用户这句话、工具调用和结果)全部保留,
+    和 2.0 之前 run_agent 在开始时裁剪历史、本轮消息不裁剪的做法一致。
+    """
+    messages = list(state.get("messages") or [])
+    past, current = _split_turn(messages, state.get("turn_start"))
+    kept, trimmed = trim_history(_plain_history(past))
+    return kept, current, trimmed
 
 
 FACTS_KEPT_NOTE = (
@@ -449,7 +506,7 @@ def _offered_tools(
 async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     ctx = runtime.context
     rounds = state.get("rounds", 0)
-    kept, trimmed = trim_history(state["messages"])
+    kept, current, trimmed = history_for_model(state)
     system = SystemMessage(
         _system_prompt(
             state.get("itinerary"),
@@ -468,7 +525,7 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
         has_changes=bool(state.get("changes")),
         refreshing=bool(state.get("refresh")),
     )
-    prompt: list[BaseMessage] = [system, *kept]
+    prompt: list[BaseMessage] = [system, *kept, *current]
     if rounds >= MAX_LOOKUP_ROUNDS:
         # 查询轮数用完后每轮都提醒模型(不写进对话历史,免得跨轮累积)
         prompt.append(SystemMessage(LOOKUPS_EXHAUSTED_NOTICE))
@@ -502,7 +559,7 @@ async def sync_changes(state: AgentState, runtime: Runtime[AgentContext]) -> dic
     """
     ctx = runtime.context
     itinerary = state.get("itinerary")
-    kept, trimmed = trim_history(state["messages"])
+    kept, _current, trimmed = history_for_model(state)
     can_refresh = ctx.maps is not None and itinerary is not None and bool(route_targets(itinerary))
     system = SystemMessage(
         _system_prompt(
@@ -763,6 +820,7 @@ async def run_agent(
     stream = GRAPH.astream(
         {
             "messages": history,
+            "turn_start": len(history),
             "itinerary": current,
             "latest_itinerary": current,
             "rounds": 0,
