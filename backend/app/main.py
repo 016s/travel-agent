@@ -2,21 +2,21 @@ import base64
 import json
 import os
 from dataclasses import asdict
+from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
 import logging
 from pathlib import Path
 
-import openai
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from pydantic import BaseModel, Field, ValidationError
+from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from .guard import (
     check_deploy_config,
@@ -29,7 +29,7 @@ from .guard import (
     require_access,
 )
 from .itinerary import Itinerary
-from .agent import ItineraryUpdate, ToolActivity, run_agent
+from .agent import AgentContext, ItineraryUpdate, ToolActivity
 from .llm import (
     ContextLengthError,
     LLMConfig,
@@ -43,6 +43,15 @@ from .notes import NoteBook, NoteSaved
 from .pdf_export import itinerary_to_pdf
 from .routemap import ATTRIBUTION, day_places, draw_itinerary_maps, draw_route_map, locate_route_points
 from .sync import describe_changes
+from .turns import (
+    TurnConflict,
+    TurnManager,
+    TurnNotRetryable,
+    describe_model_error,
+    error_data,
+    is_context_exceeded,
+    stream_events,
+)
 from .websearch import DeepSeekSearch, WebSearch
 from .httpdiag import redact
 from .store import ConversationStore
@@ -68,7 +77,19 @@ for _noisy in ("httpx", "httpcore", "mcp"):
 check_deploy_config()  # 容器里没配口令就拒绝启动,见 guard.check_deploy_config
 
 # require_access 对所有接口生效:公开部署模式(配了 ACCESS_CODE)下没有口令一律 401,没配时什么都不拦(见 guard.py)
-app = FastAPI(title="Voyage 行程助理", version="2.0.0", dependencies=[Depends(require_access)])
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """进程启动时把上次没跑完的轮次从 checkpoint 续上(ADR-0012)。"""
+    try:
+        store = _resolved(get_store)
+        manager = _manager_for(store)
+        await manager.resume_unfinished(_lazy_context_factory)
+    except Exception:
+        logger.exception("启动时恢复未完成的轮次失败")
+    yield
+
+
+app = FastAPI(title="Voyage 行程助理", version="2.0.0", dependencies=[Depends(require_access)], lifespan=_lifespan)
 
 
 def _cors_origins() -> list[str]:
@@ -257,53 +278,26 @@ def get_web_search() -> WebSearch | None:
     return _web_search
 
 
-class ChatMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str
-
-
 class ChatRequest(BaseModel):
-    messages: list[ChatMessage] = Field(min_length=1)
+    # 新消息:每条消息只发一次,历史由服务端的 checkpoint 线程保存(ADR-0012)
+    message: str | None = None
     itinerary: Itinerary | None = None  # 面板上当前的行程,供模型在其基础上修改
-    conversation_id: str | None = None  # 给出时,对话结束后把消息和行程存入该会话
+    conversation_id: str | None = None  # 给出时,在这一会话的线程里继续
     # 没有 conversation_id 时,由后端新建会话并用 conversation 事件告知 id
     create_conversation: bool = False
     # 用户点了「同步」:不是新消息,只让助手知道面板上的改动(见 agent.sync_changes)
     sync: bool = False
 
-
-def is_context_exceeded(exc: Exception) -> bool:
-    """对话是否超出了模型的上下文长度。真实调用抛的是 SDK 异常,靠错误文字识别。"""
-    return isinstance(exc, ContextLengthError) or is_context_overflow(exc)
-
-
-def describe_model_error(exc: Exception) -> str:
-    """把模型调用的异常转成用户看得懂、可操作的提示。不含 URL、密钥等上游细节。"""
-    if is_context_exceeded(exc):
-        # 重试没有用(同样的历史还会再失败),所以不说"稍后重试",而是告诉用户怎么继续
-        return "这段对话太长,超出了模型能处理的长度。你的行程已经保留,请从当前行程开启一个新对话继续"
-    if isinstance(exc, LLMError):
-        return "模型返回了错误或无法解析的内容,请稍后重试"
-    # 异常类型按"具体到笼统"的顺序判断:APITimeoutError 是 APIConnectionError 的子类
-    if isinstance(exc, openai.APITimeoutError):
-        return "模型响应超时,请稍后重试"
-    if isinstance(exc, openai.APIConnectionError):
-        return "无法连接模型服务,请检查网络后重试"
-    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        return "模型服务认证失败,请检查后端配置的 API Key"
-    if isinstance(exc, openai.RateLimitError):
-        return "请求太频繁或额度不足,请稍后重试"
-    if isinstance(exc, openai.APIError):
-        return "模型服务暂时不可用,请稍后重试"
-    return "模型调用失败,请稍后重试"
+    @model_validator(mode="after")
+    def _validate_message(self) -> "ChatRequest":
+        if not self.sync and not (self.message and self.message.strip()):
+            raise ValueError("消息不能为空")
+        return self
 
 
 def error_event(exc: Exception) -> str:
     """错误事件。对话超出上下文时带 code,前端据此给出"从当前行程开启新对话"的入口。"""
-    data: dict[str, str] = {"message": describe_model_error(exc)}
-    if is_context_exceeded(exc):
-        data["code"] = "context_too_long"
-    return sse("error", data)
+    return sse("error", error_data(exc))
 
 
 def sse(event: str, data: dict) -> str:
@@ -319,6 +313,72 @@ def get_store() -> ConversationStore:
         default = Path(__file__).resolve().parent.parent / "data" / "travel.db"
         _store = ConversationStore(os.environ.get("TRAVEL_DB_PATH") or default)
     return _store
+
+
+_managers: dict[str, TurnManager] = {}
+
+
+def _manager_for(store: ConversationStore) -> TurnManager:
+    """每个 SQLite 库路径一个 TurnManager(checkpointer 和业务表共用一个文件,见 ADR-0012)。"""
+    manager = _managers.get(store.path)
+    if manager is None:
+        manager = TurnManager(store, default_context_factory=_lazy_context_factory)
+        _managers[store.path] = manager
+    return manager
+
+
+def get_turn_manager(store: ConversationStore = Depends(get_store)) -> TurnManager:
+    return _manager_for(store)
+
+
+def _resolved(dependency):
+    """取依赖的实现(测试里用 dependency_overrides 换掉的也算)。"""
+    return app.dependency_overrides.get(dependency, dependency)()
+
+
+def _build_context_factory(
+    model: BaseChatModel,
+    weather: WeatherProvider | None,
+    maps: MapProvider | None,
+    web_search: WebSearch | None,
+    meituan: MeituanSearch | None,
+    store: ConversationStore,
+):
+    def factory(conv_id: str | None) -> AgentContext:
+        return AgentContext(
+            model=model,
+            weather=weather,
+            maps=maps,
+            notes=NoteBook(store, conv_id) if conv_id else None,
+            web_search=web_search,
+            meituan=meituan,
+        )
+
+    return factory
+
+
+def _try_context_factory():
+    """启动恢复/请求兜底时用:按当前配置现造依赖;模型没配置等情况返回 None,不挡启动。"""
+    try:
+        return _build_context_factory(
+            _resolved(get_chat_model),
+            _resolved(get_weather_provider),
+            _resolved(get_map_provider),
+            _resolved(get_web_search),
+            _resolved(get_meituan),
+            _resolved(get_store),
+        )
+    except Exception:
+        logger.warning("构建 agent 依赖失败,暂时无法恢复未完成的轮次")
+        return None
+
+
+def _lazy_context_factory(conv_id: str | None) -> AgentContext:
+    """真正要恢复一轮时才去解析依赖(不要在普通 GET 里提前把模型造出来)。"""
+    factory = _try_context_factory()
+    if factory is None:
+        raise RuntimeError("agent 依赖未配置,无法恢复轮次")
+    return factory(conv_id)
 
 
 def _require_own(store: ConversationStore, conv_id: str, owner: str | None) -> None:
@@ -342,15 +402,76 @@ def list_conversations(
     return [asdict(c) for c in store.list(owner)]
 
 
+async def _conversation_messages(manager: TurnManager, conv_id: str) -> list[dict]:
+    """从 checkpointer 的线程状态里取用户看到的对话:只要用户和助手的文字,
+    过滤掉工具结果和内部消息。失败轮次的半截输出只存在于 turns 表,按轮次顺序补成
+    标了 unfinished 的助手消息(只读展示「未完成」,见 ADR-0012)。"""
+    try:
+        state = await manager.graph.aget_state({"configurable": {"thread_id": conv_id}})
+    except Exception:
+        logger.exception("读取会话的 checkpoint 失败")
+        return []
+    values = state.values if state else {}
+    shown: list[dict] = []
+    for message in values.get("messages") or []:
+        if message.additional_kwargs.get("internal"):
+            continue
+        if isinstance(message, HumanMessage):
+            if isinstance(message.content, str) and message.content.strip():
+                shown.append({"role": "user", "content": message.content})
+        elif isinstance(message, AIMessage):
+            if isinstance(message.content, str) and message.content.strip():
+                shown.append({"role": "assistant", "content": message.content})
+    try:
+        turns = manager.store.list_turns(conv_id)
+    except Exception:
+        logger.exception("读取轮次记录失败")
+        turns = []
+    # 每条发消息的轮次对应一条用户消息;失败轮次的半截文字插在它自己那条用户消息之后
+    # (同步轮次没有用户消息,沿用最近一条用户消息之后的位置)
+    partials: dict[int, list[str]] = {}
+    chat_turns = 0
+    for turn in turns:
+        if not turn.sync:
+            chat_turns += 1
+        if turn.status == "failed" and turn.partial_text:
+            partials.setdefault(chat_turns, []).append(turn.partial_text)
+
+    def add_partials(entries: list[dict], after: int) -> None:
+        for text in partials.get(after, []):
+            last = entries[-1] if entries else None
+            if last and last["role"] == "assistant" and last["content"] == text:
+                last["unfinished"] = True
+            else:
+                entries.append({"role": "assistant", "content": text, "unfinished": True})
+
+    messages: list[dict] = []
+    seen_users = 0
+    for entry in shown:
+        if entry["role"] == "user":
+            add_partials(messages, seen_users)
+            seen_users += 1
+        messages.append(dict(entry))
+    add_partials(messages, seen_users)
+    return messages
+
+
 @app.get("/api/conversations/{conv_id}")
-def get_conversation(
-    conv_id: str, store: ConversationStore = Depends(get_store), owner: str | None = Depends(client_owner)
+async def get_conversation(
+    conv_id: str,
+    store: ConversationStore = Depends(get_store),
+    owner: str | None = Depends(client_owner),
+    manager: TurnManager = Depends(get_turn_manager),
 ) -> dict:
     _require_own(store, conv_id, owner)
     conv = store.get(conv_id)
     if conv is None:
         raise HTTPException(status_code=404, detail="行程不存在")
+    # 请求路径兜底:进程重启后如果启动扫描还没跑到(或漏了),打开会话时把未完成的轮次续上
+    manager.resume_conversation(conv_id, _lazy_context_factory)
     data = asdict(conv)
+    data["messages"] = await _conversation_messages(manager, conv_id)
+    data["turn"] = manager.latest_snapshot(conv_id)
     # 库里可能是旧格式(路程写在到达条目上、条目没排序):读出来时按现在的结构迁移,前端只认新结构。
     # 读不懂的原样返回,不让它挡住打开会话
     if migrated := _stored_itinerary(data["itinerary"]):
@@ -359,12 +480,16 @@ def get_conversation(
 
 
 @app.delete("/api/conversations/{conv_id}", status_code=204)
-def delete_conversation(
-    conv_id: str, store: ConversationStore = Depends(get_store), owner: str | None = Depends(client_owner)
+async def delete_conversation(
+    conv_id: str,
+    store: ConversationStore = Depends(get_store),
+    owner: str | None = Depends(client_owner),
+    manager: TurnManager = Depends(get_turn_manager),
 ) -> Response:
     _require_own(store, conv_id, owner)
     if not store.delete(conv_id):
         raise HTTPException(status_code=404, detail="行程不存在")
+    await manager.delete_thread(conv_id)
     return Response(status_code=204)
 
 
@@ -429,36 +554,39 @@ def _save_itinerary(store: ConversationStore, conversation_id: str, itinerary: d
         return False
 
 
-def _mark_informed(store: ConversationStore, conversation_id: str, itinerary: dict | None) -> None:
-    try:
-        store.mark_informed(conversation_id, itinerary)
-    except Exception:
-        logger.exception("记录助手已知的行程失败")  # 回复已经流出,只记日志;下次最多多告诉助手一次
-
-
 def _sync_failed_text(clicked: bool) -> str:
     if clicked:
         return "同步失败:无法保存你的改动,请稍后重试"
     return "同步失败:无法保存你的改动,这条消息没有发送,请稍后重试"
 
 
-def _persist(
-    store: ConversationStore,
-    conversation_id: str | None,
-    req: ChatRequest,
-    reply: str,
-    itinerary: dict | None,
-) -> None:
-    """流结束(含出错)时保存对话;存储失败只记日志,不影响已经流出的回复。"""
-    if not conversation_id:
-        return
-    messages = [m.model_dump() for m in req.messages]
-    if reply:
-        messages.append({"role": "assistant", "content": reply})
+async def _sse_events(events: list[tuple[str, dict]]) -> AsyncIterator[str]:
+    for event, data in events:
+        yield sse(event, data)
+
+
+async def _stream_turn(
+    prefix: list[tuple[str, dict]], channel, queue
+) -> AsyncIterator[str]:
+    """把一轮的事件推成 SSE。客户端断开只是取消这个生成器,后台执行不受影响。"""
     try:
-        store.save(conversation_id, messages, itinerary)
-    except Exception:
-        logger.exception("保存会话失败")
+        for event, data in prefix:
+            yield sse(event, data)
+        async for event, data in stream_events(queue):
+            yield sse(event, data)
+    finally:
+        channel.unsubscribe(queue)
+
+
+def _request_context_factory(
+    model: BaseChatModel,
+    weather: WeatherProvider | None,
+    maps: MapProvider | None,
+    web_search: WebSearch | None,
+    meituan: MeituanSearch | None,
+    store: ConversationStore,
+):
+    return _build_context_factory(model, weather, maps, web_search, meituan, store)
 
 
 @app.post("/api/chat", dependencies=[Depends(limit_chat)])
@@ -467,6 +595,7 @@ async def chat(
     owner: str | None = Depends(client_owner),
     model: BaseChatModel = Depends(get_chat_model),
     store: ConversationStore = Depends(get_store),
+    manager: TurnManager = Depends(get_turn_manager),
     weather: WeatherProvider | None = Depends(get_weather_provider),
     maps: MapProvider | None = Depends(get_map_provider),
     web_search: WebSearch | None = Depends(get_web_search),
@@ -479,9 +608,6 @@ async def chat(
         raise HTTPException(status_code=404, detail="行程不存在")
     if req.sync and (stored is None or req.itinerary is None):
         raise HTTPException(status_code=422, detail="同步需要一个已保存的行程")
-    history: list[BaseMessage] = [
-        HumanMessage(m.content) if m.role == "user" else AIMessage(m.content) for m in req.messages
-    ]
     conversation_id = req.conversation_id
     created = False
     if conversation_id is None and req.create_conversation:
@@ -491,73 +617,107 @@ async def chat(
         except Exception:
             # 存储出问题不能挡住聊天:本轮不保存,只记日志
             logger.exception("创建会话失败")
+    if conversation_id and manager.is_active(conversation_id):
+        raise HTTPException(status_code=409, detail="上一轮还在进行中,请稍候")
+    # 同步:和"助手最近一次确实知道的行程"对比,面板上有助手还不知道的改动时,
+    # 发给模型之前先落库。失败就整轮不进行:不调模型,也不保存这条消息(用户之后可以原样重发)。
+    # 落库不等于助手知道了:助手知道的行程要等模型成功回复后才更新(见 turns._finish_success),
+    # 所以模型失败时这些改动下次还会被当成没告诉过助手
+    changes: list[str] = []
+    if stored is not None and req.itinerary is not None:
+        itinerary = req.itinerary.model_dump(mode="json")
+        known = _stored_itinerary(store.agent_itinerary(stored.id))
+        if known != req.itinerary:
+            changes = _describe(known, req.itinerary)
+        if changes or _stored_itinerary(stored.itinerary) != req.itinerary:
+            if not _save_itinerary(store, stored.id, itinerary):
+                return StreamingResponse(
+                    _sse_events([("error", {"message": _sync_failed_text(req.sync), "code": "sync_failed"})]),
+                    media_type="text/event-stream",
+                )
+    if req.sync and not changes:
+        # 助手已经知道面板上的行程(按钮状态落后于后端):没有要告诉它的,不必调用模型,
+        # 但仍然告诉用户同步好了,免得点了没有任何反应
+        return StreamingResponse(
+            _sse_events([("synced", {}), ("done", {})]), media_type="text/event-stream"
+        )
+    try:
+        channel = manager.start_chat(
+            conversation_id=conversation_id,
+            message=None if req.sync else req.message,
+            itinerary=req.itinerary,
+            sync=req.sync,
+            changes=changes,
+            context_factory=_request_context_factory(
+                model, weather, maps, web_search, meituan, store
+            ),
+        )
+    except TurnConflict as exc:
+        raise HTTPException(status_code=409, detail="上一轮还在进行中,请稍候") from exc
+    # 在处理器返回前就订阅:后台任务还没开始跑,不会漏掉事件
+    queue = channel.subscribe()
+    prefix = [("conversation", {"id": conversation_id})] if created else []
+    return StreamingResponse(_stream_turn(prefix, channel, queue), media_type="text/event-stream")
+
+
+@app.post("/api/conversations/{conv_id}/regenerate", dependencies=[Depends(limit_chat)])
+async def regenerate(
+    conv_id: str,
+    owner: str | None = Depends(client_owner),
+    model: BaseChatModel = Depends(get_chat_model),
+    store: ConversationStore = Depends(get_store),
+    manager: TurnManager = Depends(get_turn_manager),
+    weather: WeatherProvider | None = Depends(get_weather_provider),
+    maps: MapProvider | None = Depends(get_map_provider),
+    web_search: WebSearch | None = Depends(get_web_search),
+    meituan: MeituanSearch | None = Depends(get_meituan),
+) -> StreamingResponse:
+    """重跑最新一轮失败态:从最后一个已完成的节点继续,不重新追加用户消息。"""
+    _require_own(store, conv_id, owner)
+    if store.get(conv_id) is None:
+        raise HTTPException(status_code=404, detail="行程不存在")
+    if manager.is_active(conv_id):
+        raise HTTPException(status_code=409, detail="上一轮还在进行中,请稍候")
+    try:
+        channel = manager.start_regenerate(
+            conv_id,
+            _request_context_factory(model, weather, maps, web_search, meituan, store),
+        )
+    except TurnConflict as exc:
+        raise HTTPException(status_code=409, detail="上一轮还在进行中,请稍候") from exc
+    except TurnNotRetryable as exc:
+        raise HTTPException(status_code=409, detail="没有可重新生成的失败轮次") from exc
+    queue = channel.subscribe()
+    return StreamingResponse(_stream_turn([], channel, queue), media_type="text/event-stream")
+
+
+@app.get("/api/conversations/{conv_id}/events")
+async def conversation_events(
+    conv_id: str,
+    owner: str | None = Depends(client_owner),
+    store: ConversationStore = Depends(get_store),
+    manager: TurnManager = Depends(get_turn_manager),
+) -> StreamingResponse:
+    """刷新/断线后接上当前活跃轮次:先发快照(状态、已生成文字、工具进度),再推增量。
+    没有活跃轮次时只发一份最新一轮的快照就结束。"""
+    _require_own(store, conv_id, owner)
+    if store.get(conv_id) is None:
+        raise HTTPException(status_code=404, detail="行程不存在")
+    manager.resume_conversation(conv_id, _lazy_context_factory)
+    channel = manager.active.get(conv_id)
+    if channel is not None:
+        queue, snapshot = channel.attach()
+    else:
+        queue, snapshot = None, manager.latest_snapshot(conv_id)
 
     async def events() -> AsyncIterator[str]:
-        if created:
-            yield sse("conversation", {"id": conversation_id})
-        reply = ""
-        itinerary = req.itinerary.model_dump(mode="json") if req.itinerary else None
-        # 同步:和"助手最近一次确实知道的行程"对比,面板上有助手还不知道的改动时,
-        # 发给模型之前先落库。失败就整轮不进行:不调模型,也不保存这条消息(用户之后可以原样重发)。
-        # 落库不等于助手知道了:助手知道的行程要等模型成功回复后才更新(见下面的 mark_informed),
-        # 所以模型失败时这些改动下次还会被当成没告诉过助手
-        changes: list[str] = []
-        if stored is not None and req.itinerary is not None:
-            known = _stored_itinerary(store.agent_itinerary(stored.id))
-            if known != req.itinerary:
-                changes = _describe(known, req.itinerary)
-            if changes or _stored_itinerary(stored.itinerary) != req.itinerary:
-                if not _save_itinerary(store, stored.id, itinerary):
-                    yield sse("error", {"message": _sync_failed_text(req.sync), "code": "sync_failed"})
-                    return
-        if req.sync and not changes:
-            # 助手已经知道面板上的行程(按钮状态落后于后端):没有要告诉它的,不必调用模型,
-            # 但仍然告诉用户同步好了,免得点了没有任何反应
-            yield sse("synced", {})
-            yield sse("done", {})
-            return
         try:
-            try:
-                notes = NoteBook(store, conversation_id) if conversation_id else None
-                agent_events = run_agent(
-                    model, history, req.itinerary, weather, maps, notes, changes, req.sync, web_search, meituan
-                )
-                async for event in agent_events:
-                    if isinstance(event, ItineraryUpdate):
-                        itinerary = event.itinerary.model_dump(mode="json")
-                        yield sse("itinerary", itinerary)
-                    elif isinstance(event, NoteSaved):
-                        yield sse("note", event.model_dump())
-                    elif isinstance(event, ToolActivity):
-                        yield sse("tool", event.model_dump())
-                    else:
-                        reply += event.text
-                        yield sse("delta", {"text": event.text})
-            except LLMError as e:
-                # 消息里是服务商的错误正文或模型的原始输出,可能回显 key:只记日志(脱敏),
-                # 给用户固定的提示
-                secrets = (
-                    os.environ.get("LLM_API_KEY"),
-                    os.environ.get("TENCENT_MAP_KEY"),
-                    os.environ.get("TENCENT_MAP_SK"),
-                    os.environ.get("MEITUAN_API_KEY"),
-                )
-                logger.warning("模型返回错误或无法解析的内容:%s", redact(str(e), secrets))
-                yield error_event(e)
-                return
-            except Exception as e:
-                # 不把上游细节(URL、响应体等)暴露给客户端,只记日志
-                logger.exception("聊天流中途失败")
-                yield error_event(e)
-                return
+            yield sse("snapshot", snapshot)
+            if queue is not None and snapshot["status"] == "running":
+                async for event, data in stream_events(queue):
+                    yield sse(event, data)
         finally:
-            # 无论正常结束、出错还是客户端中途断开,都保存已经产生的对话
-            _persist(store, conversation_id, req, reply, itinerary)
-        # 走到这里说明模型成功回复了:助手现在知道的就是这份行程
-        if conversation_id:
-            _mark_informed(store, conversation_id, itinerary)
-        if changes:
-            yield sse("synced", {})
-        yield sse("done", {})
+            if channel is not None and queue is not None:
+                channel.unsubscribe(queue)
 
     return StreamingResponse(events(), media_type="text/event-stream")

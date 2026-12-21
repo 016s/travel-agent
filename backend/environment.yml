@@ -13,6 +13,9 @@ dependencies:
       - langchain-core>=1.8.3
       - langchain-deepseek>=1.2.1
       - langgraph>=1.2.23
+      # LangGraph 的 SQLite checkpointer(可续跑,ADR-0012);aiosqlite 是它的异步依赖
+      - langgraph-checkpoint-sqlite>=3.0.0
+      - aiosqlite>=0.20.0
       - mcp>=2.3.0
       - python-dotenv>=1.0.0
       # 导出 PDF:排版用 reportlab;fonttools 只在重新生成 app/fonts 里的子集字体时用

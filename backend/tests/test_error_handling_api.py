@@ -16,9 +16,9 @@ REQUEST = httpx.Request(
 )
 
 
-def raising_model(exc: Exception) -> ScriptedChatModel:
-    """第一次调用抛出给定异常,之后正常回复,用来验证出错后可以重试。"""
-    return ScriptedChatModel([exc, "恢复了"])
+def raising_model(exc: Exception, times: int = 1) -> ScriptedChatModel:
+    """连续失败 times 次后恢复正常。"""
+    return ScriptedChatModel([exc] * times + ["恢复了"])
 
 
 def status_error(cls, code: int, detail: str = "upstream said no"):
@@ -32,31 +32,49 @@ def overflow_error(detail: str):
 
 
 def chat(client, text="你好"):
-    return parse_sse(client.post("/api/chat", json={"messages": [{"role": "user", "content": text}]}).text)
+    return parse_sse(client.post("/api/chat", json={"message": text}).text)
 
 
 @pytest.mark.parametrize(
-    "exc, expected",
+    "exc, expected, attempts",
     [
-        (openai.APITimeoutError(request=REQUEST), "超时"),
-        (openai.APIConnectionError(message=f"connection refused {SECRET}", request=REQUEST), "无法连接"),
-        (status_error(openai.AuthenticationError, 401), "API Key"),
-        (status_error(openai.PermissionDeniedError, 403), "API Key"),
-        (status_error(openai.RateLimitError, 429), "请求太频繁"),
-        (status_error(openai.InternalServerError, 500), "暂时不可用"),
+        # 瞬时性错误会自动重试 2 次(一共 3 次尝试),用尽后才报错
+        (openai.APITimeoutError(request=REQUEST), "超时", 3),
+        (openai.APIConnectionError(message=f"connection refused {SECRET}", request=REQUEST), "无法连接", 3),
+        (openai.RateLimitError(message="429", response=httpx.Response(429, request=REQUEST), body=None), "请求太频繁", 3),
+        (status_error(openai.InternalServerError, 500), "暂时不可用", 3),
+        # 认证/权限错误不自动重试
+        (status_error(openai.AuthenticationError, 401), "API Key", 1),
+        (status_error(openai.PermissionDeniedError, 403), "API Key", 1),
     ],
 )
-def test_model_failures_become_readable_error_events_without_secrets(exc, expected):
-    client = make_client(raising_model(exc))
+def test_model_failures_become_readable_error_events_without_secrets(exc, expected, attempts):
+    fake = raising_model(exc, times=attempts)
+    client = make_client(fake)
 
     events = chat(client)
 
-    assert [name for name, _ in events] == ["error"]
-    message = events[0][1]["message"]
+    errors = [data for name, data in events if name == "error"]
+    assert len(errors) == 1 and events[-1][0] == "error"
+    assert len(fake.calls) == attempts
+    message = errors[0]["message"]
     assert expected in message
     assert SECRET not in message
     assert "api.deepseek.com" not in message
-    assert "code" not in events[0][1]  # 只有上下文超限才带 code
+    assert "code" not in errors[0]  # 只有上下文超限才带 code
+    assert all(name != "done" for name, _ in events)
+
+
+def test_a_transient_failure_is_retried_automatically_and_succeeds():
+    fake = raising_model(openai.APITimeoutError(request=REQUEST), times=1)
+    client = make_client(fake)
+
+    events = chat(client)
+
+    assert len(fake.calls) == 2  # 第一次失败,自动重试一次成功
+    assert [name for name, _ in events] == ["retry", "delta", "done"]
+    assert events[0][1] == {"attempt": 1, "total": 2}
+    assert events[1][1] == {"text": "恢复了"}
 
 
 def test_a_real_context_overflow_gets_the_context_too_long_code():
@@ -72,7 +90,8 @@ def test_a_real_context_overflow_gets_the_context_too_long_code():
 
 
 def test_conversation_can_continue_after_a_model_error():
-    client = make_client(raising_model(openai.APITimeoutError(request=REQUEST)))
+    # LLMError 不自动重试:第一次直接报错,下一次请求正常
+    client = make_client(ScriptedChatModel([LLMError("坏输出"), "恢复了"]))
 
     first = chat(client)
     second = chat(client)
@@ -82,10 +101,15 @@ def test_conversation_can_continue_after_a_model_error():
 
 
 def test_error_event_keeps_text_already_streamed_and_has_no_done():
-    events = chat(make_client(ScriptedChatModel([["前半句", openai.APITimeoutError(request=REQUEST)]])))
+    timeout = openai.APITimeoutError(request=REQUEST)
+    client = make_client(ScriptedChatModel([["前半句", timeout], timeout, timeout]))
 
-    assert [name for name, _ in events] == ["delta", "error"]
-    assert "超时" in events[1][1]["message"]
+    events = chat(client)
+
+    assert events[0] == ("delta", {"text": "前半句"})
+    assert events[-1][0] == "error"
+    assert "超时" in events[-1][1]["message"]
+    assert all(name != "done" for name, _ in events)
 
 
 PROVIDER_DETAILS = [

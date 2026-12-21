@@ -12,6 +12,7 @@ from test_conversations_api import client  # noqa: F401  (client 是夹具)
 from test_itinerary_api import tool_call_response
 from test_map_api import call, setup_map
 from tencent_fakes import tencent_map
+from thread_helpers import seed_messages
 
 MESSAGES = [{"role": "user", "content": "想去成都"}, {"role": "assistant", "content": "好的,草稿在右边"}]
 REFRESH = tool_reply(("r1", "refresh_routes", {}), content="明白了,你把武侯祠换成了人民公园,我重新查一下路程。")
@@ -50,14 +51,15 @@ EDITED = trip(
 def conversation(client) -> str:
     cid = client.post("/api/conversations").json()["id"]
     store = app.dependency_overrides[get_store]()
-    store.save(cid, MESSAGES, KNOWN)
+    seed_messages(store, cid, MESSAGES)
+    store.save_itinerary(cid, KNOWN)
     store.mark_informed(cid, KNOWN)
     return cid
 
 
 def sync(client, cid: str, fake: ScriptedChatModel, panel: dict = EDITED):
     app.dependency_overrides[get_chat_model] = lambda: fake
-    body = {"conversation_id": cid, "messages": MESSAGES, "itinerary": panel, "sync": True}
+    body = {"conversation_id": cid, "itinerary": panel, "sync": True}
     return parse_sse(client.post("/api/chat", json=body).text)
 
 
@@ -180,7 +182,7 @@ def test_sending_a_message_with_unsynced_edits_also_reminds_the_model_to_refresh
     cid = conversation(client)
     fake = ScriptedChatModel(["好"])
     app.dependency_overrides[get_chat_model] = lambda: fake
-    body = {"conversation_id": cid, "messages": [*MESSAGES, {"role": "user", "content": "谢谢"}], "itinerary": EDITED}
+    body = {"conversation_id": cid, "message": "谢谢", "itinerary": EDITED}
 
     client.post("/api/chat", json=body)
 
@@ -373,7 +375,7 @@ def test_the_model_cannot_change_a_leg_the_user_filled_in_through_the_chat_api(c
     )
     fake = ScriptedChatModel([route_to("武侯祠", "g1"), tool_call_response(attempt, "u1"), "改好了"])
     app.dependency_overrides[get_chat_model] = lambda: fake
-    body = {"conversation_id": cid, "messages": [*MESSAGES, {"role": "user", "content": "重新排一下"}], "itinerary": panel}
+    body = {"conversation_id": cid, "message": "重新排一下", "itinerary": panel}
 
     events = parse_sse(client.post("/api/chat", json=body).text)
 
@@ -399,7 +401,7 @@ def test_a_locked_leg_that_no_longer_fits_is_raised_again_on_every_turn_until_it
         use_model(fake)
         body = {
             "conversation_id": cid,
-            "messages": [*MESSAGES, {"role": "user", "content": f"第 {turn} 个别的问题"}],
+            "message": f"第 {turn} 个别的问题",
             "itinerary": panel,
         }
         client.post("/api/chat", json=body)
@@ -418,6 +420,6 @@ def test_once_the_user_fixes_the_leg_the_notice_goes_away(client):
     fake = ScriptedChatModel(["好的"])
     app.dependency_overrides[get_chat_model] = lambda: fake
 
-    client.post("/api/chat", json={"conversation_id": cid, "messages": [*MESSAGES, {"role": "user", "content": "继续"}], "itinerary": fixed})
+    client.post("/api/chat", json={"conversation_id": cid, "message": "继续", "itinerary": fixed})
 
     assert "严重问题" not in fake.calls[0][0].content

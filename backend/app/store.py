@@ -1,5 +1,6 @@
-"""会话存储层:SQLite 保存会话、消息、当前行程和偏好笔记。单用户,无登录。
-其他模块只通过 ConversationStore 访问数据库。"""
+"""会话存储层:SQLite 保存会话元数据、当前行程、偏好笔记和每轮执行的状态。
+其他模块只通过 ConversationStore 访问这些业务表;对话消息和执行状态由 LangGraph checkpointer
+存在同一个 SQLite 文件里(见 turns.py)。单用户,无登录。"""
 
 # 类里有个方法就叫 list,会遮住内置的 list:注解延迟求值,写在它后面的方法才能继续用 list[...]
 from __future__ import annotations
@@ -31,13 +32,19 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS turns (
+    id TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    role TEXT NOT NULL,
-    content TEXT NOT NULL
+    status TEXT NOT NULL,
+    error TEXT,
+    error_code TEXT,
+    failed_node TEXT,
+    partial_text TEXT NOT NULL DEFAULT '',
+    sync INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+CREATE INDEX IF NOT EXISTS idx_turns_conv ON turns(conversation_id, created_at);
 CREATE TABLE IF NOT EXISTS notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -82,9 +89,33 @@ class Conversation:
     title: str
     created_at: str
     updated_at: str
-    messages: list[dict] = field(default_factory=list)
     itinerary: dict | None = None
     notes: list[Note] = field(default_factory=list)
+
+
+TurnStatus = Literal["running", "failed", "done"]
+
+
+@dataclass
+class Turn:
+    """一轮执行的状态(消息轮、同步轮都是)。id 同时也是 checkpointer 里的 turn_id 标记。"""
+
+    id: str
+    conversation_id: str
+    status: TurnStatus
+    error: str | None = None
+    error_code: str | None = None
+    failed_node: str | None = None
+    partial_text: str = ""
+    sync: bool = False  # 这一轮是点「同步」触发的,不是用户发消息
+    created_at: str = ""
+    updated_at: str = ""
+
+
+def _turn_from_row(row: sqlite3.Row) -> Turn:
+    data = dict(row)
+    data["sync"] = bool(data.get("sync"))
+    return Turn(**data)
 
 
 def _now() -> str:
@@ -113,14 +144,27 @@ class ConversationStore:
             if "owner" not in columns:
                 conn.execute("ALTER TABLE conversations ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_conversations_owner ON conversations(owner)")
+            # 后加的列:同步轮次标记(老数据库里没有,补上)
+            turn_columns = {r["name"] for r in conn.execute("PRAGMA table_info(turns)")}
+            if "sync" not in turn_columns:
+                conn.execute("ALTER TABLE turns ADD COLUMN sync INTEGER NOT NULL DEFAULT 0")
+        # checkpoint 写入和业务读写共用一个文件:WAL 让读写可以并发(设置是持久的,写一次就行)
+        if self._path != ":memory:":
+            with self._session() as conn:
+                conn.execute("PRAGMA journal_mode=WAL")
+
+    @property
+    def path(self) -> str:
+        return self._path
 
     @contextmanager
     def _session(self) -> Iterator[sqlite3.Connection]:
         """一次操作一个独立连接:请求可能落在不同线程,SQLite 连接不能跨线程共享。
         正常退出时提交,抛异常时回滚,无论如何都会关闭连接。"""
-        conn = sqlite3.connect(self._path)
+        conn = sqlite3.connect(self._path, timeout=5.0)
         try:
             conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA busy_timeout = 5000")
             conn.row_factory = sqlite3.Row
             with conn:
                 yield conn
@@ -147,50 +191,36 @@ class ConversationStore:
         return None if row is None else row["owner"]
 
     def get(self, conv_id: str) -> Conversation | None:
+        """会话元数据、当前行程和笔记(消息从 checkpointer 读,见 main.get_conversation)。"""
         with self._session() as conn:
             row = conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
-            if row is None:
-                return None
-            msgs = conn.execute(
-                "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id",
-                (conv_id,),
-            ).fetchall()
+        if row is None:
+            return None
         return Conversation(
             id=row["id"],
             title=row["title"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
-            messages=[{"role": m["role"], "content": m["content"]} for m in msgs],
             itinerary=json.loads(row["itinerary"]) if row["itinerary"] else None,
             notes=self.list_notes(conv_id),
         )
 
-    def save(self, conv_id: str, messages: list[dict], itinerary: dict | None) -> bool:
-        """整体替换会话的消息和当前行程;会话不存在时返回 False。
-        不改"助手知道的行程"(见 mark_informed),只是在它还没记过时把旧的当前行程记下来。"""
+    def touch(self, conv_id: str, title_from: str | None = None) -> bool:
+        """一轮开始/结束时更新会话的活跃时间;标题还是默认值时用第一条用户消息填上。"""
+        title = None
+        if title_from and title_from.strip():
+            title = title_from.strip()[:TITLE_MAX]
         with self._session() as conn:
             cur = conn.execute(
-                "UPDATE conversations SET agent_itinerary = COALESCE(agent_itinerary, itinerary),"
-                " itinerary = ?, updated_at = ?,"
-                " title = COALESCE(?, title) WHERE id = ?",
-                (
-                    json.dumps(itinerary, ensure_ascii=False) if itinerary else None,
-                    _now(),
-                    _title_from(messages),
-                    conv_id,
-                ),
+                "UPDATE conversations SET updated_at = ?,"
+                " title = CASE WHEN title = ? AND ? IS NOT NULL THEN ? ELSE title END"
+                " WHERE id = ?",
+                (_now(), DEFAULT_TITLE, title, title, conv_id),
             )
-            if cur.rowcount == 0:
-                return False
-            conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conv_id,))
-            conn.executemany(
-                "INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)",
-                [(conv_id, m["role"], m["content"]) for m in messages],
-            )
-            return True
+            return cur.rowcount > 0
 
     def save_itinerary(self, conv_id: str, itinerary: dict) -> bool:
-        """只保存当前行程(同步用):不动消息和标题。会话不存在时返回 False。
+        """只保存当前行程(同步用):不动标题。会话不存在时返回 False。
         落库不等于助手知道了:"助手知道的行程"要等模型成功回复后才更新(mark_informed)。"""
         with self._session() as conn:
             cur = conn.execute(
@@ -232,6 +262,87 @@ class ConversationStore:
     def delete(self, conv_id: str) -> bool:
         with self._session() as conn:
             cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
+            return cur.rowcount > 0
+
+    # ---------- 轮次状态 ----------
+
+    def create_turn(self, conv_id: str, *, sync: bool = False) -> Turn:
+        now = _now()
+        turn = Turn(
+            id=uuid.uuid4().hex, conversation_id=conv_id, status="running", sync=sync,
+            created_at=now, updated_at=now,
+        )
+        with self._session() as conn:
+            conn.execute(
+                "INSERT INTO turns (id, conversation_id, status, sync, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (turn.id, conv_id, turn.status, int(sync), now, now),
+            )
+        return turn
+
+    def get_turn(self, turn_id: str) -> Turn | None:
+        with self._session() as conn:
+            row = conn.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
+        return _turn_from_row(row) if row else None
+
+    def latest_turn(self, conv_id: str) -> Turn | None:
+        with self._session() as conn:
+            row = conn.execute(
+                "SELECT * FROM turns WHERE conversation_id = ?"
+                " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (conv_id,),
+            ).fetchone()
+        return _turn_from_row(row) if row else None
+
+    def list_turns(self, conv_id: str) -> list[Turn]:
+        with self._session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM turns WHERE conversation_id = ? ORDER BY created_at, rowid",
+                (conv_id,),
+            ).fetchall()
+        return [_turn_from_row(r) for r in rows]
+
+    def list_running_turns(self) -> list[Turn]:
+        with self._session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM turns WHERE status = 'running' ORDER BY created_at, rowid"
+            ).fetchall()
+        return [_turn_from_row(r) for r in rows]
+
+    def update_turn(
+        self,
+        turn_id: str,
+        *,
+        status: TurnStatus | None = None,
+        error: str | None = None,
+        error_code: str | None = None,
+        failed_node: str | None = None,
+        partial_text: str | None = None,
+    ) -> bool:
+        sets, args = ["updated_at = ?"], [_now()]
+        if status is not None:
+            sets.append("status = ?"); args.append(status)
+        if error is not None:
+            sets.append("error = ?"); args.append(error)
+        if error_code is not None:
+            sets.append("error_code = ?"); args.append(error_code)
+        if failed_node is not None:
+            sets.append("failed_node = ?"); args.append(failed_node)
+        if partial_text is not None:
+            sets.append("partial_text = ?"); args.append(partial_text)
+        args.append(turn_id)
+        with self._session() as conn:
+            cur = conn.execute(f"UPDATE turns SET {', '.join(sets)} WHERE id = ?", args)
+            return cur.rowcount > 0
+
+    def clear_turn_error(self, turn_id: str) -> bool:
+        """手动重新生成时把失败态改回 running,清掉上一次的错误信息。"""
+        with self._session() as conn:
+            cur = conn.execute(
+                "UPDATE turns SET status = 'running', error = NULL, error_code = NULL,"
+                " failed_node = NULL, partial_text = '', updated_at = ? WHERE id = ?",
+                (_now(), turn_id),
+            )
             return cur.rowcount > 0
 
     def add_note(

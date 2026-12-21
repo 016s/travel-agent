@@ -14,7 +14,7 @@ from test_web_search_api import hit, search_service, use
 
 
 def ask(client, text: str):
-    return client.post("/api/chat", json={"messages": [{"role": "user", "content": text}]})
+    return client.post("/api/chat", json={"message": text})
 
 
 def search_general(query: str, call_id: str = "g1"):

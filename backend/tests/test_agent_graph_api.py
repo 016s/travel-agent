@@ -78,7 +78,7 @@ def test_a_lookup_requested_after_the_budget_is_refused_without_calling_the_serv
 
     assert events[-1] == ("done", {})
     assert len(provider.calls) == MAX_LOOKUP_ROUNDS  # 超出预算的那次没有真的去查
-    refusal = fake.calls[MAX_LOOKUP_ROUNDS + 1][-1]
+    refusal = next(m for m in fake.calls[MAX_LOOKUP_ROUNDS + 1] if getattr(m, "tool_call_id", None) == "late")
     assert refusal.tool_call_id == "late"
     assert refusal.content == "错误:查询次数已用完,请直接提交行程。"
 

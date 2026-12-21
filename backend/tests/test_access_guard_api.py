@@ -46,7 +46,7 @@ def public(monkeypatch, store):
 
 
 def chat_body():
-    return {"messages": [{"role": "user", "content": "你好"}]}
+    return {"message": "你好"}
 
 
 # --- 口令 -------------------------------------------------------------------------------
@@ -145,11 +145,11 @@ def test_chatting_into_someone_elses_conversation_is_refused_and_writes_nothing(
         "POST",
         "/api/chat",
         who=BOB,
-        json={"conversation_id": mine["id"], "messages": [{"role": "user", "content": "你好"}]},
+        json={"conversation_id": mine["id"], "message": "你好"},
     )
 
     assert res.status_code == 404
-    assert store.get(mine["id"]).messages == []
+    assert public("GET", f"/api/conversations/{mine['id']}", who=ALICE).json()["messages"] == []
 
 
 def test_a_conversation_created_by_chat_belongs_to_the_browser_that_started_it(public, store):
@@ -159,7 +159,7 @@ def test_a_conversation_created_by_chat_belongs_to_the_browser_that_started_it(p
         "POST",
         "/api/chat",
         who=ALICE,
-        json={"create_conversation": True, "messages": [{"role": "user", "content": "你好"}]},
+        json={"create_conversation": True, "message": "你好"},
     )
 
     conv_id = parse_sse(res.text)[0][1]["id"]

@@ -267,17 +267,20 @@ class AgentState(TypedDict, total=False):
     # 对话消息(不含系统提示:系统提示每次调用模型时现拼)。add_messages 按 id 追加
     messages: Annotated[list[AnyMessage], add_messages]
     itinerary: Itinerary | None  # 请求带来的、面板上当前的行程;本轮提交的新行程不写回这里
-    rounds: int  # 已经调用过模型的次数
-    history_trimmed: bool  # 更早的历史是否被省略了(提示模型别凭印象补全)
+    latest_itinerary: Itinerary | None  # 本轮已经提交过的最新行程(没提交过就是 None)
+    rounds: int  # 本轮已经调用过模型的次数
     sync: bool  # 用户点了「同步」:走 sync 节点的短路径,不进 model/tools 循环
     changes: list[str]  # 用户在面板里改了什么(同步时、或带着未同步改动发消息时才有)
     refresh: bool  # 同步时模型请求重新查询受影响的路段:从 sync 节点转到 refresh 节点
-    # 本轮查到的事实,多次查询的结果合并起来
-    weather: Annotated[dict[str, DayWeather], operator.or_]
-    route_minutes: Annotated[set[int], operator.or_]
-    sources: Annotated[dict[str, SearchResult], operator.or_]  # 链接 -> 本轮 web_search 搜到过的结果
-    links: Annotated[dict[str, tuple[str, str | None]], operator.or_]  # 链接 -> (标题, 站点名):本轮 search_meituan 搜到过的
-    pages: Annotated[dict[str, str], operator.or_]  # 链接 -> 本轮 fetch_page 读过的原文
+    refresh_instruction: str | None  # 刷新节点写给模型的说明,只在本次运行里用,不写进对话历史
+    # 本轮查到的事实,同一轮里的多个工具步骤之间合并(每轮开始时由 turns.py 重置)
+    weather: dict[str, DayWeather]
+    route_minutes: set[int]
+    sources: dict[str, SearchResult]  # 链接 -> 本轮 web_search 搜到过的结果
+    links: dict[str, tuple[str, str | None]]  # 链接 -> (标题, 站点名):本轮 search_meituan 搜到过的
+    pages: dict[str, str]  # 链接 -> 本轮 fetch_page 读过的原文
+    # 一条模型回复里的多个工具调用的执行进度(副作用工具一次只执行一个,每个完成后都 checkpoint)
+    tool_state: dict[str, Any] | None
 
 
 @dataclass
@@ -446,16 +449,13 @@ def _offered_tools(
 async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     ctx = runtime.context
     rounds = state.get("rounds", 0)
-    notice: list[BaseMessage] = []
-    if rounds == MAX_LOOKUP_ROUNDS:
-        # 查询轮数用完的那一刻写进对话,之后每轮都带着它
-        notice = [SystemMessage(LOOKUPS_EXHAUSTED_NOTICE)]
+    kept, trimmed = trim_history(state["messages"])
     system = SystemMessage(
         _system_prompt(
             state.get("itinerary"),
             ctx.maps is not None,
             ctx.weather is not None,
-            state.get("history_trimmed", False),
+            trimmed,
             ctx.notes,
             state.get("changes"),
             web_search_available=None if state.get("refresh") else ctx.web_search is not None,
@@ -468,11 +468,15 @@ async def call_model(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
         has_changes=bool(state.get("changes")),
         refreshing=bool(state.get("refresh")),
     )
-    response = await ctx.model.bind_tools([t.model_dump() for t in tools]).ainvoke(
-        [system, *state["messages"], *notice]
-    )
+    prompt: list[BaseMessage] = [system, *kept]
+    if rounds >= MAX_LOOKUP_ROUNDS:
+        # 查询轮数用完后每轮都提醒模型(不写进对话历史,免得跨轮累积)
+        prompt.append(SystemMessage(LOOKUPS_EXHAUSTED_NOTICE))
+    if instruction := state.get("refresh_instruction"):
+        prompt.append(HumanMessage(instruction))
+    response = await ctx.model.bind_tools([t.model_dump() for t in tools]).ainvoke(prompt)
     _require_complete_tool_calls(response)
-    return {"messages": [*notice, response], "rounds": rounds + 1}
+    return {"messages": [response], "rounds": rounds + 1}
 
 
 def _require_complete_tool_calls(response: AIMessage) -> None:
@@ -498,13 +502,14 @@ async def sync_changes(state: AgentState, runtime: Runtime[AgentContext]) -> dic
     """
     ctx = runtime.context
     itinerary = state.get("itinerary")
+    kept, trimmed = trim_history(state["messages"])
     can_refresh = ctx.maps is not None and itinerary is not None and bool(route_targets(itinerary))
     system = SystemMessage(
         _system_prompt(
             itinerary,
             ctx.maps is not None,
             ctx.weather is not None,
-            state.get("history_trimmed", False),
+            trimmed,
             ctx.notes,
             state.get("changes"),
             sync=True,
@@ -516,7 +521,7 @@ async def sync_changes(state: AgentState, runtime: Runtime[AgentContext]) -> dic
         text += INFERENCE_HINT
     if can_refresh:
         text += ROUTE_REFRESH_HINT
-    prompt = [system, *state["messages"], HumanMessage(text)]
+    prompt = [system, *kept, HumanMessage(text)]
     offered = [
         *([SAVE_INFERENCE_TOOL] if ctx.notes is not None else []),
         *([REFRESH_ROUTES_TOOL] if can_refresh else []),
@@ -561,7 +566,7 @@ async def prepare_refresh(state: AgentState, runtime: Runtime[AgentContext]) -> 
     if spoke:
         # 同步节点已经说过话了:接下来的总结另起一段
         runtime.stream_writer(TextDelta(text="\n\n"))
-    return {"messages": [HumanMessage(REFRESH_INSTRUCTION.format(targets=format_targets(targets)))]}
+    return {"refresh_instruction": REFRESH_INSTRUCTION.format(targets=format_targets(targets))}
 
 
 def _route_start(state: AgentState) -> str:
@@ -572,61 +577,89 @@ def _after_sync(state: AgentState) -> str:
     return "refresh" if state.get("refresh") else END
 
 
-async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
-    ctx = runtime.context
-    emit = runtime.stream_writer
-    last = state["messages"][-1]
-    assert isinstance(last, AIMessage)
-    # 发出这些工具调用的那一轮是否还允许查询
-    lookups_allowed = state["rounds"] - 1 < MAX_LOOKUP_ROUNDS
-    current = state.get("itinerary")
-    facts = TurnFacts(
+_LOCAL_TOOLS = (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name, SAVE_INFERENCE_TOOL.name)
+
+
+def _facts_from_state(state: AgentState) -> TurnFacts:
+    return TurnFacts(
         weather=dict(state.get("weather") or {}),
         route_minutes=set(state.get("route_minutes") or ()),
         sources=dict(state.get("sources") or {}),
         pages=dict(state.get("pages") or {}),
         links=dict(state.get("links") or {}),
     )
+
+
+def _facts_update(facts: TurnFacts) -> dict[str, Any]:
+    return {
+        "weather": facts.weather,
+        "route_minutes": facts.route_minutes,
+        "sources": facts.sources,
+        "pages": facts.pages,
+        "links": facts.links,
+    }
+
+
+async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+    """执行模型这一条回复里的工具调用。
+
+    第一次进入时分类并并发执行所有只读查询;副作用工具(save_note、save_inference、
+    update_itinerary)按原来的顺序一次只执行一个,执行完返回,由 _after_tools 路由回本节点继续
+    下一个——这样每个副作用调用都单独成为一个 checkpoint,进程崩溃/重试时只重跑没做完的那一个。
+    """
+    ctx = runtime.context
+    emit = runtime.stream_writer
+    last = state["messages"][-1]
+    assert isinstance(last, AIMessage)
     calls = last.tool_calls
-    contents: list[str | None] = [None] * len(calls)
-    lookups: list[tuple[int, ExternalTool]] = []  # (这是第几个调用, 要执行的外部查询)
-    local = (UPDATE_ITINERARY_TOOL.name, SAVE_NOTE_TOOL.name, SAVE_INFERENCE_TOOL.name)
-    # 第一遍:按顺序分类。不需要联网的(记笔记、提交行程)留到查询都做完之后;被拒绝的当场有结果;外部查询攒起来
-    for i, call in enumerate(calls):
-        name = call["name"]
-        if state.get("refresh") and name not in (UPDATE_ITINERARY_TOOL.name, GET_ROUTE_TOOL.name):
-            # 刷新路程期间只许查路程和提交行程,模型硬调别的也不执行
-            contents[i] = REFRESH_ONLY_ROUTES_RESULT
-        elif name not in local and not lookups_allowed:
-            contents[i] = LOOKUPS_EXHAUSTED_RESULT
-        elif (
-            (name == SAVE_NOTE_TOOL.name and ctx.notes is not None)
-            # 只在用户有改动的这一轮才有记推测的工具;模型凭空调用就当没有
-            or (name == SAVE_INFERENCE_TOOL.name and ctx.notes is not None and state.get("changes"))
-            or name == UPDATE_ITINERARY_TOOL.name
-        ):
-            continue
-        elif (external := external_tool(name, call["args"], ctx.weather, ctx.maps, facts, ctx.web_search, ctx.meituan)) is not None:
-            lookups.append((i, external))
-        else:
-            contents[i] = f"错误:未知工具 {name}"
-    # 第二遍:同一轮里的查询互不依赖,并发执行(串行的话,几个各要十几秒的美团查询要排队几十秒)。
-    # 地图接口自己有间隔和限流重试(maps.TencentMapProvider),并发不会撞上每秒上限;
-    # 美团单独限制并发,免得被限流。run_external 不抛异常,失败都变成给模型的文字
-    pools = {SEARCH_MEITUAN_TOOL.name: asyncio.Semaphore(MAX_PARALLEL_MEITUAN)}
-    shared = asyncio.Semaphore(MAX_PARALLEL_LOOKUPS)
+    # 发出这些工具调用的那一轮是否还允许查询
+    lookups_allowed = state["rounds"] - 1 < MAX_LOOKUP_ROUNDS
+    current = state.get("itinerary")
+    facts = _facts_from_state(state)
+    progress = state.get("tool_state")
+    if not progress or progress.get("ai_id") != last.id:
+        # 第一遍:按顺序分类。不需要联网的(记笔记、提交行程)留到查询都做完之后;被拒绝的当场有结果;外部查询攒起来
+        contents: dict[str, str] = {}
+        pending: list[int] = []
+        lookups: list[tuple[int, ExternalTool]] = []  # (这是第几个调用, 要执行的外部查询)
+        for i, call in enumerate(calls):
+            name = call["name"]
+            if state.get("refresh") and name not in (UPDATE_ITINERARY_TOOL.name, GET_ROUTE_TOOL.name):
+                # 刷新路程期间只许查路程和提交行程,模型硬调别的也不执行
+                contents[str(i)] = REFRESH_ONLY_ROUTES_RESULT
+            elif name not in _LOCAL_TOOLS and not lookups_allowed:
+                contents[str(i)] = LOOKUPS_EXHAUSTED_RESULT
+            elif (
+                (name == SAVE_NOTE_TOOL.name and ctx.notes is not None)
+                # 只在用户有改动的这一轮才有记推测的工具;模型凭空调用就当没有
+                or (name == SAVE_INFERENCE_TOOL.name and ctx.notes is not None and state.get("changes"))
+                or name == UPDATE_ITINERARY_TOOL.name
+            ):
+                pending.append(i)
+            elif (external := external_tool(name, call["args"], ctx.weather, ctx.maps, facts, ctx.web_search, ctx.meituan)) is not None:
+                lookups.append((i, external))
+            else:
+                contents[str(i)] = f"错误:未知工具 {name}"
+        # 第二遍:同一轮里的查询互不依赖,并发执行(串行的话,几个各要十几秒的美团查询要排队几十秒)。
+        # 地图接口自己有间隔和限流重试(maps.TencentMapProvider),并发不会撞上每秒上限;
+        # 美团单独限制并发,免得被限流。run_external 不抛异常,失败都变成给模型的文字
+        pools = {SEARCH_MEITUAN_TOOL.name: asyncio.Semaphore(MAX_PARALLEL_MEITUAN)}
+        shared = asyncio.Semaphore(MAX_PARALLEL_LOOKUPS)
 
-    async def run_lookup(tool: ExternalTool) -> str:
-        async with pools.get(tool.name, shared):
-            return await run_external(tool, emit)
+        async def run_lookup(tool: ExternalTool) -> str:
+            async with pools.get(tool.name, shared):
+                return await run_external(tool, emit)
 
-    for (i, _), content in zip(lookups, await asyncio.gather(*(run_lookup(t) for _, t in lookups))):
-        contents[i] = content
-    # 第三遍:按原来的顺序处理记笔记和提交行程。提交时本轮所有查询的结果都已经在 facts 里了
-    for i, call in enumerate(calls):
-        if contents[i] is not None:
-            continue
-        name, args = call["name"], call["args"]
+        for (i, _), content in zip(lookups, await asyncio.gather(*(run_lookup(t) for _, t in lookups))):
+            contents[str(i)] = content
+        progress = {"ai_id": last.id, "contents": contents, "pending": pending}
+    contents = dict(progress["contents"])
+    pending = list(progress["pending"])
+    submitted: ItineraryUpdate | None = None
+    if pending:
+        # 第三遍:按原来的顺序处理记笔记和提交行程,一次只做一个
+        i = pending.pop(0)
+        name, args = calls[i]["name"], calls[i]["args"]
         if name == SAVE_NOTE_TOOL.name:
             saved, content = ctx.notes.save_stated(args)
             if saved is not None:
@@ -637,24 +670,25 @@ async def run_tools(state: AgentState, runtime: Runtime[AgentContext]) -> dict[s
                 emit(saved)
         else:  # update_itinerary
             await read_pages_for_facts(args, facts, ctx.web_search)
-            update, content = submit_itinerary(
+            submitted, content = submit_itinerary(
                 args, facts, current, ctx.maps is not None, routes_only=bool(state.get("refresh"))
             )
-            if update is not None:
-                emit(update)
-        contents[i] = content
+            if submitted is not None:
+                emit(submitted)
+        contents[str(i)] = content
+    result: dict[str, Any] = _facts_update(facts)
+    if submitted is not None:
+        result["latest_itinerary"] = submitted.itinerary
+    if pending:
+        result["tool_state"] = {"ai_id": last.id, "contents": contents, "pending": pending}
+        return result
     results = [
-        ToolMessage(content or "", tool_call_id=call["id"], name=call["name"])
-        for call, content in zip(calls, contents)
+        ToolMessage(contents.get(str(i), ""), tool_call_id=call["id"], name=call["name"])
+        for i, call in enumerate(calls)
     ]
-    return {
-        "messages": results,
-        "weather": facts.weather,
-        "route_minutes": facts.route_minutes,
-        "sources": facts.sources,
-        "pages": facts.pages,
-        "links": facts.links,
-    }
+    result["messages"] = results
+    result["tool_state"] = None
+    return result
 
 
 def _after_model(state: AgentState) -> str:
@@ -663,14 +697,22 @@ def _after_model(state: AgentState) -> str:
 
 
 def _after_tools(state: AgentState) -> str:
+    # 副作用工具还没做完:回到 tools 节点继续下一个
+    if state.get("tool_state"):
+        return "tools"
     # 轮数用完就结束:最后一轮的工具调用已经执行过,不再调用模型
     return "model" if state["rounds"] < MAX_TOOL_ROUNDS else END
 
 
-def build_graph(context_factory: Callable[[], AgentContext] | None = None):
+def build_graph(
+    context_factory: Callable[[], AgentContext] | None = None,
+    *,
+    checkpointer: Any = None,
+):
     """编译 agent 图。
 
-    平时(context_factory 为空):依赖由调用方在每次运行时通过 context= 传入,见 run_agent。
+    平时(context_factory 为空):依赖由调用方在每次运行时通过 context= 传入,见 turns.TurnManager。
+    checkpointer 给出时,每个节点执行完都把对话状态落盘,进程崩溃/重试后可以从中断的节点继续跑。
     LangGraph Studio 用的是另一种:调试界面只能传 JSON,造不出模型、地图这类对象,所以给一个
     context_factory,每个节点执行时现造一份上下文(见 backend/studio.py)。图的结构只有这一份。
     """
@@ -694,11 +736,12 @@ def build_graph(context_factory: Callable[[], AgentContext] | None = None):
     graph.add_conditional_edges("sync", _after_sync, ["refresh", END])
     graph.add_edge("refresh", "model")
     graph.add_conditional_edges("model", _after_model, ["tools", END])
-    graph.add_conditional_edges("tools", _after_tools, ["model", END])
-    return graph.compile()
+    graph.add_conditional_edges("tools", _after_tools, ["tools", "model", END])
+    return graph.compile(checkpointer=checkpointer)
 
 
-# 编译后的图无状态(没有 checkpointer),可以在所有请求之间共享
+# 没有 checkpointer 的图(Studio 调试、smoke 脚本、图结构测试用);线上聊天由 turns.TurnManager 编译带
+# checkpointer 的图,每次运行的 thread_id 是会话 id
 GRAPH = build_graph()
 # 每一轮 = model + tools 两步,留出余量
 RECURSION_LIMIT = 2 * MAX_TOOL_ROUNDS + 5
@@ -716,15 +759,23 @@ async def run_agent(
     web_search: WebSearch | None = None,
     meituan: MeituanSearch | None = None,
 ) -> AsyncIterator[AgentEvent]:
-    """sync 为真时走「同步」短路径(只调一次模型,见 sync_changes);changes 是用户在面板里的改动。"""
-    kept, trimmed = trim_history(history)
+    """无 checkpointer 的一次运行(Studio 之外供 smoke 脚本用);线上聊天见 turns.TurnManager。"""
     stream = GRAPH.astream(
         {
-            "messages": kept,
+            "messages": history,
             "itinerary": current,
-            "history_trimmed": trimmed,
+            "latest_itinerary": current,
+            "rounds": 0,
             "sync": sync,
             "changes": changes or [],
+            "refresh": False,
+            "refresh_instruction": None,
+            "weather": {},
+            "route_minutes": set(),
+            "sources": {},
+            "links": {},
+            "pages": {},
+            "tool_state": None,
         },
         context=AgentContext(model, weather, maps, notes, web_search, meituan),
         config={"recursion_limit": RECURSION_LIMIT},

@@ -31,9 +31,7 @@ def items_of(event_data: dict) -> list[dict]:
 
 
 def post_edit(client, current: dict, text: str = "再加一个景点"):
-    return client.post(
-        "/api/chat", json={"messages": [{"role": "user", "content": text}], "itinerary": current}
-    )
+    return client.post("/api/chat", json={"message": text, "itinerary": current})
 
 
 def submitted(client_events) -> dict:

@@ -163,7 +163,7 @@ def test_day_without_explicit_date_gets_weather_by_start_date_and_day_number():
 def post_edit(client, current: dict):
     return client.post(
         "/api/chat",
-        json={"messages": [{"role": "user", "content": "第二天轻松一点"}], "itinerary": current},
+        json={"message": "第二天轻松一点", "itinerary": current},
     )
 
 

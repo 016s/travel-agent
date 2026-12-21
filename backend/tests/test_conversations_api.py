@@ -17,12 +17,9 @@ def client(tmp_path):
     app.dependency_overrides.clear()
 
 
-def chat(client, conv_id, fake, text="想去成都玩几天", itinerary=None, history=()):
+def chat(client, conv_id, fake, text="想去成都玩几天", itinerary=None):
     app.dependency_overrides[get_chat_model] = lambda: fake
-    body = {
-        "conversation_id": conv_id,
-        "messages": [*history, {"role": "user", "content": text}],
-    }
+    body = {"conversation_id": conv_id, "message": text}
     if itinerary:
         body["itinerary"] = itinerary
     return client.post("/api/chat", json=body)
@@ -39,6 +36,7 @@ def test_create_list_get_delete_conversations(client):
     detail = client.get(f"/api/conversations/{a['id']}").json()
     assert detail["messages"] == []
     assert detail["itinerary"] is None
+    assert detail["turn"]["status"] == "done" and detail["turn"]["turn_id"] is None
 
     assert client.delete(f"/api/conversations/{a['id']}").status_code == 204
     assert client.get(f"/api/conversations/{a['id']}").status_code == 404
@@ -60,6 +58,7 @@ def test_chat_persists_messages_and_itinerary_to_conversation(client):
     ]
     assert detail["itinerary"] == ITINERARY
     assert detail["title"] == "想去成都玩几天"
+    assert detail["turn"]["status"] == "done"
 
 
 def test_follow_up_chat_keeps_itinerary_when_model_does_not_update_it(client):
@@ -73,7 +72,6 @@ def test_follow_up_chat_keeps_itinerary_when_model_does_not_update_it(client):
         ScriptedChatModel(["成都签证不需要"]),
         text="要签证吗",
         itinerary=detail["itinerary"],
-        history=detail["messages"],
     )
 
     after = client.get(f"/api/conversations/{conv['id']}").json()
@@ -92,7 +90,7 @@ def test_chat_with_unknown_conversation_is_404(client):
     assert response.status_code == 404
 
 
-def test_failed_stream_still_saves_user_message_and_partial_reply(client):
+def test_failed_stream_saves_user_message_and_the_partial_text_as_incomplete(client):
     from test_chat_api import failing_model
 
     conv = client.post("/api/conversations").json()
@@ -101,17 +99,21 @@ def test_failed_stream_still_saves_user_message_and_partial_reply(client):
 
     assert events[-1][0] == "error"
     detail = client.get(f"/api/conversations/{conv['id']}").json()
+    # 失败节点的输出不进 checkpoint;半截文字按 turns 表补成标了 unfinished 的消息只读展示
     assert detail["messages"] == [
         {"role": "user", "content": "想去成都玩几天"},
-        {"role": "assistant", "content": "前半句"},
+        {"role": "assistant", "content": "前半句", "unfinished": True},
     ]
+    assert detail["turn"]["status"] == "failed"
+    assert detail["turn"]["partial_text"] == "前半句"
+    assert "模型" in detail["turn"]["error"]
 
 
 def chat_new(client, fake, text="想去成都玩几天"):
     app.dependency_overrides[get_chat_model] = lambda: fake
     return client.post(
         "/api/chat",
-        json={"create_conversation": True, "messages": [{"role": "user", "content": text}]},
+        json={"create_conversation": True, "message": text},
     )
 
 
@@ -134,19 +136,22 @@ def test_failed_first_chat_keeps_the_user_message_instead_of_an_empty_conversati
     events = parse_sse(chat_new(client, failing_model()).text)
 
     conv_id = events[0][1]["id"]
-    messages = client.get(f"/api/conversations/{conv_id}").json()["messages"]
-    assert messages[0] == {"role": "user", "content": "想去成都玩几天"}
+    detail = client.get(f"/api/conversations/{conv_id}").json()
+    assert detail["messages"] == [
+        {"role": "user", "content": "想去成都玩几天"},
+        {"role": "assistant", "content": "前半句", "unfinished": True},
+    ]
+    assert detail["turn"]["status"] == "failed"
 
 
 class BrokenStore:
-    def create(self):
+    path = ":memory:"
+
+    def create(self, *args):
         raise RuntimeError("disk full")
 
     def get(self, conv_id):
         return None
-
-    def save(self, *args):
-        raise AssertionError("不应保存")
 
 
 def test_chat_still_works_when_creating_the_conversation_fails(client):

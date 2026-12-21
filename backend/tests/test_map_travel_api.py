@@ -48,7 +48,7 @@ def run(responses: list, current: dict | None = None):
     fake = ScriptedChatModel(responses)
     client = make_client(fake)
     setup_map(provider)
-    body = {"messages": [{"role": "user", "content": "排行程"}]}
+    body = {"message": "排行程"}
     if current:
         body["itinerary"] = current
     return parse_sse(client.post("/api/chat", json=body).text)

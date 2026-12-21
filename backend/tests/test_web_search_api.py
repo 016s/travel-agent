@@ -322,7 +322,7 @@ def test_a_previously_sourced_fact_is_kept_for_the_same_place_but_not_carried_to
     # 同一个地点、同样的链接和内容:不必重新搜索,保留原来的来源和查询日期
     fake = ScriptedChatModel([tool_call_response(trip_with(fact("opening_hours", kept["text"], kept["url"])), "u1"), "好"])
     client = make_client(fake)
-    body = {"messages": [{"role": "user", "content": "继续"}], "itinerary": current}
+    body = {"message": "继续", "itinerary": current}
     events = parse_sse(client.post("/api/chat", json=body).text)
     [f] = submitted_facts(events)
     assert f["checked_on"] == "2026-11-01" and f["url"] == kept["url"]
@@ -393,7 +393,7 @@ def test_sourced_facts_survive_an_ordinary_rewrite_even_when_the_model_forgets_t
     fake = ScriptedChatModel([tool_call_response(rewritten), "好"])
     client = make_client(fake)
 
-    events = parse_sse(client.post("/api/chat", json={"messages": [{"role": "user", "content": "加一天"}], "itinerary": current}).text)
+    events = parse_sse(client.post("/api/chat", json={"message": "加一天", "itinerary": current}).text)
 
     [f] = submitted_facts(events)
     assert f["url"] == SOURCED["url"] and f["checked_on"] == "2026-11-01"  # 原来的来源和查询日期原样还在
@@ -406,7 +406,7 @@ def test_facts_cleared_on_purpose_by_changing_the_place_are_not_resurrected():
     fake = ScriptedChatModel([tool_call_response(moved), "好"])
     client = make_client(fake)
 
-    events = parse_sse(client.post("/api/chat", json={"messages": [{"role": "user", "content": "换个地方"}], "itinerary": current}).text)
+    events = parse_sse(client.post("/api/chat", json={"message": "换个地方", "itinerary": current}).text)
 
     assert submitted_facts(events) == []
 
@@ -924,7 +924,7 @@ def test_the_prompt_teaches_how_to_widen_a_search_and_how_to_report_what_was_not
 
 def post_with(client, current: dict, fake: ScriptedChatModel, text: str = "继续"):
     app.dependency_overrides[get_chat_model] = lambda: fake
-    return parse_sse(client.post("/api/chat", json={"messages": [{"role": "user", "content": text}], "itinerary": current}).text)
+    return parse_sse(client.post("/api/chat", json={"message": text, "itinerary": current}).text)
 
 
 def facts_by_kind(events) -> dict[str, dict]:
@@ -1119,7 +1119,7 @@ def test_money_and_auth_problems_also_stop_after_one_request_instead_of_trying_t
 
         use(searcher(handler, []))
         fake = ScriptedChatModel([search_call("成都博物馆 开放时间"), "好"])
-        parse_sse(make_client(fake).post("/api/chat", json={"messages": [{"role": "user", "content": "x"}]}).text)
+        parse_sse(make_client(fake).post("/api/chat", json={"message": "x"}).text)
 
         assert len(attempts) == 1, status  # 先搜官方失败了,不再拿同样会失败的请求去搜全网
 

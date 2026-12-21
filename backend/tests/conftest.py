@@ -1,8 +1,9 @@
 import pytest
 
-from app import guard
-from app.main import app, get_map_provider, get_meituan, get_weather_provider
+from app import guard, turns
+from app.main import app, get_map_provider, get_meituan, get_store, get_weather_provider
 from app.maps import TencentMapProvider
+from app.store import ConversationStore
 
 from fakes import FakeWeather
 
@@ -26,3 +27,17 @@ def external_services_are_configured():
     app.dependency_overrides[get_meituan] = lambda: None  # 默认没配美团:不读本机 .env,也不发真实请求
     yield
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def isolated_store_and_fast_retries(tmp_path, monkeypatch):
+    """每个测试用自己的 SQLite 文件(业务表和 checkpoint 都在里面),不碰 backend/data/travel.db;
+    自动重试的退避时间在测试里设成 0,不然每个失败用例都要真等几秒。"""
+    import app.main as main_module
+
+    store = ConversationStore(tmp_path / "travel.db")
+    app.dependency_overrides[get_store] = lambda: store
+    main_module._managers.clear()
+    monkeypatch.setattr(turns, "RETRY_DELAYS", (0.0, 0.0))
+    yield
+    main_module._managers.clear()

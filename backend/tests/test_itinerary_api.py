@@ -36,7 +36,7 @@ def tool_call_response(arguments: dict, call_id: str = "call_1"):
 
 
 def post_chat(client: TestClient, text: str = "想去成都玩几天"):
-    return client.post("/api/chat", json={"messages": [{"role": "user", "content": text}]})
+    return client.post("/api/chat", json={"message": text})
 
 
 def test_itinerary_tool_call_produces_itinerary_event_then_final_reply():
@@ -95,7 +95,7 @@ def test_current_itinerary_is_given_to_model_so_edits_build_on_it():
     client.post(
         "/api/chat",
         json={
-            "messages": [{"role": "user", "content": "第二天轻松一点"}],
+            "message": "第二天轻松一点",
             "itinerary": ITINERARY,
         },
     )
