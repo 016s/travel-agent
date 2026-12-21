@@ -118,13 +118,14 @@ graph TD;
     model -.有工具调用.-> tools(tools);
     model -.没有.-> stop([end]);
     tools -.-> model;
+    tools -.副作用还没做完.-> tools;
     tools -.轮数用完.-> stop;
 ```
 
 - 模型:`app/llm/model.py` 的 `build_chat_model`,用 LangChain 的 `ChatDeepSeek`(只接 DeepSeek);传输、工具调用分片、错误类型交给 `langchain-deepseek`。取舍见 [ADR-0004](docs/adr/0004-chatdeepseek-model-layer.md)。
 - 工具的执行逻辑在 `app/tools.py`;提交行程时,每天的天气和路程耗时由服务端按本轮查到的数据填写或校验,不信任模型转抄。
 - 每个条目上有一个「路程」框(`travel`):从这个条目到当天下一个条目,写明起点、终点、交通方式和耗时。每天的条目严格按上午、下午、晚上排序。用户可以手填路程,服务端把它锁住,助手改不了;条目被拖走后路程对不上,没手填过的助手直接重新查,手填过的助手要先问用户、每一轮都提醒。取舍见 [ADR-0008](docs/adr/0008-travel-legs.md)。
-- 会话历史仍由前端每轮完整发送、由 `ConversationStore` 保存,没有用 LangGraph 的 checkpointer。取舍见 [ADR-0002](docs/adr/0002-langgraph-agent-runtime.md)。
+- **可续跑的轮次:** 对话历史和 agent 状态由 LangGraph 的 SQLite checkpointer 保存(`thread_id = conversation_id`,和业务表共用 `TRAVEL_DB_PATH`),前端每轮只发新消息。客户端断开或刷新页面不会打断执行(刷新后自动接上正在跑的一轮);进程崩溃/重启后从最后一个完成的节点续跑;模型瞬时错误自动重试 2 次,失败的最新一轮可以手动「重新生成」。取舍见 [ADR-0012](docs/adr/0012-resumable-turns.md)(推翻 ADR-0002 里不用 checkpointer 的决定)。
 
 #### 用 LangGraph Studio 可视化调试
 

@@ -28,3 +28,5 @@ status: accepted
 - 以后想让服务端保存对话历史,改成 checkpointer 即可复用现有的图,但要同时改前端的请求契约,需要推翻上面第一条决定。
 
 > 后续:图在 1.1 起增加了条件边(行程同步见 ADR-0005),不再只有 `model` 与 `tools` 两个节点。本文原文不改。
+>
+> 后续:「会话存储不换成 LangGraph checkpointer」这条决定已被 [ADR-0012](0012-resumable-turns.md) 推翻。对话历史和 agent 状态改由 LangGraph 的 SQLite checkpointer 保存(`thread_id = conversation_id`),前端每轮只发新消息;会话元数据、行程、笔记和轮次状态仍在 `ConversationStore`。
